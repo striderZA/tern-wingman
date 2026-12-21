@@ -1,0 +1,37 @@
+//! The detached runner's entry: `herdr-wingman run <job> <task id>`. Every runner runs one housekeeping pass as it
+//! exits, so a slot freed by a merge is reused at once.
+use crate::tern::cli::current_session;
+use crate::housekeeping::{housekeeping, poll_prs, Force};
+use crate::json::*;
+use crate::runner::inline;
+
+pub fn run_job(job: &str, id: &str, extra: &[String]) -> i32 {
+    // A stop from the board ends this runner's own subprocesses with it: the runner leads its own process group.
+    if !inline() {
+        extern "C" fn on_term(_: i32) { crate::sys::kill_group(0, crate::sys::KILL_SIGNAL); crate::sys::exit_now(0); }
+        crate::sys::on_stop(on_term, &[crate::sys::TERM_SIGNAL]);
+    }
+    let has = |f: &str| extra.iter().any(|x| x == f);
+    let mut id = id.to_string();
+    match job {
+        "delegate" => crate::delegate::jobs::delegate_job(&id),
+        "restart" => crate::delegate::jobs::restart_job(&id),
+        "finish" => crate::finish::turn_ended::finish_job(&id, has("--force")),
+        "pipeline" => crate::finish::pipeline::pipeline_job(&id),
+        "chatreview" => crate::finish::chat::chat_review_job(&id),
+        "sync" => crate::finish::sync_job::sync_job(&id, has("--force")),
+        "compare" => crate::attempts::compare::compare_job(&id),
+        "recover" => crate::finish::recover_job::recover_job(&id),
+        "land" => crate::land::merge::land_job(&id),
+        "cleanup" => crate::land::cleanup::cleanup_job(&id, if has("--merged") { "merged" } else { "always" }),
+        "prpoll" => poll_prs(),
+        // What ended tasks left behind (leftovers/sweep.rs).
+        "sweep" => { crate::leftovers::sweep::sweep(); }
+        // Its id is a herdr session, not a task.
+
+        _ => { eprintln!("Unknown job {job}"); return 1; }
+    }
+    let socket = if id.is_empty() || id == "-" { current_session() } else { crate::store::tasks::get(&id).map(|t| t.at("link").t("socket")).filter(|s| !s.is_empty()).unwrap_or_else(current_session) };
+    housekeeping(&socket, Force::Yes);
+    0
+}

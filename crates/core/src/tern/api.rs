@@ -1,0 +1,69 @@
+//! The pane operations the flow uses, on Tern: one line each, one op per call. Results are the peer's JSON (the fields the
+//! flow reads: `pane_id`, `tab_id`, `workspace_id`, `root_pane`, `agent_status`); a failed call is a `TernError` whose
+//! `code` the flow matches (`pane_not_found`, `workspace_not_found`). The transport is cli.rs.
+use super::cli::{call, connected, TernRes};
+use crate::json::*;
+
+/// The Tern layer as the flow uses it. A value holds the session the operations are for (none: the default session).
+#[derive(Debug, Clone, Default)]
+pub struct Tern { pub session: Option<String> }
+
+impl Tern {
+    pub fn new(session: Option<String>) -> Self { Tern { session } }
+    fn op(&self, op: &str, params: Value) -> TernRes<Value> {
+        let mut p = params;
+        if let Some(s) = &self.session { p["session"] = json!(s); }
+        call(op, &[], &p.to_string())
+    }
+    /// Whether the plugin is reachable at all.
+    pub fn alive(&self) -> bool { connected() && self.op("session.list", json!({})).is_ok() }
+
+    pub fn workspaces(&self) -> TernRes<Vec<Value>> { Ok(self.op("workspace.list", json!({}))?.arr("workspaces").to_vec()) }
+    pub fn workspace_get(&self, id: &str) -> Option<Value> { self.op("workspace.get", json!({ "workspace_id": id })).ok().map(|r| r.at("workspace").clone()).filter(|v| !v.is_null()) }
+    pub fn workspace_create(&self, cwd: &str, label: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("workspace.create", json!({ "cwd": cwd, "label": label, "env": env_obj(env) })) }
+    pub fn tab_create(&self, workspace: &str, cwd: &str, label: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("tab.create", json!({ "workspace_id": workspace, "cwd": cwd, "label": label, "env": env_obj(env) })) }
+    pub fn tab_close(&self, id: &str) -> Option<Value> { self.op("tab.close", json!({ "tab_id": id })).ok() }
+    pub fn worktree_create(&self, cwd: &str, branch: &str, base: &str, label: &str) -> TernRes<Value> { self.op("worktree.create", json!({ "cwd": cwd, "branch": branch, "base": base, "label": label })) }
+    pub fn worktree_open(&self, cwd: &str, path: &str, label: &str) -> TernRes<Value> { self.op("worktree.open", json!({ "cwd": cwd, "path": path, "label": label })) }
+
+    pub fn panes(&self, workspace: Option<&str>) -> TernRes<Vec<Value>> { Ok(self.op("pane.list", json!({ "workspace_id": workspace }))?.arr("panes").to_vec()) }
+    pub fn pane_get(&self, id: &str) -> Option<Value> { self.op("pane.get", json!({ "pane_id": id })).ok().map(|r| r.at("pane").clone()).filter(|v| !v.is_null()) }
+    pub fn pane_split(&self, id: &str, cwd: &str, direction: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.split", json!({ "pane_id": id, "cwd": cwd, "direction": direction, "env": env_obj(env) })) }
+    pub fn pane_close(&self, id: &str) -> Option<Value> { self.op("pane.close", json!({ "pane_id": id })).ok() }
+    pub fn pane_text(&self, id: &str, text: &str) -> TernRes<Value> { self.op("pane.send_text", json!({ "pane_id": id, "text": text })) }
+    pub fn pane_read(&self, id: &str, source: &str, lines: Option<i64>) -> TernRes<String> { Ok(self.op("pane.read", json!({ "pane_id": id, "source": source, "lines": lines }))?.t("text")) }
+    pub fn process_info(&self, id: &str) -> Option<Value> { self.op("pane.process", json!({ "pane_id": id })).ok() }
+    pub fn shell_pid(&self, id: &str) -> Option<i64> { self.process_info(id).and_then(|i| i.at("shell_pid").as_i64()).filter(|p| *p > 1) }
+    pub fn pane_childless(&self, id: &str, agent: &str) -> bool { self.op("pane.children", json!({ "pane_id": id, "agent": agent })).ok().is_some_and(|r| r.arr("children").is_empty()) }
+    /// Ends the agent in a pane and waits up to `wait_ms`: whether it is gone.
+    pub fn pane_quit(&self, id: &str, wait_ms: i64) -> bool { self.op("agent.quit", json!({ "pane_id": id, "wait_ms": wait_ms })).is_ok() }
+
+    pub fn agents(&self) -> TernRes<Vec<Value>> { Ok(self.op("agent.list", json!({}))?.arr("agents").to_vec()) }
+    pub fn agent_get(&self, target: &str) -> TernRes<Option<Value>> { Ok(self.op("agent.get", json!({ "target": target }))?.at("agent").clone().into_opt()) }
+    pub fn agent_start(&self, name: &str, kind: &str, pane: &str, extra: &[String], timeout_ms: u64) -> TernRes<Value> { self.op("agent.start", json!({ "name": name, "kind": kind, "pane_id": pane, "args": extra, "timeout_ms": timeout_ms })) }
+    pub fn agent_keys(&self, target: &str, keys: &[&str]) -> TernRes<Value> { self.op("agent.keys", json!({ "target": target, "keys": keys })) }
+    pub fn agent_prompt(&self, target: &str, text: &str) -> TernRes<Value> { self.op("agent.prompt", json!({ "target": target, "text": text })) }
+    pub fn agent_focus(&self, target: &str) -> TernRes<Value> { self.op("agent.focus", json!({ "target": target })) }
+    pub fn pane_run(&self, id: &str, command: &str) -> TernRes<Value> { self.op("pane.run", json!({ "pane_id": id, "command": command })) }
+    /// Whether nothing but the shell runs in the pane.
+    pub fn pane_idle(&self, id: &str) -> bool { super::busy::beside_shell(self, id, false).is_empty() }
+    pub fn workspace_close(&self, id: &str) -> TernRes<Value> { self.op("workspace.close", json!({ "workspace_id": id })) }
+    pub fn workspace_focus(&self, id: &str) -> TernRes<Value> { self.op("workspace.focus", json!({ "workspace_id": id })) }
+    pub fn tab_focus(&self, id: &str) -> TernRes<Value> { self.op("tab.focus", json!({ "tab_id": id })) }
+    pub fn worktree_remove(&self, workspace: &str, force: bool) -> TernRes<Value> { self.op("worktree.remove", json!({ "workspace_id": workspace, "force": force })) }
+    /// The workspace as the peer answers for it, with its error (`workspace_not_found` when it is gone).
+    pub fn workspace_result(&self, id: &str) -> TernRes<Value> { self.op("workspace.get", json!({ "workspace_id": id })).map(|r| r.at("workspace").clone()) }
+    /// The pane as the peer answers for it, with its error (`pane_not_found` when it is gone).
+    pub fn pane_result(&self, id: &str) -> TernRes<Value> { self.op("pane.get", json!({ "pane_id": id })).map(|r| r.at("pane").clone()) }
+}
+
+fn env_obj(env: &[(String, String)]) -> Value { Value::Object(env.iter().map(|(k, v)| (k.clone(), json!(v))).collect()) }
+
+trait IntoOpt { fn into_opt(self) -> Option<Value>; }
+impl IntoOpt for Value { fn into_opt(self) -> Option<Value> { if self.is_null() { None } else { Some(self) } } }
+
+/// What a pane shows, for the last `lines` lines of `source` ("visible" or "recent"): "" when it cannot be read.
+pub fn read_screen(api: &Tern, pane: &str, status: Option<&str>, lines: i64) -> String {
+    let _ = status;
+    api.pane_read(pane, "recent", Some(lines)).unwrap_or_default()
+}
