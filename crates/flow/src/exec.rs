@@ -1,0 +1,41 @@
+//! The launcher's `exec`: `tern-wingman exec <name> [flags Tern adds]`, what a task's tab runs. It reads the launch the
+//! board wrote for `<name>` (core/tern/launch.rs), gives the program the task's environment and starts it once.
+//! When Tern restores the pane after a restart it runs the same line again with `--resume <session file>` added: that
+//! is the same agent coming back, not a new one. The session file must be the one the launch named, and the board's pane
+//! is bound to the restored pane (`pane.relink`), so nothing starts a second agent for the task.
+use crate::json::*;
+use crate::tern::launch::{read_spec, Spec};
+
+/// What to run, decided from the launch and the flags Tern appended.
+#[derive(Debug, PartialEq)]
+pub struct Plan { pub program: String, pub args: Vec<String>, pub relink: bool }
+
+const RESTORE: [&str; 3] = ["--resume", "--restore", "--fork"];
+/// The program's arguments: the launch's own on a first run; on a restore the launch's without its session flags, then
+/// Tern's. A restore of another session (or a fork) is refused.
+pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
+    let Some(at) = extra.iter().position(|a| RESTORE.contains(&a.as_str())) else {
+        return Ok(Plan { program: spec.program.clone(), args: spec.args.iter().cloned().chain(extra.iter().cloned()).collect(), relink: false });
+    };
+    if extra[at] == "--fork" { return Err("a fork is not the task's agent: nothing was started".into()); }
+    let session = extra.get(at + 1).cloned().unwrap_or_default();
+    if spec.session.is_empty() || !session.contains(&spec.session) { return Err(format!("Tern restores `{}`, which is not session {} of {}: nothing was started", if session.is_empty() { "?" } else { &session }, spec.session, spec.name)); }
+    let mut args: Vec<String> = vec![];
+    let mut it = spec.args.iter();
+    while let Some(a) = it.next() { if a == "--session-id" || a == "--resume" { it.next(); } else { args.push(a.clone()); } }
+    args.extend(extra.iter().cloned());
+    Ok(Plan { program: spec.program.clone(), args, relink: true })
+}
+pub fn exec_main(name: &str, extra: &[String]) -> i32 {
+    let Some(spec) = read_spec(name) else { eprintln!("tern-wingman: no launch named `{name}` was written by the board"); return 2 };
+    let plan = match plan(&spec, extra) { Ok(p) => p, Err(e) => { eprintln!("tern-wingman: {e}"); return 2 } };
+    if plan.relink {
+        // The restored pane is this one. serve may not be up yet (the daemon starts it before panes come back, but not always first).
+        let real = std::env::var("TERN_PANE").unwrap_or_default();
+        if !real.is_empty() { if let Err(e) = crate::tern::cli::call("pane.relink", &[], &json!({ "name": name, "real": real }).to_string()) { eprintln!("tern-wingman: the pane could not be linked to its task yet: {e}"); } }
+    }
+    let mut c = std::process::Command::new(&plan.program);
+    c.args(&plan.args).envs(spec.env.iter().map(|(k, v)| (k, v))).env("TERN_WINGMAN_AGENT", name);
+    if std::path::Path::new(&spec.cwd).is_dir() { c.current_dir(&spec.cwd); }
+    match c.status() { Ok(s) => s.code().unwrap_or(1), Err(e) => { eprintln!("tern-wingman: could not start {}: {e}", plan.program); 127 } }
+}

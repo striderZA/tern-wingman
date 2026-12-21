@@ -3,6 +3,9 @@
 mod common;
 mod agent_helpers;
 mod agent_omp;
+mod tern_ops;
+mod tern_ownership;
+mod tern_wire;
 mod auto_merge_line;
 mod automations_condition;
 mod automations_firing;

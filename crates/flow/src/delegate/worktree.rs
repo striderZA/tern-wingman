@@ -24,15 +24,28 @@ pub fn worktree_dir(root: &Path, t: &Obj) -> PathBuf {
     let name = if slug.is_empty() { t.t("n") } else { format!("{}-{slug}", t.t("n")) };
     home_dir().join("worktrees").join(root.file_name().unwrap_or_default()).join(name)
 }
+/// Whether `dir` is a place the board makes worktrees: below `<home>/worktrees`, by its path alone (a `..` is never one).
+/// The board adds and removes worktrees only there, so a task whose record names another folder (your own checkout, a
+/// worktree of another tool) is never touched by a cleanup.
+pub fn owned(dir: &Path) -> bool {
+    use std::path::Component;
+    let norm = |p: &Path| -> Option<Vec<String>> {
+        crate::store::files::absolute(p).components().map(|c| match c { Component::ParentDir => None, c => Some(if cfg!(windows) { c.as_os_str().to_string_lossy().to_lowercase() } else { c.as_os_str().to_string_lossy().into_owned() }) }).collect()
+    };
+    match (norm(dir), norm(&home_dir().join("worktrees"))) { (Some(d), Some(base)) => d.len() > base.len() && d.starts_with(&base), _ => false }
+}
+fn refuse_unowned(dir: &Path) -> Res<()> { if owned(dir) { Ok(()) } else { crate::fail!("{} is not under {}: the board makes and removes worktrees only there", dir.display(), home_dir().join("worktrees").display()) } }
 /// Adds a worktree at `dir` on a new `branch` made from the commit `base`, with git itself (it makes the folders above
 /// `dir` too). `--no-track`: the branch gets no upstream in the repo's shared config; the push at the finish sets it.
 pub fn add_worktree(root: &Path, dir: &Path, branch: &str, base: &str) -> Res<()> {
+    refuse_unowned(dir)?;
     git_slow(root, &["worktree", "add", "--no-track", "-b", branch, &dir.display().to_string(), base], 120000)?;
     Ok(())
 }
 /// Attaches the task's worktree at `dir` (worktree_dir) on the existing `branch`, with git. A valid worktree already at
 /// `dir` is reused as it is.
 pub fn attach_worktree(root: &Path, dir: &Path, branch: &str) -> Res<()> {
+    refuse_unowned(dir)?;
     if dir.exists() && git_out(dir, &["rev-parse", "--is-inside-work-tree"]).is_ok() { return Ok(()); }
     git_slow(root, &["worktree", "add", &dir.display().to_string(), branch], 120000)?;
     Ok(())
@@ -40,6 +53,7 @@ pub fn attach_worktree(root: &Path, dir: &Path, branch: &str) -> Res<()> {
 /// Removes the task's worktree at `dir` with git, then prunes git's record of it. A `dir` already gone is not an error.
 /// Callers have checked it has no uncommitted work.
 pub fn remove_worktree(root: &Path, dir: &Path) -> Res<()> {
+    refuse_unowned(dir)?;
     if dir.exists() { git_slow(root, &["worktree", "remove", "--force", &dir.display().to_string()], 120000)?; }
     git_out(root, &["worktree", "prune"])?;
     Ok(())

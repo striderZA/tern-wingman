@@ -89,7 +89,7 @@ impl Peer for FakePeer {
                 arr(&mut st, "workspaces").retain(|w| w.s("workspace_id") != wid);
                 Ok(json!({ "ok": true }))
             }
-            "workspace.focus" | "tab.focus" | "agent.focus" => Ok(json!({ "ok": true })),
+            "workspace.focus" | "tab.focus" | "agent.focus" | "pane.env" => Ok(json!({ "ok": true })),
             "tab.create" => {
                 if !st.arr("workspaces").iter().any(|w| w.s("workspace_id") == wid) { return Err(err("workspace_not_found", format!("workspace {wid} not found"))); }
                 let n = st.arr("tabs").iter().filter(|t| t.s("workspace_id") == wid).count() + 1;

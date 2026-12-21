@@ -53,6 +53,19 @@ Checked on omp 19.7.1, Windows 11, with a real omp in print mode and a scratch `
 - The extension driven with fake events (bun): `willContinue` is no end, a repeated end is reported once, an end from another session file is ignored, a retryable provider error is held 3 s and dropped when `agent_start` follows.
 - `--no-tools` cannot be combined with `-e`.
 
+## The minimal plugin and serve (HW-1 §9 step 4)
+
+Checked by tests against a fake plugin on the wire (`tests/tern_wire.rs`, `tern_ops.rs`, `tern_ownership.rs`). **No real Tern was run for this step**: `plugin/host.luau` and `plugin/window.luau` were written against the 1.0.1 docs and `tern.d.luau` and have not been loaded by a daemon or parsed by Luau.
+
+Not yet seen on a real Tern (do these in step 5):
+- the host and window halves load; `tern.process.spawn` of `tern-wingman serve` from `binary.txt`; the block's view, keys and `cx:status`;
+- `wingman://layout?…` through `cx:open` from a stdout callback with a kept `EffectCx`, `route.link`, then `cx.layout:new_tab` with `{ focus = false }`, `cx.session:tab_of` and `name_tab`;
+- `agent_state` and `agent_finished` forwarded by `cx.hosts:send`, and `message` answered with `true`;
+- the `reopen` filter for a launch typed in a shell (`ev.line`), and that Tern keeps the `exec <name>` arguments of a tab's own command when it restores the pane (the spike kept a no-argument wrapper);
+- the shape of `tern new tab --json` output (`fallback.rs` takes the first of `pane`, `pane_id`, `block`, `id`), `tern focus`, `tern close`.
+
+Missing at the plugin boundary (reported, not worked around): `cx.layout:new_tab` returns a pane, not a tab, so a tab is named through `cx.session:tab_of`; a window half cannot be asked whether a window is attached, so no window is known only by silence (the host answers `no_window` until a window half has spoken; a window that closed since is found by a timeout and the CLI is tried).
+
 ## Still to do before relying on this
 
 - 5b: image paste not verified. Untested: a block event log confirming whether `Ctrl+v` reached the block as a paste (state4 log unavailable), and the chat's own attachment path.

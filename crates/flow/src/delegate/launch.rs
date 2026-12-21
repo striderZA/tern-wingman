@@ -40,6 +40,8 @@ pub fn launch_extras(t: &Task, role: &str, kind: &str, round: i64, standing: &st
     let rules = if !standing.is_empty() && adapter::has_standing(kind) { adapter::standing(kind, standing, &dir_of(t.s("id")))? } else { vec![] };
     Ok(Extras { hooked: hook.is_some(), hook: hook.unwrap_or_default(), rules, session, version: installed::version_of(kind) })
 }
+/// The task's own environment, for the program its tab runs (the exec launcher sets it: nothing is typed into a shell).
+fn tmp_env(t: &Task) -> Vec<(String, String)> { crate::temp::env(t) }
 /// Used by a first delegation and by restarting an exited agent. The pane must be at its shell prompt.
 pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) -> Res<&'static str> {
     let t = get(id).ok_or("the task is gone")?;
@@ -66,7 +68,7 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
     let pane = t.at("link").t("pane");
     // Its temporary folder, as TMPDIR and the rest: removed with all in it when the task ends (temp.rs).
     let tmp = crate::temp::made(&t);
-    let _ = api.pane_run(&pane, &crate::temp::export_line(&t));
+    let _ = api.pane_env(&pane, &tmp_env(&t));
     let mut used: Vec<String> = vec![]; // the arguments it was started on: built once a try (OpenCode 2 makes a conversation)
     let mut start_with = |with_hook: bool| -> Res<()> {
         used = args(with_hook)?;

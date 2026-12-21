@@ -65,7 +65,7 @@ pub fn discard(task: &Task, c: &Task) -> String {
     let there = !wt.is_empty() && Path::new(wt).exists();
     let unsaved = there && git_out(Path::new(wt), &["status", "--porcelain", "--ignored"]).map(|s| !s.is_empty()).unwrap_or(true); // what cannot be read is not removed
     if !unsaved {
-        if there { let _ = git_slow(&root, &["worktree", "remove", "--force", wt], 60000); }
+        if there && crate::delegate::worktree::owned(std::path::Path::new(wt)) { let _ = git_slow(&root, &["worktree", "remove", "--force", wt], 60000); }
         let _ = git_out(&root, &["worktree", "prune"]);
         if c.b("branch") { let _ = git_out(&root, &["branch", "-D", c.s("branch")]); }
     }
