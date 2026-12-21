@@ -6,8 +6,9 @@
 use tw_flow::json::{json, Value};
 use std::cell::RefCell;
 use tw_core::json::*;
-use super::script;
+use super::{procs, script};
 use tw_core::tern::cli::{err, Peer, TernRes};
+use tw_core::tern::procs::Wiring;
 
 pub struct FakePeer { pub st: RefCell<Value>, pub script: RefCell<Value> }
 
@@ -64,7 +65,9 @@ impl Peer for FakePeer {
         let _ = args;
         let mut st = self.st.borrow_mut();
         let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
-        arr(&mut st, "calls").push(json!(op));
+        // What the board asked, one line each: an agent start as its command line (`agent start <name> --kind <kind> …`).
+        let line = if op == "agent.start" { format!("agent start {} --kind {} --pane {}", req.s("name"), req.s("kind"), req.s("pane_id")) } else { op.to_string() };
+        arr(&mut st, "calls").push(json!(line));
         let wid = req.s("workspace_id").to_string();
         let tid = req.s("tab_id").to_string();
         let pid = req.s("pane_id").to_string();
@@ -132,14 +135,17 @@ impl Peer for FakePeer {
             }
             "pane.process" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
-                let p = st.arr("panes")[i].clone();
-                let agent_pid = p.at("agent").i("pid");
-                Ok(json!({ "pane_id": pid, "shell_pid": 4194400, "foreground_process_group_id": agent_pid, "foreground_processes": [{ "pid": agent_pid, "name": p.at("agent").at("kind") }] }))
+                Ok(procs::process_info(&st, &st.arr("panes")[i].clone()))
             }
-            "pane.children" => Ok(json!({ "children": [] })),
+            "pane.children" => {
+                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
+                let agent_pid = st.arr("panes")[i].at("agent").i("pid");
+                Ok(json!({ "children": procs::kids(&st, agent_pid) }))
+            }
             "agent.list" => Ok(json!({ "agents": st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(agent_out).collect::<Vec<_>>() })),
             "agent.get" => {
                 let target = req.s("target");
+                if let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) { script::look(&mut st, i); }
                 let found = st.arr("panes").iter().find(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)).map(agent_out);
                 Ok(json!({ "agent": found.unwrap_or(Value::Null) }))
             }
@@ -171,12 +177,12 @@ impl Peer for FakePeer {
             _ => Err(err("unknown_op", format!("fake Tern does not know: {op}"))),
         }
     }
-    fn kill(&self, pid: i64) {
-        let mut st = self.st.borrow_mut();
-        for p in st["panes"].as_array_mut().into_iter().flatten() { if p.at("agent").i("pid") == pid { p["agent"] = Value::Null; } }
-    }
-    fn alive(&self, pid: i64) -> Option<bool> { Some(self.st.borrow().arr("panes").iter().any(|p| p.at("agent").i("pid") == pid)) }
-    fn command(&self, pid: i64) -> Option<String> { let _ = pid; None }
+    fn kids(&self, pid: i64) -> Vec<i64> { procs::kids(&self.st.borrow(), pid) }
+    fn wired_to(&self, pid: i64, group: &[i64]) -> Option<bool> { let _ = group; procs::wiring(&self.st.borrow(), pid).wired() }
+    fn wiring(&self, pid: i64, group: &[i64]) -> Wiring { let _ = group; procs::wiring(&self.st.borrow(), pid) }
+    fn kill(&self, pid: i64) { procs::kill(&mut self.st.borrow_mut(), pid); }
+    fn alive(&self, pid: i64) -> Option<bool> { procs::alive(&self.st.borrow(), pid) }
+    fn command(&self, pid: i64) -> Option<String> { procs::command(&self.st.borrow(), pid) }
 }
 impl FakePeer {
     /// The rest of a scripted turn, now (see `answer`'s agent.prompt for how a turn starts).

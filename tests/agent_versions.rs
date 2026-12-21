@@ -28,30 +28,4 @@ fn codex_is_given_no_daemon_only_from_the_version_that_has_it() {
     }
 }
 
-#[test]
-fn an_older_codex_works_and_reviews_without_the_flag_it_would_quit_on() {
-    let w = world_with(Opts { repo: true, settings: json!({ "worker.agent": "codex", "reviewer.agent": "codex", "review.when": "always" }), ..Default::default() });
-    codex_at("0.153.4");
-    w.patch(|s| s["refuses"] = json!({ "codex": ["--no-daemon"] }));
-    w.script(json!({ "worker": [work()], "reviewer": [pass()] }));
-    let id = w.add("Old codex");
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "approval", "{} {}", t.s("msg"), t.at("failure"));
-    let starts = codex_starts(&w);
-    assert_eq!(starts.len(), 2, "{starts:?}"); // the worker and its reviewer, each at the first try
-    assert!(starts.iter().all(|c| !c.contains("--no-daemon")), "{starts:?}");
-}
 
-#[test]
-fn a_reviewer_that_quits_as_it_starts_says_what_it_printed() {
-    let w = world_with(Opts { repo: true, settings: json!({ "reviewer.agent": "codex", "reviewer.fallback": "none", "review.when": "always" }), ..Default::default() });
-    w.patch(|s| s["refuses"] = json!({ "codex": ["--no-daemon"] })); // as if the version read wrong
-    w.script(json!({ "worker": [work()], "reviewer": [pass()] }));
-    let id = w.add("Quits");
-    delegate(&id);
-    let t = settle(&id);
-    let all = format!("{} {}", t.s("msg"), t.at("failure"));
-    assert!(all.contains("codex quit as it started: error: unexpected argument '--no-daemon' found"), "{all}");
-    assert!(!all.contains("timed out waiting for agent startup"), "{all}");
-}

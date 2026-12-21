@@ -394,6 +394,12 @@ Test files of the v1.0.0 export left out of tests/ (one line each: file, reason)
 - `tests/review_kit/mod.rs`: submodule of a file that is not carried (herdr-mentioning parent).
 - `tests/store/cache.rs`: submodule of a file that is not carried (herdr-mentioning parent).
 - `tests/common/board.rs`: TUI harness (board modules not in the crates yet).
-- `tests/common/agents.rs`, `herdr.rs`, `panes.rs`, `endings.rs`: herdr fake, replaced by `common/peer.rs` (fake Tern plugin) and `common/script.rs` (scripted agents, without recorded turn endings).
+- `tests/common/agents.rs`, `herdr.rs`, `panes.rs`: herdr fake, replaced by `common/peer.rs` (fake Tern plugin, with `common/procs.rs` for processes and `common/worktrees.rs` for worktrees) and `common/script.rs` (scripted agent turns). `common/endings.rs` and `tests/fixtures/endings/` are carried from v1.0.0 (claude and pi endings; codex endings used by the carried helper tests).
 - `tests/lifecycle.rs`, `tests/lifecycle/start_lost.rs`, `tests/github_templates.rs`: parent or asset missing (lifecycle/stop.rs mentions herdr; .github/PULL_REQUEST_TEMPLATE.md is not in this seed).
 - `tests/review_kit/`, `tests/board_keys*.rs`, `tests/board_reply.rs`: review view / herdr host env.
+
+## Tests dropped in the test pass (excluded agent kinds)
+
+- `agent_versions::a_reviewer_that_quits_as_it_starts_says_what_it_printed` (tests/agent_versions.rs): Codex quit screen (excluded: Codex screens).
+- `agent_versions::an_older_codex_works_and_reviews_without_the_flag_it_would_quit_on` (tests/agent_versions.rs): Codex startup screen for an older version (excluded: Codex screens).
+- `agent_helpers::an_agent_asked_for_subagents_is_started_with_every_tool_and_told_it_may_use_them` (tests/agent_helpers.rs): loops over claude, codex and opencode; codex and opencode are excluded kinds.

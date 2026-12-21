@@ -29,7 +29,11 @@ pub fn is_agent_task(t: &Obj) -> bool { t.at("link").b("pane") }
 pub fn h(t: &Obj) -> Tern { Tern::new(t.at("link").so("socket").map(String::from)) }
 /// A task with an agent on it: the check the commands that talk to its agent make first.
 pub fn assert_agent(t: &crate::json::Obj) -> crate::err::Res<()> {
+    use crate::tern::cli::{connected, current_session, same_session};
     if !is_agent_task(t) { crate::fail!("No agent has been on {} yet. Delegate it first.", t.s("id")); }
+    let there = t.at("link").s("socket");
+    if !same_session(there, &current_session()) { crate::fail!("{} lives in Tern session {}. Open the board there.", t.s("id"), there); }
+    if !connected() { crate::fail!("Tern is not running."); }
     Ok(())
 }
 /// The agent in a task's pane as the Tern layer sees it: `gone` when the pane is, else its `status` (null: no agent).

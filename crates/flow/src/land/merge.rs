@@ -47,7 +47,7 @@ pub(super) fn no_fix() -> Fail { Fail { agent_can_fix: false, auth: Some(false),
 /// `head`: the commit that was merged. Nothing newer on the branch is taken for merged. `commit`: the commit it made on
 /// the branch it landed on, what a task that waited for it is told (after/handed.rs).
 pub(super) fn landed(id: &str, g: &mut Guard, t: &Task, msg: &str, head: &str, commit: &str) -> Res<()> {
-    let mark = None::<Value>;
+    let mark = super::cleanup::tidy_mark(t, "always", head);
     // The issues its work closes (`merge.closes`), only once something landed.
     let closed = if head.is_empty() && commit.is_empty() { String::new() } else { super::closes::after_landing(t, &folder_of(t.s("id")), commit) };
     let d = g.set(|t| {

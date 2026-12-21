@@ -49,6 +49,14 @@ pub fn play(st: &mut Value, script: &mut Value, pi: usize, prompt: &str) {
 }
 
 /// The rest of the turn of the agent in pane `pi` (its step's `then`), now.
+/// One look at the agent in pane `pi` (the board reading it): its `then` plays once its `thenIn` looks are spent (0: never).
+pub fn look(st: &mut Value, pi: usize) {
+    let n = st["panes"][pi]["agent"].i("thenIn");
+    if n <= 0 || !st["panes"][pi]["agent"].at("then").is_object() { return; }
+    st["panes"][pi]["agent"]["thenIn"] = json!(n - 1);
+    if n - 1 == 0 { go_on(st, pi); }
+}
+
 pub fn go_on(st: &mut Value, pi: usize) {
     let (step, prompt) = { let a = &mut st["panes"][pi]["agent"]; (a["then"].take(), a.arr("prompts").last().map(text).unwrap_or_default()) };
     if step.is_object() { run(st, pi, &prompt, step); }
@@ -97,7 +105,7 @@ fn run(st: &mut Value, pi: usize, prompt: &str, step: Value) {
     if step.b("ends") || step.b("hook") { super::endings::end_turn(st, pi, prompt, &step); }
     if step.b("session") { st["panes"][pi]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pi]["agent"]["screen"] = step.at("screen").clone(); }
-    if step.at("then").is_object() { st["panes"][pi]["agent"]["then"] = step.at("then").clone(); }
+    if step.at("then").is_object() { let a = &mut st["panes"][pi]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
     if step.b("exit") { st["panes"][pi]["agent"] = Value::Null; return; }
     if step.b("closed") { st["panes"].as_array_mut().unwrap().remove(pi); return; }
     let status = if step.b("status") { step.t("status") } else { "done".into() };

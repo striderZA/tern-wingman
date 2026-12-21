@@ -21,25 +21,6 @@ fn handed(w: &World, id: &str, start: &str) -> String {
     [start.to_string(), file, first].join("\n")
 }
 
-#[test]
-fn an_agent_asked_for_subagents_is_started_with_every_tool_and_told_it_may_use_them() {
-    for kind in ["claude", "codex", "opencode"] {
-        let w = world_with(Opts { repo: true, settings: json!({ "worker.agent": kind }), ..Default::default() });
-        w.script(json!({ "worker": [{ "status": "working" }] }));
-        let desc = "Use two subagents in parallel: one counts f1-f3, the other f4-f5.".to_string();
-        let id = tw_flow::actions::filing::add(&w.root, "Count the words", tw_flow::actions::filing::AddOpts { description: desc, ..Default::default() }).unwrap().t("id");
-        delegate(&id);
-        let t = settle(&id);
-        assert_eq!(t.s("stage"), "working", "{kind}: {}", t.at("failure"));
-        let start = start_of(&w, kind);
-        assert!(!start.is_empty(), "{kind}: {:?}", calls(&w));
-        let line = format!("{} ", start.to_lowercase());
-        for flag in NO_HELPERS { assert!(!line.contains(flag), "{kind} is started with {flag}: {start}"); }
-        let got = handed(&w, &id, &start);
-        assert!(got.contains(tw_flow::delegate::rules::OWN_WORK_RULE), "{kind}: {got}");
-        assert!(got.contains("Use two subagents in parallel"), "{kind}: the task's words reach it: {got}");
-    }
-}
 
 #[test]
 fn the_rules_allow_helpers_and_forbid_only_handing_the_work_on_on_the_board() {

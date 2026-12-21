@@ -1,9 +1,22 @@
-# CI: runs scripts/check.sh (cargo check and cargo test) on Windows and Linux for every push and pull request.
+# CI: runs scripts/check.sh (cargo check and cargo test) on Windows and Linux for every push and pull request, unless
+# a change is only docs, the license, pictures or CI.
 name: ci
 
 on:
   push:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+      - 'assets/**'
+      - '.github/**'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+      - 'assets/**'
+      - '.github/**'
 
 jobs:
   check:

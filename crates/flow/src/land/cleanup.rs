@@ -194,7 +194,7 @@ pub fn tidy(id: &str, delete_branch: &str) {
     let armed = t.at("armedAt").clone();
     let same = move |c: &Task| c.s("stage") == "done" && !c.b("archivedAt") && *c.at("armedAt") == armed;
     let prev = if t.at("tidy").is_object() && !t.at("tidy").b("fresh") { Some(t.at("tidy").clone()) } else { None };
-    if !t.at("tidy").is_object() { let _ = update_wait(id, 10000, |c| { if !same(c) || c.at("tidy").is_object() { return Ok(Change::Keep); } let m = None::<Value>; c.put("tidy", m.unwrap_or(Value::Null)); Ok(Change::Write) }); }
+    if !t.at("tidy").is_object() { let _ = update_wait(id, 10000, |c| { if !same(c) || c.at("tidy").is_object() { return Ok(Change::Keep); } let m = tidy_mark(c, delete_branch, ""); c.put("tidy", m.unwrap_or(Value::Null)); Ok(Change::Write) }); }
     let still = || get(id).map(|c| same(&c)).unwrap_or(false);
     let first = if t.at("tidy").b("fresh") { Some(t.at("tidy").t("tip")) } else { None };
     let kept = cleanup_with(&t, Opts { delete_branch, keep_unmerged: delete_branch != "always", still: Some(&still), since: prev.clone(), first });
@@ -230,4 +230,13 @@ pub fn cleanup_job(id: &str, delete_branch: &str) {
     let Ok(Some(t)) = claim(id, "cleanup", |_| {}) else { return };
     if t.s("stage") == "done" { tidy(id, delete_branch); }
     release(id, false);
+}
+/// A done task's clean-up is owed from the moment it is done: this note goes onto the task in the same write that makes
+/// it done. `tip`: the commit this is about, when known; a branch that has moved past it holds work that landed nowhere,
+/// and clean-up keeps it. Off (`workspace.cleanup`) or archived: no note, nothing is cleaned up behind your back.
+pub fn tidy_mark(t: &Obj, delete_branch: &str, tip: &str) -> Option<Value> {
+    if setting("workspace.cleanup", Some(t)) != json!(true) || t.b("archivedAt") { return None; }
+    let mut tip = tip.to_string();
+    if tip.is_empty() && t.b("branch") { tip = git_out(&folder_of(t.s("id")), &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).unwrap_or_default(); }
+    Some(json!({ "fresh": true, "deleteBranch": delete_branch, "tip": tip, "eventSeq": t.i("eventSeq"), "quietFrom": 0 }))
 }
