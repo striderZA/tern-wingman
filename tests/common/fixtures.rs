@@ -10,7 +10,7 @@ fn finding(severity: &str, subject: &str, pre: bool) -> Value { let mut f = json
 /// The rows, by the state they show; `task`: a task of the test's world whose id and settings they take.
 pub fn fixture_rows(task: &Obj, now: i64) -> Vec<(&'static str, Obj)> {
     let mut base = task.clone();
-    for (k, v) in [("owner", json!("me")), ("agent", json!("claude")), ("app", json!("claude")), ("at", json!(now - MIN)), ("reviews", json!([])), ("reviewRound", json!(0)),
+    for (k, v) in [("owner", json!("me")), ("agent", json!("omp")), ("app", json!("omp")), ("at", json!(now - MIN)), ("reviews", json!([])), ("reviewRound", json!(0)),
         ("description", json!("A task title should have a maximum length. A longer one is cut between words.\n\nSecond paragraph, with a/very/long/path/that/has/no/space/in/it/at/all/src/board/view/row-wrap.js and more words after it."))] { base.insert(k.into(), v); }
     let failed = review(false, vec![finding("critical", "A title is cut in the middle of a word", false), finding("minor", "The limit is written in two places", false), finding("major", "The old menu flickers", true)]);
     let with = |n: usize, extra: Value| -> Obj { let mut o = base.clone(); o.put("id", format!("proj/{n}")); for (k, v) in extra.as_object().unwrap() { if v.is_null() { o.remove(k); } else { o.insert(k.clone(), v.clone()); } } o };

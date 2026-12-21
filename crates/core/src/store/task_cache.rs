@@ -3,7 +3,7 @@
 //! write changes (ours rename a new file over it). A file changed lately is also compared by its bytes, as two writes in
 //! the same tick of the file system's clock can leave its times as they were. The tasks are shared, not copied.
 use super::files::*;
-use super::tasks::{as_now, Task};
+use super::tasks::Task;
 use crate::json::*;
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -31,9 +31,8 @@ fn settled(s: &Stamp, now: Duration) -> bool {
     let at = |(sec, ns): (i64, i64)| Duration::new(sec.max(0) as u64, ns.clamp(0, 999_999_999) as u32);
     at(s.mtime).max(at(s.ctime)) + SETTLE < now
 }
-/// Converted once, when parsed: what converts a task reads nothing but the task (but for a task in the shape of the
-/// settings before their move, which reads your old file too; the move writes every such task before it writes that).
-fn parse(bytes: &[u8]) -> Option<Arc<Task>> { match serde_json::from_slice(bytes) { Ok(Value::Object(o)) if o.b("id") => Some(Arc::new(as_now(o))), _ => None } }
+/// Parsed once, as its file holds it.
+fn parse(bytes: &[u8]) -> Option<Arc<Task>> { match serde_json::from_slice(bytes) { Ok(Value::Object(o)) if o.b("id") => Some(Arc::new(o)), _ => None } }
 /// The tasks of `ids` as their files hold them now, those `keep` keeps. A file gone is gone from the cache too.
 pub fn read(ids: &[String], keep: &dyn Fn(&Task) -> bool) -> Vec<Arc<Task>> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();

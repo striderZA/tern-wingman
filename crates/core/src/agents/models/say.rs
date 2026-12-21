@@ -51,7 +51,7 @@ pub fn models_command(only: &str) -> Res<(Value, String)> {
         return Ok((json!({ "agent": k, "how": how(k), "models": shown, "signin": signin, "efforts": efforts }), text));
     }
     let mut rows = vec![];
-    let mut lines = vec!["A model goes after its program, as in worker.agent codex/<model>; without one the program uses its own default. A name or an effort it does not take is refused with the ones it does.".to_string(), String::new()];
+    let mut lines = vec!["A model goes after its program, as in worker.agent omp/<model>; without one the program uses its own default. A name or an effort it does not take is refused with the ones it does.".to_string(), String::new()];
     for a in all() {
         let k = a.name;
         let names = names_of(k, false);

@@ -26,17 +26,17 @@ fn its_own_settings_arrive_on_the_task_and_an_edit_applies_from_the_next_firing(
     let w = world();
     fixed();
     tw_flow::store::settings::change::set_value("review.rounds", &json!(5), &tw_flow::store::settings::lookup::Scope::you()).unwrap();
-    let mut set = Obj::new(); set.put("reviewer.agent", "claude"); set.put("merge.by", "itself");
+    let mut set = Obj::new(); set.put("reviewer.agent", "omp"); set.put("merge.by", "itself");
     let a = l::add(Add { name: "Look for old dependencies", prompt: "Check what is out of date.\nChange nothing.", trigger: Some(parse_schedule("every 2h").unwrap()), repo: "", folder: &w.root, settings: set, research: Some(true) }).unwrap();
     tw_flow::clock::advance(2 * HOUR + 1000); tw_flow::keeper::tick_once(&w.socket);
     let t = tasks().remove(0);
-    assert_eq!((t.at("research"), t.at("settings")), (&json!(null), &json!({ "reviewer.agent": "claude", "merge.by": "itself", "research.only": true })));
+    assert_eq!((t.at("research"), t.at("settings")), (&json!(null), &json!({ "reviewer.agent": "omp", "merge.by": "itself", "research.only": true })));
     assert_eq!(tw_flow::runner::JOBS.with(|j| j.borrow().iter().filter(|x| x.0 != "notify").map(|x| (x.0.clone(), x.1.clone())).collect::<Vec<_>>()), vec![("delegate".to_string(), t.t("id"))], "an agent is put on it at once");
     assert_eq!((t.at("automation").s("name"), t.at("automation").at("chain")), (a.s("name"), &json!([a.s("id")])));
     // `show <task>` says where each value came from: the automation's are the task's own, the rest by the one rule
     let rows = tw_flow::store::settings::show::rows(&tw_flow::store::settings::lookup::Scope::task(&t));
     let from = |n: &str| rows.iter().find(|r| r.name == n).map(|r| (r.value.clone(), r.from.clone())).unwrap();
-    assert_eq!([from("reviewer.agent"), from("merge.by"), from("review.rounds"), from("worker.agent")], [(json!("claude"), "this task".into()), (json!("itself"), "this task".into()), (json!(5), "you".into()), (json!("claude"), "built in".into())]);
+    assert_eq!([from("reviewer.agent"), from("merge.by"), from("review.rounds"), from("worker.agent")], [(json!("omp"), "this task".into()), (json!("itself"), "this task".into()), (json!(5), "you".into()), (json!("omp"), "built in".into())]);
     assert!(tw_flow::delegate::rules::rules(&task(t.s("id"))).contains("- This task was made by the automation \"Look for old dependencies\", not typed just now. Its description, up to the first block the board added, is the automation's prompt: the human's own standing words, which count as being told.\n"));
     assert_eq!(automation(a.s("id")).unwrap().i("nextAt"), a.i("since") + 4 * HOUR);
     // an edit applies from the next firing: the task already made keeps what it had
@@ -46,7 +46,7 @@ fn its_own_settings_arrive_on_the_task_and_an_edit_applies_from_the_next_firing(
     tw_flow::clock::advance(2 * HOUR); tw_flow::keeper::tick_once(&w.socket);
     let all = tasks();
     assert_eq!(all.len(), 2); assert_eq!(all[1].s("description"), "New words.");
-    assert_eq!(all[1].at("settings"), &json!({ "reviewer.agent": "claude", "merge.by": "you", "research.only": true }));
+    assert_eq!(all[1].at("settings"), &json!({ "reviewer.agent": "omp", "merge.by": "you", "research.only": true }));
 }
 
 #[test]

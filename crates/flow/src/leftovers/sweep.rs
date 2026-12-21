@@ -11,7 +11,6 @@ use crate::tern::Tern;
 use crate::json::*;
 use crate::store::files::{data_dir, with_lock_wait, write_json};
 use crate::store::marks::{due, tilde};
-use crate::store::repos::cwd_of;
 use crate::store::tasks::{list, ListOpts, Task};
 use std::path::PathBuf;
 
@@ -40,12 +39,6 @@ pub fn free_ended(t: &Task) -> u64 { match agent_now(t) { Agent::Gone => super::
 fn at_rest(t: &Task) -> bool { ended(t) && !crate::runner::runner_alive(t) && !t.at("tidy").is_object() }
 /// Nothing changed on the task for an hour: its open agent is not talked to.
 fn quiet(t: &Task) -> bool { super::changed_at(&crate::store::files::dir_of(t.s("id")).join("task.json")).map(|at| crate::clock::now() - at >= HOUR_MS).unwrap_or(false) }
-/// The folders of tasks at work, and your repos: never a leftover.
-fn working(tasks: &[Task]) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = tasks.iter().filter(|t| !ended(t)).flat_map(|t| [cwd_of(t), PathBuf::from(t.s("worktree"))]).filter(|p| !p.as_os_str().is_empty()).collect();
-    v.extend(crate::store::repos::known_repos().values().map(|r| PathBuf::from(text(r))));
-    v
-}
 /// Sweep now: what went, each with its size. `{"busy": true}` while another sweep runs.
 pub fn sweep() -> Value { sweep_with(false) }
 /// `dry`: only what would go, each with its size; nothing is stopped or removed.
@@ -67,8 +60,6 @@ pub fn sweep_with(dry: bool) -> Value {
             let n = if dry { builds::old_builds_of(t, shell).iter().map(|d| remove(d)).sum() } else { builds::free_builds(t, shell) };
             add("old build output in a kept worktree", std::path::Path::new(t.s("worktree")), n);
         }
-        let live = working(&tasks);
-        for p in orphans::scratch_left(&tasks, &live) { let n = remove(&p); add("an agent's files for a worktree that is gone", &p, n); }
         for p in orphans::temp_left(&tasks) { let n = remove(&p); add("temporary files of a task that is gone", &p, n); }
         let freed: u64 = went.iter().map(|w| w.i("bytes") as u64).sum();
         let out = json!({ "at": crate::clock::now(), "freed": freed, "went": went, "dry": dry });

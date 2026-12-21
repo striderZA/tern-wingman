@@ -1,18 +1,9 @@
-//! The skills and commands of its own that a program takes in its chat (Claude Code's `/review-pr`, Codex's
-//! `$review`, pi's `/skill:review` …), read from where that program keeps them, as a chat lists
+//! The skills and commands omp takes in its chat (`/skill:name`, `/name`), read from where that program keeps them, as a chat lists
 //! them when you type `/`: the board's text box offers the same (docs/skills.md). One file per program in skills/; a
 //! program the board lists nothing for offers none here, and what you type still goes to it as
 //! you typed it.
-pub mod agy;
-pub mod claude;
-pub mod codex;
-pub mod devin;
-pub mod grok;
-pub mod hermes;
 pub mod omp;
 pub mod omp_plugins;
-pub mod opencode;
-pub mod pi;
 pub mod read;
 
 use crate::store::files::user_home;
@@ -24,10 +15,10 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skill { pub typed: String, pub about: String }
 /// The programs whose skills the board reads.
-pub const KINDS: [&str; 9] = ["agy", "claude", "codex", "devin", "grok", "hermes", "omp", "opencode", "pi"];
+pub const KINDS: [&str; 1] = ["omp"];
 /// The characters an entry starts with in a program's chat, where the board knows them: Codex's skills start with `$`,
 /// its prompts with `/`.
-pub fn triggers(kind: &str) -> &'static str { if kind == "codex" { "$/" } else if KINDS.contains(&kind) { "/" } else { "" } }
+pub fn triggers(kind: &str) -> &'static str { if KINDS.contains(&kind) { "/" } else { "" } }
 
 /// Where a program runs: its folder, the folders from there up to its repo's top (nearest first, never the home
 /// folder), the repo's top, and for a task's worktree its repo's main folder, where skills not committed yet are.
@@ -72,8 +63,8 @@ pub fn entry(typed: String, f: &Found) -> Skill { Skill { typed, about: brief(&f
 pub fn offered(kind: &str, cwd: &Path) -> Vec<Skill> {
     let p = Place::of(cwd);
     let mut all = match kind {
-        "agy" => agy::list(&p), "claude" => claude::list(&p), "codex" => codex::list(&p), "devin" => devin::list(&p), "grok" => grok::list(&p),
-        "hermes" => hermes::list(&p), "omp" => omp::list(&p), "opencode" => opencode::list(&p), "pi" => pi::list(&p), _ => vec![],
+        "omp" => omp::list(&p),
+        _ => vec![],
     };
     let mut seen = HashSet::new();
     all.retain(|s| seen.insert(s.typed.clone()));

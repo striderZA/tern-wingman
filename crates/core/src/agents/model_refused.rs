@@ -43,7 +43,6 @@ pub fn say(kind: &str, r: &Refused) -> String {
 /// Where the model came from when the board gave the program none: its own settings.
 pub fn own_default(kind: &str) -> String {
     match kind {
-        "codex" => format!("codex's own default (`model` in {})", super::homes::codex_file().display()),
         "" => "the program's own default".into(),
         k => format!("{k}'s own default, from its own settings"),
     }

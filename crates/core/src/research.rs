@@ -7,13 +7,14 @@ use crate::clock::now;
 use crate::err::Res;
 use crate::json::*;
 use crate::store::files::reports_dir;
-pub use crate::store::old_research::RESEARCH;
 use crate::store::repos::{branch_of, cwd_of, git_out};
 use crate::store::settings::lookup::setting;
 use crate::store::tasks::Task;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+pub const RESEARCH: &str = "research.only";
 
 /// Is this task research only? A row of the board says it (as the machine that owns the task worked it out); a task
 /// whose agent was started is what it was started as (`researchRun`); one not started yet is what the setting says now.

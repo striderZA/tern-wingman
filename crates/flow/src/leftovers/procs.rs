@@ -24,7 +24,7 @@ fn ended(pid: i32) -> bool { !crate::tern::procs::running(pid as i64) }
 #[cfg(target_os = "linux")]
 fn running_from(dir: &Path) -> Vec<i32> {
     use std::os::unix::fs::MetadataExt;
-    let me = crate::agents::scratch::uid();
+    let me = crate::sys::uid();
     let mut out = vec![];
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
@@ -77,7 +77,7 @@ pub fn started_in(tmp: &Path) -> Vec<i32> {
     if !cfg!(target_os = "linux") { return vec![]; }
     let real = crate::sys::canonicalize(tmp).unwrap_or_else(|_| tmp.to_path_buf());
     let own = own_line();
-    let me = crate::agents::scratch::uid();
+    let me = crate::sys::uid();
     let mut out = vec![];
     for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };

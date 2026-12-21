@@ -8,7 +8,7 @@ use crate::json::*;
 use crate::research::turn_refusal;
 use crate::store::keys::{repo_keys, said_keys};
 use crate::store::keys_given::give_keys;
-use crate::store::old_research::RESEARCH;
+use crate::research::RESEARCH;
 use crate::store::repos::known_repos;
 use crate::store::runs::keep_run_times;
 use crate::store::settings_list::{entry_of, needs_repo, Entry, Kind, Ty};

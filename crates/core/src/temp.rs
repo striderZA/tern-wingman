@@ -3,7 +3,7 @@
 //! short (`/tmp/hp-1000/3f9a2c/HP-96`): programs make their sockets in it, a socket's path may not pass 108 bytes, and
 //! Claude Code makes its own folder in it only when that stays under 44. The task's id and its report folder are given
 //! with it.
-use crate::agents::scratch::uid;
+use crate::sys::uid;
 use crate::json::*;
 use crate::store::files::{absolute, data_dir};
 use crate::store::keys::{repo_keys, say_id};

@@ -16,7 +16,7 @@ use crate::flow::{send::resume_cut, task::is_agent_task};
 use crate::tern::{cli::{same_session}, Tern};
 use crate::json::*;
 use crate::runner::{inline, runner_alive, spawn_claimed, spawn_runner, start_reaped, user_env, detach, JOBS};
-use crate::store::{files::{bin, data_dir, has_tasks, RUNNER_STAGES}, marks::due, old_suggestions::save_old_suggestions, repos::folder_of, retries::waiting_of, settings::lookup::setting, tasks::{get, list, ListOpts, Task}};
+use crate::store::{files::{bin, data_dir, has_tasks, RUNNER_STAGES}, marks::due, repos::folder_of, retries::waiting_of, settings::lookup::setting, tasks::{get, list, ListOpts, Task}};
 use crate::sync::{fetch_main, known_target, main_branch, resyncable, tree_of, via_remote};
 use std::collections::HashMap;
 
@@ -31,8 +31,6 @@ pub fn housekeeping(socket: &str, force: Force) {
     once::once(&key(socket), force, |f| pass(socket, f));
 }
 fn pass(socket: &str, force: Force) {
-    // What an older version kept of suggested tasks is written down and taken off the tasks, once (store/old_suggestions.rs).
-    let _ = save_old_suggestions();
     // With the attempts of tasks done several times at once: each has an agent of its own to look after (attempts.rs).
     let every = list(ListOpts { attempts: true, ..Default::default() });
     let tasks: Vec<Task> = every.iter().filter(|t| !t.b("attemptOf")).cloned().collect();

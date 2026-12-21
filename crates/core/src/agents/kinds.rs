@@ -127,10 +127,10 @@ pub const BASE: Kind = Kind {
     interrupt: "esc", rules_file: None, since: &[], reads_turn: false, lead: &[], model: &[], models: NO_MODELS, effort: &[], effort_note: "",
     resume: &[], session: &[], fresh: &[], standing: &[], integration: "", needs_integration: false, login: None, cannot: &[], checked: "",
 };
-mod own;
+mod omp;
 
 /// Every program, in the order they are named.
-pub fn all() -> impl Iterator<Item = &'static Kind> { own::KINDS.iter() }
+pub fn all() -> impl Iterator<Item = &'static Kind> { omp::KINDS.iter() }
 /// The programs' names, as a setting gives them.
 pub static KIND_NAMES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| all().map(|k| k.name).collect());
 pub fn kind(name: &str) -> Option<&'static Kind> { all().find(|k| k.name == name) }

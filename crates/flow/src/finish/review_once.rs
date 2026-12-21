@@ -4,7 +4,7 @@ use super::review::{close_reviewer, Cut, Reviewed};
 use super::review_brief::{parse_verdict, review_brief, Brief};
 use super::review_screen::last_screen;
 use super::shared::{ms, review_until, timed_out};
-use crate::agents::{adapter, helpers::still_at_work, installed, start, start_failed};
+use crate::agents::{adapter, installed, start, start_failed};
 use crate::clock::now;
 use crate::delegate::{launch_extras, rules::task_line_as};
 use crate::err::Res;
@@ -14,12 +14,12 @@ use crate::json::*;
 use crate::runner::{is_aborted, Guard};
 use crate::store::files::artifacts_dir;
 use crate::store::marks::pending_events;
-use crate::store::repos::{cwd_of, folder_of, git_out};
+use crate::store::repos::{cwd_of, git_out};
 use crate::store::reviews::{keep_saved_review, review_history};
 use crate::store::settings::values::agent_of;
 use crate::store::tasks::{get, update_wait, Change};
 use crate::turn::why_stopped;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The look at a plan, not at work (plan/review.rs): what the reviewer is told. It is no round of the task's reviews.
 pub struct Plan { pub brief: Box<dyn Fn(&Obj, &Path) -> String> }
@@ -60,7 +60,6 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
     let mut pane_tab: Option<(String, String)> = None;
     let (mut error, mut review, mut auth, mut cut, mut ended): (String, Option<Obj>, bool, Option<Cut>, bool) = (String::new(), None, false, None, false);
     let run = (|| -> Res<()> {
-        installed::pre_trust(&rkind, &if t.b("root") { PathBuf::from(t.s("root")) } else { folder_of(t.s("id")) }, &folder, &who.access);
         close_reviewer(id); // a tab left over from an interrupted round
         // Its own tab, never focused: the human stays where they are, and the agent's tab and the board keep their size.
         let label = if plan.is_some() { Some(crate::names::PLAN_REVIEW_TAB) } else { None };
@@ -75,7 +74,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let x = launch_extras(&t, "reviewer", &rkind, round, "", None)?;
         t = g.set(|t| { t.obj_mut("link").put("reviewer", json!({ "pane": pane, "tab": made.tab, "terminal": made.terminal, "agent": name, "kind": rkind })); t.put("reviewSession", x.session.clone().map(Value::String).unwrap_or(Value::Null)); })?;
          // the reviewer's pane has its entry in herdr's sidebar from the start
-        let opts = |hook: Vec<String>| start::StartOpts { model: rmodel.clone(), effort: reffort.clone(), fast: Some(who.fast), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: folder.clone(), ..Default::default() };
+        let opts = |hook: Vec<String>| start::StartOpts { model: rmodel.clone(), effort: reffort.clone(), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: folder.clone(), ..Default::default() };
         let start_with = |hook: Vec<String>| -> Res<()> {
             let args = start::start_args(&rkind, &opts(hook))?;
             let r = api.agent_start(&name, &rkind, &pane, &args, 60000).map(|_| ());
@@ -93,9 +92,6 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let until = review_until(ch);
         let every = ms("TERN_WINGMAN_POLL_MS", 3000);
         let (mut sent, mut sent_at, mut quiet_since, mut comp_at_send) = (false, 0i64, 0i64, Value::Null);
-        let mut waited: Vec<i64> = vec![]; // its own turn-end reports while its helpers were still at work
-        // Its turn ended while helpers it started are still at work (agents/helpers.rs): their answers start it again.
-        let helpers_at_work = |ev: Option<&Value>| { let w = why_stopped(&get(id).unwrap_or(t.clone()), "reviewer", ev); w.turn.as_ref().map(|x| x.error.is_empty()).unwrap_or(false) && still_at_work(&w.kind, w.turn.as_ref(), started_at) };
         // The reviewer ended its turn with no verdict. Its saved conversation says why.
         let mut no_verdict = |ev: Option<&Value>, or: &str| -> String {
             let mut w = why_stopped(&get(id).unwrap_or(t.clone()), "reviewer", ev);
@@ -120,12 +116,11 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             if until.is_some_and(|u| now() > u) { error = timed_out("review", ch); break; }
             let cur = get(id).ok_or("the task is gone")?;
             // The reviewer's own turn-end report for this round, and still no verdict: the review failed, at once.
-            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("at") >= started_at && !waited.contains(&e.i("n")));
+            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("at") >= started_at);
             if let Some(r) = &rev { if r.b("session") && !cur.b("reviewSession") { let s = r.t("session"); let _ = update_wait(id, 10000, |t| { t.put("reviewSession", s.clone()); Ok(Change::Write) }); } }
             if let (Some(r), true) = (&rev, sent) {
                 sleep(every.min(1500));
                 if verdict_file.exists() { continue; }
-                if helpers_at_work(Some(r)) { waited.push(r.i("n")); continue; }
                 error = no_verdict(Some(r), ""); ended = true; break;
             }
             let a = api.agent_get(&pane).ok().flatten();
@@ -158,7 +153,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 if session.is_empty() { if let Some(s) = adapter::find_session_but(&rkind, &folder, started_at, &tl, &was) { session = s.clone(); let _ = update_wait(id, 10000, |t| { t.put("reviewSession", s.clone()); Ok(Change::Write) }); } }
                 let turn = if session.is_empty() { None } else { installed::read_turn_of(&rkind, None, &session, &folder, false) };
                 match turn {
-                    Some(x) if x.pos > sent_at && (x.finished || !x.error.is_empty()) && !(x.error.is_empty() && still_at_work(&rkind, Some(&x), started_at)) => {
+                    Some(x) if x.pos > sent_at && (x.finished || !x.error.is_empty()) => {
                         if quiet_since == 0 { quiet_since = now(); }
                         if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = true; break; }
                     }

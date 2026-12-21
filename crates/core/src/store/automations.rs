@@ -2,7 +2,6 @@
 //! were seen already. All of it is one folder in the data folder, `automations/`, and belongs to this machine. What an
 //! automation is and does: automations/, docs/automations.md.
 use super::files::*;
-use super::old_research::research_moved_automation;
 use crate::err::Res;
 use crate::json::*;
 use std::path::PathBuf;
@@ -17,7 +16,7 @@ pub const FIRINGS_KEPT: usize = 200;
 
 // ---- the list -------------------------------------------------------------------------------------------------------------
 pub fn automations() -> Vec<Obj> {
-    read_obj(&list_file()).map(|j| j.arr("list").iter().filter_map(|a| a.as_object()).filter(|a| is_id(a.s("id"))).cloned().map(research_moved_automation).collect()).unwrap_or_default()
+    read_obj(&list_file()).map(|j| j.arr("list").iter().filter_map(|a| a.as_object()).filter(|a| is_id(a.s("id"))).cloned().collect()).unwrap_or_default()
 }
 pub fn has_automations() -> bool { list_file().exists() }
 /// One automation by its name (any case) or its id.
@@ -29,7 +28,7 @@ pub fn automation(reference: &str) -> Option<Obj> {
 /// The one way the list changes: a short read-modify-write under its lock. `f` gets the list and changes it in place.
 pub fn change_automations<T>(f: impl FnOnce(&mut Vec<Obj>) -> Res<T>) -> Res<T> {
     with_lock_wait("automations", 5000, || {
-        let mut list: Vec<Obj> = read_obj_or(&list_file())?.arr("list").into_iter().filter_map(|a| a.as_object().cloned()).map(research_moved_automation).collect();
+        let mut list: Vec<Obj> = read_obj_or(&list_file())?.arr("list").into_iter().filter_map(|a| a.as_object().cloned()).collect();
         let out = f(&mut list)?;
         write_json(&list_file(), &json!({ "list": list }))?;
         Ok(out)

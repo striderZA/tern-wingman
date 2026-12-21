@@ -4,7 +4,6 @@
 //! short and full names written in the table.
 pub mod listed;
 pub mod say;
-pub mod server;
 
 use super::kinds::{kind, Kind};
 use crate::store::settings::values::distance;
@@ -45,7 +44,7 @@ pub fn nearest(m: &str, names: &[String], n: usize) -> Vec<String> {
 pub fn names_of(k: &str, fresh: bool) -> Listing {
     let Some(a) = kind(k) else { return Listing::Unchecked };
     if !a.models.list.is_empty() { return listed(k, fresh); }
-    if (a.models.aliases.is_empty() && a.models.known.is_empty()) || listed::own_provider(k) { return Listing::Unchecked; }
+    if a.models.aliases.is_empty() && a.models.known.is_empty() { return Listing::Unchecked; }
     let all: Vec<String> = a.models.aliases.iter().chain(a.models.known.iter()).map(|s| s.to_string()).collect();
     Listing::Names(Names { taken: all.clone(), shown: all, ..Default::default() })
 }

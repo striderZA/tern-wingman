@@ -9,7 +9,6 @@ pub mod origin;
 pub mod peer;
 pub mod pipe;
 pub mod procs;
-pub mod endings;
 pub mod script;
 pub mod worktrees;
 pub use origin::{reach, reach_push, ORIGIN_URL};
@@ -55,14 +54,13 @@ pub fn world_with(o: Opts) -> World {
     // Without the verbatim prefix Windows adds (\\?\), which git refuses as a path.
     let base = tw_flow::sys::plain_path(tw_flow::sys::canonicalize(&base).unwrap());
     let b = |p: &str| base.join(p).display().to_string();
-    for k in ["HERDR_ENV", "HERDR_SESSION", "TMUX", "NO_COLOR", "XDG_DATA_HOME", "TERN_WINGMAN_DATA_DIR", "TERN_WINGMAN_CONFIG_DIR", "TERN_WINGMAN_REPORTS_DIR", "TERN_WINGMAN_PROGRESS", "TERN_WINGMAN_SANDBOX", "TERN_WINGMAN_BOXED", "TERN_WINGMAN_RETRY_MS", "TERN_WINGMAN_ENDED_MS", "TERN_WINGMAN_QUIET_MS", "TERN_WINGMAN_READY_MS", "TERN_WINGMAN_SUBMIT_MS", "TERN_WINGMAN_TICK_MS", "CLAUDE_CODE_TMPDIR", "TERN_WINGMAN_SIZE"] { unsafe { std::env::remove_var(k) } }
+    for k in ["HERDR_ENV", "HERDR_SESSION", "TMUX", "NO_COLOR", "XDG_DATA_HOME", "TERN_WINGMAN_DATA_DIR", "TERN_WINGMAN_CONFIG_DIR", "TERN_WINGMAN_REPORTS_DIR", "TERN_WINGMAN_PROGRESS", "TERN_WINGMAN_SANDBOX", "TERN_WINGMAN_BOXED", "TERN_WINGMAN_RETRY_MS", "TERN_WINGMAN_ENDED_MS", "TERN_WINGMAN_QUIET_MS", "TERN_WINGMAN_READY_MS", "TERN_WINGMAN_SUBMIT_MS", "TERN_WINGMAN_TICK_MS", "TERN_WINGMAN_SIZE"] { unsafe { std::env::remove_var(k) } }
     std::fs::create_dir_all(base.join("tmp")).unwrap();
-    // Agent-home variables the user may have set (HERMES_HOME points at a real Hermes folder on Windows): unset, so each
-    // program finds its own folder under the test home.
-    for k in ["HERMES_HOME", "HERMES_BUNDLES_DIR", "GROK_HOME", "COPILOT_HOME", "OPENCODE_CONFIG_DIR", "OMP_PROFILE", "PI_CONFIG_DIR", "PI_PROFILE", "CLAUDE_CODE_TMPDIR"] { unsafe { std::env::remove_var(k) } }
+    // Agent-home variables the user may have set: unset, so omp finds its own folder under the test home.
+    for k in ["CLAUDE_CONFIG_DIR", "OMP_PROFILE"] { unsafe { std::env::remove_var(k) } }
     // The Tern home is the test's own: never the user's ~/.tern-wingman.
     for (k, v) in [("HOME", b("home")), ("TERN_WINGMAN_TMP", b("tmp")), ("TERN_WINGMAN_HOME", b("sw")), ("XDG_CONFIG_HOME", b("home/.config")), ("XDG_STATE_HOME", b("home/.state")), ("XDG_DATA_HOME", b("home/.local/share")),
-        ("CLAUDE_CONFIG_DIR", b("claude")), ("CODEX_HOME", b("codex")), ("PI_CODING_AGENT_DIR", b("pi")), ("TERN_WINGMAN_CLAUDE_JSON", b("claude.json")), ("TERN_WINGMAN_CODEX_TOML", b("codex.toml"))] { set(k, &v); }
+    ] { set(k, &v); }
     for (k, v) in [("TERN_WINGMAN_INLINE", "1"), ("TERN_WINGMAN_SETTLE_MS", "0"), ("TERN_WINGMAN_PR_LAG_MS", "0"), ("TERN_WINGMAN_FETCH_PAUSE_MS", "0"), ("TERN_WINGMAN_READY_STEP_MS", "0"), ("TERN_WINGMAN_POLL_MS", "20"),
         ("TERN_WINGMAN_NO_KEEPER", "1"), ("TERN_WINGMAN_NO_SWEEP", "1"), ("TERN_WINGMAN_FREE", "1000000000000"), ("TERN_WINGMAN_NO_HOOK", "1"), ("TERN_WINGMAN_NO_MODEL_LIST", "1"), ("TERN_WINGMAN_READ_MS", "0"),
         ("GIT_AUTHOR_NAME", "tester"), ("GIT_AUTHOR_EMAIL", "t@test"), ("GIT_COMMITTER_NAME", "tester"), ("GIT_COMMITTER_EMAIL", "t@test"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")] { set(k, v); }

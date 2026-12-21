@@ -80,7 +80,7 @@ fn the_words_for_the_agent_and_the_pull_request_and_a_review_from_before_the_gat
 fn the_board_shows_a_message_without_its_review_words_and_keeps_the_question_as_the_old_board_did() {
     // The old board's reviewNote: `msg.replace(SENTENCE, "$1")`, the "Approve to merge? " stays; a task not at an agent keeps its message whole.
     for m in ["Approve to merge? Reviewed 4/5, says merge. Did it.", "Approve to merge? Review: Pass · 2 minor, 1 pre-existing. Did it.", "Approve to merge? Review: Fail · 1 critical. Did it.", "Approve to merge? Review: Pass. Did it."] {
-        let r = obj(json!({ "agent": "claude", "stage": "approval", "msg": m }));
+        let r = obj(json!({ "agent": "omp", "stage": "approval", "msg": m }));
         assert_eq!(tw_flow::shown::review_words::review_note(&r), "Approve to merge? Did it.", "{m}");
         assert_eq!(tw_flow::shown::review_words::review_note(&obj(json!({ "stage": "todo", "msg": m }))), m);
     }

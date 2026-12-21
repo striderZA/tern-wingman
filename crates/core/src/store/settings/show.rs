@@ -7,7 +7,7 @@ use crate::agents::kinds::kind;
 use crate::json::*;
 use crate::research::later_words;
 use crate::store::keys::repo_keys;
-use crate::store::old_research::RESEARCH;
+use crate::research::RESEARCH;
 use crate::store::repos::folder_of;
 use crate::store::settings_list::{needs_repo, Entry, Kind, Ty, SETTINGS};
 use crate::store::tasks::Task;

@@ -13,7 +13,6 @@ pub mod procs;
 pub mod room;
 pub mod sweep;
 
-use crate::agents::scratch::scratch_of;
 use crate::disk::{gb, size};
 use crate::json::*;
 use std::path::{Path, PathBuf};
@@ -21,9 +20,7 @@ use std::time::{Duration, Instant};
 
 /// A task's own leftovers: its temporary folder, and its programs' folders for its worktree.
 pub fn places_of(t: &Obj) -> Vec<PathBuf> {
-    let mut v = vec![crate::temp::of(t)];
-    if t.b("worktree") { v.extend(scratch_of(Path::new(t.s("worktree")))); }
-    v
+    vec![crate::temp::of(t)]
 }
 /// Free what a task that ended left: what runs from it stopped, then removed. The bytes freed.
 pub fn free(t: &Obj) -> u64 {
@@ -34,34 +31,21 @@ pub fn free(t: &Obj) -> u64 {
 /// folders its program made for itself (Claude Code's `claude-<uid>/<folder>/<session>/scratchpad`), emptied, so the
 /// agent goes on working if you talk to it again.
 pub fn free_open(t: &Obj) -> u64 {
-    let per: Vec<std::ffi::OsString> = crate::agents::scratch::per_folder(Path::new("")).iter().filter_map(|p| p.file_name().map(|n| n.to_os_string())).collect();
     let tmp = crate::temp::of(t);
     let mut n = 0;
     if safe(&tmp) {
         procs::stop_in(&tmp);
         for e in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
             let (p, dir) = (e.path(), e.file_type().map(|f| f.is_dir()).unwrap_or(false));
-            n += if dir && per.contains(&e.file_name()) { thin(&p, 3) } else if dir { remove(&p) } else { gone_file(&p) };
+            n += if dir { remove(&p) } else { gone_file(&p) };
         }
     }
-    if t.b("worktree") { for p in scratch_of(Path::new(t.s("worktree"))) { n += thin(&p, 2); } }
     n
 }
 fn gone_file(p: &Path) -> u64 { let n = std::fs::symlink_metadata(p).map(|m| crate::sys::allocated_bytes(&m)).unwrap_or(0); if std::fs::remove_file(p).is_ok() { n } else { 0 } }
-/// Empty a folder, keeping the folders in it `keep` levels down (emptied too): the bytes that went.
-fn thin(p: &Path, keep: usize) -> u64 {
-    if !safe(p) { return 0; }
-    procs::stop_in(p);
-    let mut n = 0;
-    for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
-        let (q, dir) = (e.path(), e.file_type().map(|f| f.is_dir()).unwrap_or(false));
-        n += if dir && keep > 0 { thin(&q, keep - 1) } else if dir { remove(&q) } else { gone_file(&q) };
-    }
-    n
-}
 /// The folder it is in that the board trusts: a temporary folder, the build caches, a worktree folder.
 fn trusted_top(p: &Path) -> Option<PathBuf> {
-    let mut tops = crate::agents::scratch::temp_roots();
+    let mut tops = vec![crate::temp::root()];
     tops.extend(orphans::kept_roots());
     tops.into_iter().filter(|t| p.starts_with(t) && p != t).max_by_key(|t| t.components().count())
 }

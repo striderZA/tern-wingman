@@ -1,4 +1,4 @@
-//! What is installed on this machine, whether its turn-end hook can be used, and pre-trusting a repo.
+//! What is installed on this machine, and whether its turn-end hook can be used.
 use super::adapter;
 use super::kinds::kind;
 use super::read_turn::{holds, read_turn, Turn, TAIL};
@@ -69,10 +69,5 @@ pub fn said_to(k: &str, file: Option<&Path>, session: &str, cwd: &Path, text: &s
     let f = file_for(k, file, session, cwd)?;
     holds(&f, &super::hand_limits::as_typed(text), since).ok() // a long one went in as a line naming its file
 }
-/// It acts without asking first, so nobody would answer a trust dialog: `full`, `auto`, and any access of a program that
-/// cannot ask.
-pub fn full_access(k: &str, access: &str) -> bool { access != "ask" || kind(k).map(|a| a.access_ask.is_none()).unwrap_or(true) }
+/// The key that stops a turn in the program (`esc` where the kind says nothing).
 pub fn interrupt_key(k: &str) -> &'static str { kind(k).map(|a| a.interrupt).unwrap_or("esc") }
-/// Best effort: a failure here only means the agent's own trust dialog shows, which the inbox handles. `root` is the
-/// repo, `cwd` the folder it starts in (a worktree): pi trusts a folder and those below it, not the repo's worktrees.
-pub fn pre_trust(k: &str, root: &Path, cwd: &Path, access: &str) -> bool { adapter::can_trust(k) && full_access(k, access) && adapter::trust(k, if k == "pi" { cwd } else { root }) }

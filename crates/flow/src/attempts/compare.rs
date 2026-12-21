@@ -5,7 +5,7 @@
 use super::adopt::adopt;
 use super::settle::to_pick;
 use super::words::{agent_word, standing_of};
-use crate::agents::{helpers::still_at_work, installed, start};
+use crate::agents::{installed, start};
 use crate::board_rule::reviewer_board_rule;
 use crate::clock::now;
 use crate::delegate::{launch_extras, rules::task_line_as};
@@ -93,7 +93,6 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let writes = is_research(t) && t.at("comparing").s("pick") == "reviewer";
     let brief = format!("{}\n\n{}{}", task_line_as(t, "reviewer", 0), compare_brief(t, &passed, writes), if who.instructions.is_empty() { String::new() } else { format!("\n\n{}", start::own_words(&who.instructions)) });
     let cwd = passed.first().map(|c| c.t("worktree")).filter(|w| !w.is_empty() && Path::new(w).exists()).map(PathBuf::from).unwrap_or_else(|| folder_of(t.s("id")));
-    installed::pre_trust(&k, &folder_of(t.s("id")), &cwd, &who.access);
     close_picker(id);
     let ws = t.at("link").t("workspace");
     let err = |e: &str| Ok(obj(json!({ "error": e, "by": k })));
@@ -110,7 +109,7 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let x = launch_extras(t, "reviewer", &k, 0, "", None)?;
     g.set(|t| { t.obj_mut("link").put("reviewer", json!({ "pane": pane, "tab": tab, "agent": name, "kind": k })); t.put("reviewSession", x.session.clone().map(Value::String).unwrap_or(Value::Null)); })?;
     let start_with = |hook: Vec<String>| -> Res<()> {
-        let args = start::start_args(&k, &start::StartOpts { model: model.clone(), effort: effort.clone(), fast: Some(who.fast), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: cwd.clone(), ..Default::default() })?;
+        let args = start::start_args(&k, &start::StartOpts { model: model.clone(), effort: effort.clone(), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: cwd.clone(), ..Default::default() })?;
         match api.agent_start(&name, &k, &pane, &args, 60000) { Ok(_) => { crate::submit::settle(&api, &pane, &std::iter::once(crate::agents::kinds::program(&k).to_string()).chain(args).collect::<Vec<_>>().join(" ")); Ok(()) } Err(e) if e.code == "agent_not_ready" => Ok(()),
             Err(e) => Err(crate::agents::start_failed::say(&crate::agents::start_failed::Start { kind: &k, setting: "reviewer.agent", again: "pick again" }, &e.message, &crate::store::files::dir_of(t.s("id")).join("runner.log")).into()) }
     };
@@ -119,7 +118,6 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let every = ms("TERN_WINGMAN_POLL_MS", 3000);
     let (mut sent, mut comp_at_send, mut quiet_since) = (false, Value::Null, 0i64);
     let reads = crate::agents::kinds::kind(&k).map(|a| a.reads_turn).unwrap_or(false);
-    let mut waited: Vec<i64> = vec![]; // its own turn-end reports while helpers it started were still at work
     let sleep = |m: i64| std::thread::sleep(std::time::Duration::from_millis(m.max(0) as u64));
     loop {
         g.check()?;
@@ -132,12 +130,10 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
         }
         if until.is_some_and(|u| now() > u) { return err(&crate::finish::shared::timed_out("the comparison", &ch)); }
         // The reviewer's own turn-end report, and still no answer: it finished without one.
-        let ended = get(id).and_then(|c| pending_events(&c).into_iter().find(|e| e.s("role") == "reviewer" && !e.b("side") && e.i("at") >= started_at && !waited.contains(&e.i("n"))));
+        let ended = get(id).and_then(|c| pending_events(&c).into_iter().find(|e| e.s("role") == "reviewer" && !e.b("side") && e.i("at") >= started_at));
         if let (Some(e), true) = (&ended, sent) {
             sleep(every.min(1500));
             if file.exists() { continue; }
-            let w = crate::turn::why_stopped(&get(id).unwrap_or(t.clone()), "reviewer", Some(e));
-            if w.turn.as_ref().map(|x| x.error.is_empty()).unwrap_or(false) && still_at_work(&w.kind, w.turn.as_ref(), started_at) { waited.push(e.i("n")); continue; }
             return err("the reviewer finished without naming an attempt");
         }
         let a = api.agent_get(&pane).ok().flatten();

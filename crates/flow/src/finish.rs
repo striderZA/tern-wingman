@@ -10,7 +10,6 @@ pub mod check_run;
 pub mod commit;
 pub mod line;
 pub mod model_refused;
-pub mod old_holds;
 pub mod pipeline;
 pub mod pipeline_end;
 pub mod pr_title;

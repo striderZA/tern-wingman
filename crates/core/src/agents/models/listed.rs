@@ -1,7 +1,5 @@
-//! The model names a program lists itself (kinds.rs `models.list`, or its app-server for the account it is signed in
-//! with: models/server.rs), asked of the program and kept for an hour in models.json, and read by the program's own
-//! format; or why they could not be had.
-use super::super::homes::codex_file;
+//! The model names a program lists itself (kinds.rs `models.list`), asked of the program and kept for an hour in
+//! models.json, and read by the program's own format; or why they could not be had.
 use super::super::kinds::{kind, program, Read};
 use crate::clock::now;
 use crate::json::*;
@@ -17,17 +15,6 @@ const RUN_MS: u64 = 10_000;
 pub struct Names { pub taken: Vec<String>, pub shown: Vec<String>, pub signin: String, pub from: String }
 
 fn file() -> PathBuf { data_dir().join("models.json") }
-/// The program is pointed at a provider of its own, whose names its list does not hold: its names are not checked.
-pub fn own_provider(k: &str) -> bool {
-    match k {
-        "claude" => ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"].iter().any(|v| crate::util::env_set(v)),
-        "codex" => std::fs::read_to_string(codex_file()).map(|t| t.split("\n[").next().unwrap_or("").lines().any(|l| {
-            let l = l.trim();
-            l.starts_with("model_provider") && l["model_provider".len()..].trim_start().starts_with('=') && !l.contains("\"openai\"")
-        })).unwrap_or(false),
-        _ => false,
-    }
-}
 fn kept(v: &Value) -> Listing {
     if v.at("taken").is_array() { return Listing::Names(Names { taken: strings(v.at("taken")), shown: strings(v.at("shown")), signin: v.t("signin"), from: v.t("from") }); }
     Listing::Unchecked
@@ -35,7 +22,6 @@ fn kept(v: &Value) -> Listing {
 /// The names this program said last, however old, without asking it again: for words written while the board works
 /// (a model refused at a turn's end), which never wait for a program.
 pub fn kept_names(k: &str) -> Option<Names> {
-    if own_provider(k) { return None; }
     match kept(read_obj(&file()).unwrap_or_default().at(k)) { Listing::Names(n) => Some(n), _ => None }
 }
 /// The names a program takes, as far as they can be had.
@@ -51,20 +37,14 @@ pub enum Listing {
 /// be one the program has just added). A list that could not be read is not kept: the next try asks again.
 pub fn listed(k: &str, fresh: bool) -> Listing {
     let Some(a) = kind(k) else { return Listing::Unchecked };
-    if a.models.list.is_empty() || own_provider(k) { return Listing::Unchecked; }
+    if a.models.list.is_empty() { return Listing::Unchecked; }
     let all = read_obj(&file()).unwrap_or_default();
     let had = all.at(k);
     let age = now() - had.i("at");
     if had.at("taken").is_array() && age < KEPT && !(fresh && age >= 60_000) { return kept(had); }
     // The tests never run a real program: they write models.json themselves.
     if crate::util::env_set("TERN_WINGMAN_NO_MODEL_LIST") { return kept(had); }
-    // Its app-server first: the names of the account it is signed in with. Its list command when that cannot be asked.
-    let served = if a.models.server.is_empty() { Err(String::new()) } else { super::server::ask(program(k), a.models.server) };
-    let names = match served {
-        Ok(Some(n)) => n,
-        Ok(None) => return Listing::Unchecked,
-        Err(_) => match run(program(k), a.models.list) { Ok(Some(out)) => read(a.models.read, &out), Ok(None) => return Listing::Unchecked, Err(why) => return Listing::Failed(why) },
-    };
+    let names = match run(program(k), a.models.list) { Ok(Some(out)) => read(a.models.read, &out), Ok(None) => return Listing::Unchecked, Err(why) => return Listing::Failed(why) };
     if names.taken.is_empty() { return Listing::Failed(format!("`{}` listed no models", list_command(k))); }
     let mut all = read_obj(&file()).unwrap_or_default();
     all.put(k, json!({ "at": now(), "taken": names.taken, "shown": names.shown, "signin": names.signin, "from": names.from }));

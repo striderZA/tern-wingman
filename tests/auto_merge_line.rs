@@ -1,12 +1,11 @@
 //! Auto-merge under way: turned on while tasks wait (a green one merges at the reviewed commit, one you stepped into
-//! asks, an old hold of a review sent back is told from a real one), main moving under a task that may merge (a
+//! asks), main moving under a task that may merge (a
 //! conflicting catch-up goes to the agent and is reviewed), and several such tasks going one at a time: one waiting in
 //! line holds no agent slot.
 use crate::common;
 use common::*;
 use tw_flow::json::{json, Value};
 use std::path::Path;
-use tw_flow::finish::auto_merge::green;
 use tw_flow::finish::line::{in_line, waiting_msg};
 use tw_flow::json::*;
 use tw_flow::store::reviews::review_history;
@@ -25,89 +24,6 @@ fn counted() -> Value { json!({ "check.command": "echo run >> \"$TERN_WINGMAN_RE
 fn checks(w: &World) -> usize { read(&w.base.join("checks.log")).lines().filter(|l| !l.is_empty()).count() }
 fn queued(job: &str) -> Vec<String> { tw_flow::runner::JOBS.with(|j| j.borrow().iter().filter(|(x, _, _)| x == job).map(|(_, id, _)| id.clone()).collect()) }
 fn approval(w: &World, title: &str, worker: Option<Value>) -> String { let mut s = json!({ "reviewer": [verdict()] }); if let Some(x) = worker { s["worker"] = json!([x]); } w.script(s); to_approval(w, title) }
-
-#[test]
-fn auto_merge_turned_on_under_way_a_green_task_merges_at_the_reviewed_commit_one_you_stepped_into_asks_main_moving_does_not_stop_it() {
-    let w = world_with(Opts { repo: true, repo_settings: Some(counted()), ..Default::default() });
-    let id = approval(&w, "Waits", None);
-    let held = approval(&w, "Stepped in", Some(work(1, "h.txt")));
-    update(&held, |t| { t.put("requireApproval", true); Ok(Change::Write) }).unwrap();
-    pass(&w); assert_eq!(settle(&id).s("stage"), "approval", "off: it waits, as before");
-    set_value("merge.by", &json!("itself"), &Scope::you()).unwrap();
-    assert!(green(&task(&id))); assert!(!green(&task(&held)));
-    let reviewed = task(&id).at("reviewedHead").clone();
-    pass(&w);
-    let t = task(&id);
-    assert_eq!((t.t("stage"), t.at("mergeIntent").at("verifiedHead").clone(), t.at("mergeIntent").at("auto").clone()), ("merging".into(), reviewed, json!(true)));
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "done", "{}", t.at("failure")); assert!(merged(&w, "f.txt"));
-    assert_eq!(settle(&held).s("stage"), "approval"); assert!(!merged(&w, "h.txt"));
-    // main moved under it when the first one merged: it is brought up to date, its review stands, and it still asks
-    pass(&w); let h = settle(&held);
-    assert_eq!(h.s("stage"), "approval");
-    assert!(h.s("msg").starts_with("Approve to merge? Review: Pass. Re-merged with main, tests pass, review 1 still stands."), "{}", h.s("msg")); assert!(!merged(&w, "h.txt"));
-    // "auto-merge this one", said for that very task, is the yes it waited for
-    set_value("merge.by", &json!("itself"), &Scope::task(&task(&held))).unwrap(); assert!(!task(&held).b("requireApproval"));
-    // Green, and main moves once more: it is not brought up to date with everything else that waits. It catches up when
-    // it merges, is checked once on the result, and merges by itself: no new review, and nobody is asked.
-    let main = main_moves(&w, &[("other.txt", "main\n")]);
-    let ran = checks(&w);
-    let seen = review_history(&h)[0].t("head");
-    pass(&w); assert_eq!((queued("sync"), queued("land")), (vec![], vec![held.clone()]));
-    let h = settle(&held);
-    assert_eq!(h.s("stage"), "done", "{}", h.at("failure")); assert!(merged(&w, "h.txt")); assert_eq!(git(&w.root, &["rev-parse", "HEAD~1"]), main);
-    assert_eq!(checks(&w), ran + 1);
-    let hist = review_history(&h);
-    assert_eq!((h.i("reviewRound"), hist.len(), hist[0].t("head"), hist[0].arr("kept").len()), (1, 1, seen, 2));
-    // A task an older version left owing you a yes for a review sent back (the board's own words, which then counted as
-    // you stepping in) is told from a real hold by what its agent was told, and merges by itself: only where all it was
-    // told since its task are its own reviews, letter for letter. Anything else and the hold stays.
-    let brief = |id: &str| format!("Work board task {id}, role: agent.\n\nDo it.");
-    let blocked = "The workflow is blocked: Pull request has commits that were not reviewed\n\nReviewed here: abc\n\nNext step: Bring them in.".to_string();
-    let finding = json!({ "id": "F1", "severity": "minor", "subject": "A name", "where": "f.txt", "proof": "read it" });
-    let review = tw_flow::gate::review_message(&json!({ "meets": true, "findings": [finding], "gate": "major", "pass": true, "text": "Fine." }), true);
-    let left_holding = |title: &str, said: Option<&dyn Fn(&str) -> Vec<String>>| -> String {
-        let id = w.add(title);
-        let file = w.base.join(format!("{title}.jsonl"));
-        let at = tw_flow::clock::now() - 60000;
-        if let Some(said) = said {
-            let mut lines: Vec<String> = said(&id).iter().enumerate().map(|(i, text)| json!({ "type": "user", "timestamp": tw_flow::clock::iso(at + i as i64 * 20000), "message": { "role": "user", "content": if i > 0 { json!([{ "type": "text", "text": text }]) } else { json!(format!("\n\n<pasted_content id=\"ab12\">\n{text}\n</pasted_content id=\"ab12\">")) } } }).to_string()).collect();
-            lines.push(json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "content": "ok" }] } }).to_string());
-            std::fs::write(&file, lines.join("\n") + "\n").unwrap();
-        }
-        let has = said.is_some();
-        update(&id, |t| {
-            t.put("stage", "approval"); t.put("requireApproval", true); t.put("agent", "claude");
-            t.put("transcript", if has { json!(file.display().to_string()) } else { Value::Null });
-            t.put("link", json!({ "socket": w.socket, "pane": "gone" })); t.put("reviewedHead", "x");
-            t.put("reviews", json!([{ "round": 1, "at": at + 10000, "meets": true, "findings": [finding], "gate": "major", "pass": true, "text": "Fine.", "head": "x" }]));
-            t.put("review", json!({ "meets": true, "findings": [], "pass": true, "text": "Fine.", "keptAt": tw_flow::clock::now() }));
-            Ok(Change::Write)
-        }).unwrap();
-        id
-    };
-    let sent_back = left_holding("Sent back", Some(&|id| vec![brief(id), review.clone(), format!("{review}\n\n{review}")]));
-    let replied = left_holding("Replied to", Some(&|id| vec![brief(id), review.clone(), "Also rename it.".into()]));
-    // words of yours that only begin as the board's do, or that follow them, are yours
-    let began = left_holding("Began like it", Some(&|id| vec![brief(id), "A reviewer went through your change. Also rename it, then wait for my approval.".into()]));
-    let added = left_holding("Added to it", Some(&|id| vec![brief(id), format!("{review} Also rename it.")]));
-    // a message in the shape of the board's other ones cannot be told from yours put in that shape: it asks
-    let shaped = left_holding("In its shape", Some(&|id| vec![brief(id), "The check failed, so this is not done yet. Please rename it and wait for my approval. Fix it and finish again.".into()]));
-    let failed = left_holding("A failure sent back", Some(&|id| vec![brief(id), blocked.clone()]));
-    // and a hold made after the board stopped counting a send-back is never one of the old kind
-    let later = left_holding("After the change", Some(&|id| vec![brief(id), review.clone()]));
-    update(&later, |t| { t.put("armedAt", tw_flow::clock::now() + 60000); Ok(Change::Write) }).unwrap();
-    let again = left_holding("Delegated again", Some(&|id| vec![brief(id), review.clone()]));
-    update(&again, |t| { let a = t.at("reviews")[0].i("at") - 30000; t.get_mut("reviews").unwrap()[0]["at"] = json!(a); Ok(Change::Write) }).unwrap(); // reviewed before this conversation began
-    let unread = left_holding("Unreadable", None);
-    tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
-    pass(&w); pass(&w);
-    let got: Vec<(String, bool)> = [&sent_back, &replied, &began, &added, &shaped, &failed, &later, &again, &unread].iter().map(|id| (task(id).t("stage"), task(id).b("requireApproval"))).collect();
-    let mut want = vec![("merging".to_string(), false)]; want.extend((0..8).map(|_| ("approval".to_string(), true)));
-    assert_eq!(got, want);
-    assert_eq!(queued("land"), vec![sent_back.clone()]);
-    tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
-}
 
 #[test]
 fn auto_merge_on_a_catch_up_that_conflicts_goes_to_the_agent_and_what_the_agent_made_of_it_is_reviewed_before_it_merges() {

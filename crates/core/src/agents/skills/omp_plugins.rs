@@ -29,7 +29,7 @@ pub fn extensions(native: &[(PathBuf, bool)], scopes: &[(PathBuf, bool)], cwd: &
             let path = dir.join("node_modules").join(&name);
             let pkg = json_file(&path.join("package.json"));
             let omp = |k: &str| pkg.get(k).is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
-            if (!omp("omp") && !omp("pi")) || runtime.get(&name).and_then(|r| r.get("enabled")) == Some(&Value::Bool(false)) || off.contains(&name) { continue; }
+            if !omp("omp") || runtime.get(&name).and_then(|r| r.get("enabled")) == Some(&Value::Bool(false)) || off.contains(&name) { continue; }
             if !installed.contains_key(&name) { order.push(name.clone()); }
             installed.insert(name, (path, *user));
         }

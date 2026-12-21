@@ -23,7 +23,7 @@ Per HW-1 section 4.2, grouped by what the plan said would happen. The status of 
 
 Files the plan marks to leave behind (section 4.3) are not carried: `core/src/herdr/*`, `palette.rs` (herdr's own Apache-2.0 source, not copied), the ratatui board crate (`crates/board`), `flow/src/flow` spaces, tabs, live, sidebar, pane owner and launcher, the coordinator, install, doctor, the herdr `extras/config`, the old-home migrations, the herdr theme, and the herdr packaging and media.
 
-Carried files that the plan marks for later removal are still in the seed: for example the non-omp agent skill adapters under `core/src/agents/skills/` and `core/src/agents/kinds`, and `codex_trust.rs` and `opencode_v2.rs`. Their removal is planned, not done in the seed.
+The non-omp kinds were removed after the seed (see "Tests dropped in the test pass" below); the rows of the table above still describe the v1.0.0 files and are kept as provenance.
 
 ## Status of each carried path
 
@@ -403,3 +403,44 @@ Test files of the v1.0.0 export left out of tests/ (one line each: file, reason)
 - `agent_versions::a_reviewer_that_quits_as_it_starts_says_what_it_printed` (tests/agent_versions.rs): Codex quit screen (excluded: Codex screens).
 - `agent_versions::an_older_codex_works_and_reviews_without_the_flag_it_would_quit_on` (tests/agent_versions.rs): Codex startup screen for an older version (excluded: Codex screens).
 - `agent_helpers::an_agent_asked_for_subagents_is_started_with_every_tool_and_told_it_may_use_them` (tests/agent_helpers.rs): loops over claude, codex and opencode; codex and opencode are excluded kinds.
+- `helpers::a_claude_reviewer_whose_background_agent_is_still_at_work_is_waited_for` (tests/helpers.rs, file deleted): excluded agent kind (Claude Code background agents).
+- `helpers::a_claude_worker_whose_background_agent_is_still_at_work_is_not_finished_until_it_is_back` (tests/helpers.rs, file deleted): excluded agent kind (Claude Code background agents).
+- `helpers::a_codex_reviewer_whose_turn_ends_while_its_helper_is_at_work_is_waited_for` (tests/helpers.rs, file deleted): excluded agent kind (Codex helpers).
+- `helpers::a_codex_reviewers_helper_finishing_its_turn_is_not_the_review_ending` (tests/helpers.rs, file deleted): excluded agent kind (Codex helpers).
+- `helpers::a_codex_workers_helper_finishing_does_not_finish_the_task` (tests/helpers.rs, file deleted): excluded agent kind (Codex helpers).
+- `helpers::a_quiet_helper_is_at_work_however_long_and_one_started_before_its_program_is_gone` (tests/helpers.rs, file deleted): excluded agent kind (Codex and Claude Code helpers).
+- `helpers::a_reviewer_that_ended_without_a_verdict_is_started_once_more_by_itself_as_the_same_round` (tests/helpers.rs, file deleted): excluded agent kind (recorded Codex and Claude Code endings).
+- `endings::a_provider_error_is_read_and_told_apart_as_passing_or_not` (tests/endings.rs, file deleted): excluded agent kind (its cases are recorded claude, codex and pi endings).
+- `agent_versions::codex_is_given_no_daemon_only_from_the_version_that_has_it` (tests/agent_versions.rs, file deleted): excluded agent kind (Codex).
+- `disk_space_kept::a_done_task_whose_agent_stays_open_loses_its_temporary_files_but_the_folders_its_program_keeps_for_itself` (tests/disk_space_kept.rs): excluded agent kind (Claude Code's `claude-<uid>` temporary folder).
+- `disk_space_sweep::the_sweep_removes_what_ended_tasks_left_and_only_what_is_provably_the_board_s` (tests/disk_space_sweep.rs): excluded agent kind (Claude Code's `claude-<uid>` temporary folder).
+- `auto_merge_line::auto_merge_turned_on_under_way_a_green_task_merges_at_the_reviewed_commit_one_you_stepped_into_asks_main_moving_does_not_stop_it` (tests/auto_merge_line.rs): excluded agent kind (every case reads the agent's conversation in Claude Code's format; omp has no conversation reader in the seed).
+
+Test files and fixtures deleted (excluded agent kind):
+
+- `tests/helpers.rs`: helper and background-agent tests, all for Claude Code and Codex.
+- `tests/endings.rs`: provider-error cases on recorded claude, codex and pi endings.
+- `tests/agent_versions.rs`: Codex's `--no-daemon` by version.
+- `tests/common/endings.rs`: the recorded-ending writer and turn-end report, for claude, codex and pi only.
+- `tests/fixtures/endings/`: 23 recorded endings (12 claude, 5 codex, 6 pi) and its `README.md`.
+
+Kind code deleted (excluded agent kind; `kinds/own.rs` is replaced by `kinds/omp.rs`, which holds only omp):
+
+- `crates/core/src/agents/kinds/own.rs`: the claude, codex and pi entries and their `CLAUDE_MODELS`.
+- `crates/core/src/agents/codex_trust.rs`: Codex's trusted-folder table in its config.
+- `crates/core/src/agents/pi_trust.rs`: pi's trust file.
+- `crates/core/src/agents/opencode_v2.rs`: OpenCode 2's conversation start.
+- `crates/core/src/agents/homes.rs`: Claude Code, Codex and pi home folders.
+- `crates/core/src/agents/models/server.rs`: Codex's app-server model list.
+- `crates/core/src/agents/helpers.rs`: Codex and Claude Code helpers (sub-agents, background agents).
+- `crates/core/src/agents/scratch.rs`: Claude Code's `claude-<uid>` temporary folders.
+- `crates/core/src/agents/talk_commands.rs`: Claude Code's command markup.
+- `crates/core/src/agents/skills/agy.rs`, `claude.rs`, `codex.rs`, `devin.rs`, `grok.rs`, `hermes.rs`, `opencode.rs`, `pi.rs`: skill and command readers of the other programs.
+
+Kept on purpose (not an excluded kind): `crates/core/src/agents/skills/omp.rs` names Claude Code's, Codex's and OpenCode's folders and plugin manifests (lines 51-145). omp reads those folders itself, so the lines stay.
+
+Generic seams left in place for omp, which has no reader, hook or trust in the seed (kinds/omp.rs sets none of those flags): `adapter::transcript`, `latest_session`, `find_session_but` (None), `adapter::has_hook` (false), `adapter::hook_args` (None), `read_turn::read_turn`, `read_tokens::tokens`, `talk::talk_of`, `prompts::prompts_of` (all None). Callers already gate on the flags.
+- module `store::settings::migrate` (crates/core/src/store/settings/migrate.rs, file deleted): legacy migration (excluded).
+- module `store::old_research` (crates/core/src/store/old_research.rs, file deleted): legacy migration (excluded).
+- module `store::old_suggestions` (crates/core/src/store/old_suggestions.rs, file deleted): legacy migration (excluded).
+- module `finish::old_holds` (crates/flow/src/finish/old_holds.rs, file deleted): legacy migration (excluded).

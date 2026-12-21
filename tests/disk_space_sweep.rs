@@ -1,69 +1,15 @@
 //! The sweep (crates/flow/src/leftovers/sweep.rs): what tasks that ended left behind goes, and only what is provably
-//! the board's: the agents' files for a worktree that is gone, the board's task folders no task has, old build output
-//! (what git ignores) in a kept worktree of a done task; never your repos', your home's or a loose folder of /tmp, never
+//! the board's: the board's task folders no task has, old build output (what git ignores) in a kept worktree of a done task; never your repos', your home's or a loose folder of /tmp, never
 //! one that changed in the last hour; `--dry` only says what would go. It runs when the board opens and once a day; what
 //! runs from a folder is stopped before the folder goes.
 use crate::common;
 use common::*;
 use tw_flow::json::json;
 use std::path::{Path, PathBuf};
-use tw_flow::actions::{filing, finish_line};
+use tw_flow::actions::filing;
 use tw_flow::json::*;
 
 fn fill(p: &Path) { std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, vec![7u8; 1_000_000]).unwrap(); }
-fn claude_files(w: &World, tree: &Path) -> PathBuf { w.base.join("tmp").join(format!("claude-{}", tw_flow::agents::scratch::uid())).join(tw_flow::agents::scratch::slug(tree)) }
-/// Changed `ms` from now by the board's clock.
-fn touched(p: &Path, ms: i64) {
-    let at = std::time::UNIX_EPOCH + std::time::Duration::from_millis((tw_flow::clock::now() + ms) as u64);
-    // A folder opens on Windows only with backup semantics, and setting its time needs a write handle there.
-    #[cfg(windows)]
-    let f = { use std::os::windows::fs::OpenOptionsExt; std::fs::OpenOptions::new().write(true).custom_flags(0x0200_0000).open(p).unwrap() };
-    #[cfg(unix)]
-    let f = std::fs::File::open(p).unwrap();
-    f.set_modified(at).unwrap();
-}
-
-#[test]
-fn the_sweep_removes_what_ended_tasks_left_and_only_what_is_provably_the_board_s() {
-    let w = world();
-    let id = to_approval(&w, "Work");
-    let tree = PathBuf::from(task(&id).s("worktree"));
-    finish_line::approve(&id, None, false).unwrap();
-    assert_eq!(settle(&id).s("stage"), "done");
-    assert!(!tree.exists());
-    let root = tree.parent().unwrap().to_path_buf();
-    // left by an agent started without the task's own folder, after its worktree went
-    let gone = claude_files(&w, &tree);
-    fill(&gone.join("s1/scratchpad/preview.bin"));
-    let orphan = tw_flow::temp::board_base().join("PRJ-99"); // a task's folder whose task was removed
-    fill(&orphan.join("venv.bin"));
-    // never the board's: your repo's, your home's, another repo's worktree folder beside it, a name no task branch has, a loose folder
-    let beside = root.parent().unwrap().join(format!("{}-agent", root.file_name().unwrap().to_str().unwrap()));
-    std::fs::create_dir_all(&beside).unwrap();
-    let keep = [claude_files(&w, &w.root), claude_files(&w, &tw_flow::store::files::user_home()), claude_files(&w, &beside.join("work-3-other")), claude_files(&w, &root.join("notes")), w.base.join("tmp/gtm7-r3-preview")];
-    for k in &keep { fill(&k.join("x.bin")); }
-    // changed within the hour: perhaps a program that just started
-    let fresh = claude_files(&w, &root.join("work-8-fresh"));
-    fill(&fresh.join("x.bin"));
-    // a task in a folder that holds all of it (your home folder, say) keeps only its own
-    tw_flow::actions::filing::add(&w.base, "In the folder above", Default::default()).unwrap();
-    tw_flow::clock::advance(2 * 3_600_000);
-    touched(&fresh, 0);
-    // --dry: what would go, and nothing goes
-    let dry = tw_flow::leftovers::sweep::sweep_with(true);
-    assert!(tw_flow::leftovers::sweep::say(&dry).starts_with("Would free "), "{dry}");
-    assert_eq!(dry.arr("went").len(), 2, "{dry}");
-    assert!(gone.exists() && orphan.exists());
-    let r = tw_flow::leftovers::sweep::sweep();
-    assert!(!gone.exists() && !orphan.exists(), "{r}");
-    for k in keep.iter().chain([&fresh]) { assert!(k.exists(), "{}", k.display()); }
-    assert!(r.i("freed") >= 2_000_000, "{r}");
-    let said = tw_flow::leftovers::sweep::say(&r);
-    assert!(said.starts_with("Freed ") && said.contains("(an agent's files for a worktree that is gone)") && said.contains("(temporary files of a task that is gone)"), "{said}");
-    assert_eq!(tw_flow::store::files::read_json(&tw_flow::store::files::data_dir().join("sweep.json")).unwrap().at("freed"), r.at("freed"));
-    // a second sweep finds nothing
-    assert_eq!(tw_flow::leftovers::sweep::say(&tw_flow::leftovers::sweep::sweep()), "Nothing to remove: no leftovers of ended tasks.");
-}
 
 #[test]
 fn old_build_output_goes_from_a_kept_worktree_of_a_done_task_after_board_old_builds_days_and_only_what_git_ignores() {

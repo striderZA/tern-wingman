@@ -34,38 +34,38 @@ fn default_step(role: &str) -> Value {
     }
 }
 
-/// One scripted turn for the agent in pane `pi`, answering `prompt`. `st` is the Tern world; `script` the turns by role.
-pub fn play(st: &mut Value, script: &mut Value, pi: usize, prompt: &str) {
-    let name = st["panes"][pi]["agent"].t("name");
+/// One scripted turn for the agent in pane `pn`, answering `prompt`. `st` is the Tern world; `script` the turns by role.
+pub fn play(st: &mut Value, script: &mut Value, pn: usize, prompt: &str) {
+    let name = st["panes"][pn]["agent"].t("name");
     let role = role_of(&name);
     let step = {
         if !script.at(role).is_array() { script[role] = json!([]); }
         let q = script[role].as_array_mut().unwrap();
         if q.is_empty() { default_step(role) } else { q.remove(0) }
     };
-    st["panes"][pi]["agent"]["prompts"].as_array_mut().map(|a| a.push(json!(prompt)));
-    bump(st, pi, "working");
-    run(st, pi, prompt, step);
+    st["panes"][pn]["agent"]["prompts"].as_array_mut().map(|a| a.push(json!(prompt)));
+    bump(st, pn, "working");
+    run(st, pn, prompt, step);
 }
 
-/// The rest of the turn of the agent in pane `pi` (its step's `then`), now.
-/// One look at the agent in pane `pi` (the board reading it): its `then` plays once its `thenIn` looks are spent (0: never).
-pub fn look(st: &mut Value, pi: usize) {
-    let n = st["panes"][pi]["agent"].i("thenIn");
-    if n <= 0 || !st["panes"][pi]["agent"].at("then").is_object() { return; }
-    st["panes"][pi]["agent"]["thenIn"] = json!(n - 1);
-    if n - 1 == 0 { go_on(st, pi); }
+/// The rest of the turn of the agent in pane `pn` (its step's `then`), now.
+/// One look at the agent in pane `pn` (the board reading it): its `then` plays once its `thenIn` looks are spent (0: never).
+pub fn look(st: &mut Value, pn: usize) {
+    let n = st["panes"][pn]["agent"].i("thenIn");
+    if n <= 0 || !st["panes"][pn]["agent"].at("then").is_object() { return; }
+    st["panes"][pn]["agent"]["thenIn"] = json!(n - 1);
+    if n - 1 == 0 { go_on(st, pn); }
 }
 
-pub fn go_on(st: &mut Value, pi: usize) {
-    let (step, prompt) = { let a = &mut st["panes"][pi]["agent"]; (a["then"].take(), a.arr("prompts").last().map(text).unwrap_or_default()) };
-    if step.is_object() { run(st, pi, &prompt, step); }
+pub fn go_on(st: &mut Value, pn: usize) {
+    let (step, prompt) = { let a = &mut st["panes"][pn]["agent"]; (a["then"].take(), a.arr("prompts").last().map(text).unwrap_or_default()) };
+    if step.is_object() { run(st, pn, &prompt, step); }
 }
 
-fn run(st: &mut Value, pi: usize, prompt: &str, step: Value) {
-    let (name, cwd) = (st["panes"][pi]["agent"].t("name"), st["panes"][pi].t("cwd"));
+fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
+    let (name, cwd) = (st["panes"][pn]["agent"].t("name"), st["panes"][pn].t("cwd"));
     let dir = Path::new(&cwd).to_path_buf();
-    let first = st["panes"][pi]["agent"].arr("prompts").first().map(text).unwrap_or_default();
+    let first = st["panes"][pn]["agent"].arr("prompts").first().map(text).unwrap_or_default();
     let mine = told(&first);
     if role_of(&name) != "coordinator" {
         if step.b("merge") { let _ = git(&dir, &["merge", "-q", "--no-edit", step.s("merge")]); }
@@ -101,21 +101,19 @@ fn run(st: &mut Value, pi: usize, prompt: &str, step: Value) {
             }
         }
     }
-    if step.b("helper") { super::endings::helper_ends(st, pi, step.s("helper") == "running"); }
-    if step.b("ends") || step.b("hook") { super::endings::end_turn(st, pi, prompt, &step); }
-    if step.b("session") { st["panes"][pi]["agent"]["session"] = step.at("session").clone(); }
-    if step.b("screen") { st["panes"][pi]["agent"]["screen"] = step.at("screen").clone(); }
-    if step.at("then").is_object() { let a = &mut st["panes"][pi]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
-    if step.b("exit") { st["panes"][pi]["agent"] = Value::Null; return; }
-    if step.b("closed") { st["panes"].as_array_mut().unwrap().remove(pi); return; }
+    if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
+    if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
+    if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
+    if step.b("exit") { st["panes"][pn]["agent"] = Value::Null; return; }
+    if step.b("closed") { st["panes"].as_array_mut().unwrap().remove(pn); return; }
     let status = if step.b("status") { step.t("status") } else { "done".into() };
-    if status != "working" { bump(st, pi, &status); }
+    if status != "working" { bump(st, pn, &status); }
 }
-/// The agent in pane `pi` moves to `status`, as the Tern plugin reports it: a new state-change seq, and a completion
+/// The agent in pane `pn` moves to `status`, as the Tern plugin reports it: a new state-change seq, and a completion
 /// seq when the turn ended (done or idle), which the board reads as the turn's end.
-pub fn bump(st: &mut Value, pi: usize, status: &str) {
+pub fn bump(st: &mut Value, pn: usize, status: &str) {
     let seq = st.i("seq") + 1; st["seq"] = json!(seq);
-    let a = &mut st["panes"][pi]["agent"];
+    let a = &mut st["panes"][pn]["agent"];
     a["status"] = json!(status); a["seq"] = json!(seq);
     if status == "done" || status == "idle" { a["completion"] = json!(seq); }
 }

@@ -1,52 +1,11 @@
 //! The edges of a task's clean-up (crates/flow/src/leftovers.rs): a done task whose agent stays open
-//! (`workspace.cleanup` off) loses its temporary files all the same, all but the folders its program keeps for itself;
-//! nothing is ever reached through a link in a temporary folder's place; and the build an approved plan starts waits
-//! for room on a nearly full disk like any start.
+//! (`workspace.cleanup` off) loses its temporary files all the same; nothing is ever reached through a link in a temporary folder's place; and the build an approved plan starts
+//! waits for room on a nearly full disk like any start.
 use crate::common;
 use common::*;
 use tw_flow::json::json;
-use std::path::{Path, PathBuf};
 use tw_flow::json::*;
 
-fn fill(p: &Path) { std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, vec![7u8; 1_000_000]).unwrap(); }
-fn claude_files(w: &World, tree: &str) -> PathBuf { w.base.join("tmp").join(format!("claude-{}", tw_flow::agents::scratch::uid())).join(tw_flow::agents::scratch::slug(Path::new(tree))) }
-
-#[test]
-fn a_done_task_whose_agent_stays_open_loses_its_temporary_files_but_the_folders_its_program_keeps_for_itself() {
-    let w = world_with(Opts { repo: true, settings: json!({ "workspace.cleanup": false, "review.when": "never" }), ..Default::default() });
-    let id = to_approval(&w, "Kept open");
-    let t = task(&id);
-    let tmp = tw_flow::temp::of(&t);
-    let own = tmp.join(format!("claude-{}", tw_flow::agents::scratch::uid())).join("-wt").join("sess-1");
-    fill(&tmp.join("preview/node_modules/big.bin")); fill(&own.join("scratchpad/venv/big.bin")); fill(&own.join("tasks/out.txt"));
-    let old = claude_files(&w, t.s("worktree"));
-    fill(&old.join("sess-0/scratchpad/x.bin"));
-    tw_flow::actions::finish_line::approve(&id, None, false).unwrap();
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
-    assert!(agent_of(&w, t.at("link").s("pane")).is_object(), "its agent is still open");
-    assert!(Path::new(t.s("worktree")).exists());
-    assert!(!tmp.join("preview").exists() && !own.join("scratchpad/venv").exists() && !own.join("tasks/out.txt").exists());
-    assert!(own.join("scratchpad").is_dir() && own.join("tasks").is_dir(), "the agent's own folders stay, empty");
-    assert!(old.join("sess-0/scratchpad").is_dir() && !old.join("sess-0/scratchpad/x.bin").exists());
-    assert!(t.s("msg").contains("Freed ") && t.s("msg").contains("of temporary files."), "{}", t.s("msg"));
-    // what it made later goes in the sweep, once nobody talked to it for an hour, and so does its old build output
-    fill(&tmp.join("again/x.bin"));
-    std::fs::write(Path::new(t.s("worktree")).join(".gitignore"), "node_modules/\n").unwrap();
-    fill(&Path::new(t.s("worktree")).join("node_modules/a.js"));
-    tw_flow::leftovers::sweep::sweep();
-    assert!(tmp.join("again").exists(), "talked to within the hour");
-    tw_flow::clock::advance(8 * 86_400_000);
-    tw_flow::leftovers::sweep::sweep();
-    assert!(!tmp.join("again").exists() && own.join("scratchpad").is_dir());
-    assert!(!Path::new(t.s("worktree")).join("node_modules").exists());
-    // at work again (a chat): nothing is touched
-    fill(&tmp.join("busy/x.bin"));
-    w.patch(|s| { for p in s["panes"].as_array_mut().unwrap() { if p.at("agent").is_object() { p["agent"]["status"] = json!("working"); } } });
-    tw_flow::clock::advance(2 * 3_600_000);
-    tw_flow::leftovers::sweep::sweep();
-    assert!(tmp.join("busy/x.bin").exists());
-}
 
 #[test]
 // A symlink: on Windows one needs Developer Mode or an admin account, so this is Unix-only here.
@@ -87,7 +46,7 @@ fn real_programs_a_link_in_a_temporary_folder_s_place_is_never_followed() {
 
 #[test]
 fn the_build_an_approved_plan_starts_waits_for_room_on_a_nearly_full_disk() {
-    let w = world_with(Opts { repo: true, settings: json!({ "plan.approve": "you", "worker.agent": "codex" }), ..Default::default() });
+    let w = world_with(Opts { repo: true, settings: json!({ "plan.approve": "you", "worker.agent": "omp" }), ..Default::default() });
     unsafe { std::env::set_var("TERN_WINGMAN_SANDBOX", "bwrap") };
     w.patch(|s| s["pids"] = json!(true));
     w.script(json!({ "worker": [{ "plan": "# Plan\n\n1. Add f.txt.\n", "note": "The plan is written." }, { "status": "working" }] }));

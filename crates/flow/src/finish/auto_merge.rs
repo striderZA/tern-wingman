@@ -1,7 +1,6 @@
 //! Auto-merge, the setting: a task that may merge does so by itself while `merge.by` is `itself`, and waits for you
 //! while it is `you`. The pipeline asks the setting when a task turns green; this is the housekeeping pass's part, for
 //! a setting changed while a task already waits.
-use super::old_holds::lift_old_holds;
 use super::shared::approval_message;
 use crate::clock::now;
 use crate::flow;
@@ -32,7 +31,6 @@ pub fn merges_itself(t: &Obj) -> bool { if t.at("mergeIntent").is_object() { t.a
 fn pending(t: &Obj) -> bool { t.s("stage") == "merging" && t.b("autoMerge") && t.at("mergeIntent").b("auto") }
 /// Turned on: a green task that waits for your yes merges now. Turned off: a task waiting to merge by itself waits.
 pub fn auto_merge_pass(tasks: &[Obj], socket: &str) {
-    lift_old_holds(tasks, socket);
     for seen in tasks {
         if !crate::tern::cli::same_session(seen.at("link").s("socket"), socket) || (seen.s("stage") != "approval" && !pending(seen)) || runner_alive(seen) { continue; }
         if by_itself(seen) { if green(seen) { start(seen.s("id")); } } else if pending(seen) { hold(seen); }
