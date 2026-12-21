@@ -31,7 +31,7 @@ Generated from the working tree by comparing each path with `v1.0.0` (rename sub
 - **adapted**: differs beyond those renames.
 - **new**: not in v1.0.0.
 
-Counts: 336 paths: 110 verbatim, 36 renamed, 175 adapted, 15 new.
+Counts: 337 paths: 109 verbatim, 36 renamed, 177 adapted, 15 new.
 
 | Path | Status |
 |---|---|
@@ -310,7 +310,7 @@ Counts: 336 paths: 110 verbatim, 36 renamed, 175 adapted, 15 new.
 | `crates/flow/src/tabs.rs` | new |
 | `crates/flow/src/turn.rs` | adapted |
 | `scripts/check.sh` | adapted |
-| `scripts/changed-tests.sh` | adapted (line 34: `parent=sw` renamed to `parent=tw`; carried for `tests/check_script_since.rs`, the Linux-only test of it) |
+| `scripts/changed-tests.sh` | adapted (lines 34 and 36: `parent=sw` and `= sw` renamed to `tw`; carried for `tests/check_script_since.rs`, the Linux-only test of it) |
 | `tests/agent_helpers.rs` | adapted |
 | `tests/agent_kinds/skills_more.rs` | adapted |
 | `tests/auto_merge.rs` | adapted |

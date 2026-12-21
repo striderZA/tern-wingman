@@ -33,7 +33,7 @@ for f in $changed; do
       [ "$stem" = mod ] && { stem=$parent; dir=$(dirname "$dir"); parent=$(basename "$dir"); }
       [ "$parent" = src ] && parent=tw # the top of a crate's code (src/, crates/<crate>/src/)
       by_word "$stem"
-      [ "$parent" = sw ] || by_word "$parent"
+      [ "$parent" = tw ] || by_word "$parent"
       by_text "$parent::$stem"
       [ "$(count)" -gt "$before" ] || all "no test file is named by $f or writes its path."
       ;;
