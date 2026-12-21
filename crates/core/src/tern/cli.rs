@@ -1,11 +1,14 @@
 //! The Tern layer's transport: how a pane operation reaches Tern. One place, so the flow never starts a program for it.
-//! Until the plugin channel is in (bootstrap plan, step 4), nothing answers: a call fails with `not_connected`, which the
-//! flow reports as a failed step. Tests install a fake plugin peer on their thread (`set_fake`) that answers each
-//! operation in turn, as the plugin will.
+//! In `serve` the wire to the plugin is installed (`install`): an op is checked and done there (ops.rs). In any other
+//! process (a detached runner, the launcher's exec) the op goes to the running `serve` through the relay (relay.rs).
+//! With neither, a call fails with `not_connected`, which the flow reports as a failed step. Tests may install a fake
+//! plugin peer on their thread (`set_fake`) that answers each operation in turn.
 use crate::json::*;
+use super::link::Link;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 /// Why a pane operation failed: `not_connected` (no plugin answers yet), or what the peer said (`code`, `message`).
 #[derive(Debug, Clone)]
@@ -33,12 +36,21 @@ thread_local! { static PEER: RefCell<Option<Rc<dyn Peer>>> = const { RefCell::ne
 pub fn set_fake(f: Option<Rc<dyn Peer>>) { PEER.with(|x| *x.borrow_mut() = f); }
 pub fn fake() -> Option<Rc<dyn Peer>> { PEER.with(|x| x.borrow().clone()) }
 
+static LINK: Mutex<Option<Arc<Link>>> = Mutex::new(None);
+/// This process is the `serve` of the plugin on the other end of `link`: every op goes there.
+pub fn install(link: Arc<Link>) { *LINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(link); }
+pub fn uninstall() { *LINK.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+fn link() -> Option<Arc<Link>> { LINK.lock().unwrap_or_else(|e| e.into_inner()).clone().filter(|l| l.is_open()) }
+
 /// One operation: the peer's answer, or `not_connected`.
 pub fn call(op: &str, args: &[String], input: &str) -> TernRes<Value> {
-    match fake() { Some(p) => p.answer(op, args, input), None => Err(not_connected()) }
+    if let Some(p) = fake() { return p.answer(op, args, input); }
+    let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
+    if let Some(l) = link() { return super::ops::answer(&l, op, &req); }
+    super::relay::call(op, &req)
 }
 /// Whether the plugin can be reached from this process at all (a test's peer says so itself).
-pub fn connected() -> bool { fake().is_some() }
+pub fn connected() -> bool { fake().is_some() || link().is_some() || super::relay::available() }
 /// The processes started by one process.
 pub fn kids(pid: i64) -> Result<Vec<i64>, ()> {
     if let Some(f) = fake() { return Ok(f.kids(pid)); }

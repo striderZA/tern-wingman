@@ -158,3 +158,14 @@ pub fn exec_replace(c: &mut std::process::Command) -> std::io::Error { use std::
 pub fn process_table() -> String {
     std::process::Command::new("ps").args(["-eo", "pid=,etime=,args="]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
+/// The process's own stdout, taken for good: the returned file is a private copy of it, and fd 1 now points at the null
+/// device, so no child that inherits stdout (a job, git, a shell) can write into what the file is the wire of.
+pub fn take_stdout() -> io::Result<File> {
+    use std::os::unix::io::FromRawFd;
+    let copy = unsafe { libc::dup(1) };
+    if copy < 0 { return Err(io::Error::last_os_error()); }
+    let own = unsafe { File::from_raw_fd(copy) };
+    let null = OpenOptions::new().write(true).open("/dev/null")?;
+    if unsafe { libc::dup2(std::os::unix::io::AsRawFd::as_raw_fd(&null), 1) } < 0 { return Err(io::Error::last_os_error()); }
+    Ok(own)
+}

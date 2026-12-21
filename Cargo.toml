@@ -17,8 +17,10 @@ autotests = false
 [dependencies]
 tw-core.workspace = true
 tw-flow.workspace = true
+tw-board.workspace = true
 
 [dev-dependencies]
+tern-sdk.workspace = true
 chrono.workspace = true
 regex.workspace = true
 serde_json.workspace = true
@@ -37,6 +39,7 @@ publish = false
 [workspace.dependencies]
 tw-core = { path = "crates/core" }
 tw-flow = { path = "crates/flow" }
+tw-board = { path = "crates/board" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from a saved file is the number written (a closing note's time is compared exactly).
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

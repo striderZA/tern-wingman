@@ -8,6 +8,7 @@ pub mod opener;
 pub mod origin;
 pub mod peer;
 pub mod pipe;
+pub mod plugin;
 pub mod procs;
 pub mod script;
 pub mod worktrees;

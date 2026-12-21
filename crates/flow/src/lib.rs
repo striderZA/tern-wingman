@@ -7,6 +7,7 @@ pub mod after;
 pub mod attempts;
 pub mod automations;
 pub mod delegate;
+pub mod exec;
 pub mod finish;
 pub mod flow;
 pub mod hook;

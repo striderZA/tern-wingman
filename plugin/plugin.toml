@@ -1,0 +1,15 @@
+# The Tern Wingman plugin: a thin host half that runs `tern-wingman serve` and shows its view in the board block, and a
+# window half that does what only a window can (tabs, focus) and reports what only a window hears (agent states).
+schema = 1
+id = "wingman"
+name = "Tern Wingman"
+version = "0.1.0"
+description = "A work board for omp agents."
+icon = "sparkle"
+host = "host.luau"
+window = "window.luau"
+
+[[blocks]]
+id = "board"
+title = "Wingman board"
+icon = "sparkle"

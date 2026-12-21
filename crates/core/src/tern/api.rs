@@ -27,6 +27,8 @@ impl Tern {
     pub fn panes(&self, workspace: Option<&str>) -> TernRes<Vec<Value>> { Ok(self.op("pane.list", json!({ "workspace_id": workspace }))?.arr("panes").to_vec()) }
     pub fn pane_get(&self, id: &str) -> Option<Value> { self.op("pane.get", json!({ "pane_id": id })).ok().map(|r| r.at("pane").clone()).filter(|v| !v.is_null()) }
     pub fn pane_split(&self, id: &str, cwd: &str, direction: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.split", json!({ "pane_id": id, "cwd": cwd, "direction": direction, "env": env_obj(env) })) }
+    /// Adds to the environment the pane's program will start with (a tab not open yet takes it into its launch).
+    pub fn pane_env(&self, id: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.env", json!({ "pane_id": id, "env": env_obj(env) })) }
     pub fn pane_close(&self, id: &str) -> Option<Value> { self.op("pane.close", json!({ "pane_id": id })).ok() }
     pub fn pane_text(&self, id: &str, text: &str) -> TernRes<Value> { self.op("pane.send_text", json!({ "pane_id": id, "text": text })) }
     pub fn pane_read(&self, id: &str, source: &str, lines: Option<i64>) -> TernRes<String> { Ok(self.op("pane.read", json!({ "pane_id": id, "source": source, "lines": lines }))?.t("text")) }

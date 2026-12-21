@@ -548,6 +548,8 @@ dependencies = [
  "libc",
  "regex",
  "serde_json",
+ "tern-sdk",
+ "tw-board",
  "tw-core",
  "tw-flow",
 ]
@@ -645,6 +647,7 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "serde_json",
+ "tern-sdk",
  "tw-core",
  "tw-flow",
 ]
@@ -661,7 +664,6 @@ dependencies = [
  "serde_json",
  "sha1_smol",
  "sysinfo",
- "tern-sdk",
  "toml",
  "unicode-segmentation",
  "unicode-width",

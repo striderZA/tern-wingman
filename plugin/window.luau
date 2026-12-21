@@ -1,0 +1,102 @@
+-- The window half: what only a window can do. It opens and focuses and closes the tabs the board asks for (a link
+-- `wingman://layout?…` from the host half, answered with the new pane), opens the board, and tells the host what it hears of
+-- the agents (agent_state, agent_finished) and which pane has the focus.
+local focused = nil
+
+local function dec(s)
+	return (string.gsub(s, "%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end))
+end
+
+local function tell(cx, data)
+	cx.hosts:send(nil, data):next(function() end)
+end
+
+-- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
+local function beat(cx)
+	tell(cx, { op = "signal", name = "window", data = {} })
+	tern.timer(2000, beat)
+end
+tern.on("window_start", beat)
+
+tern.on("focus", function(ev, _cx)
+	focused = ev.pane
+end)
+
+tern.on("agent_state", function(ev, cx)
+	tell(cx, { op = "signal", name = "agent_state", data = { pane = tostring(ev.pane), old = ev.old, new = ev.new } })
+end)
+
+tern.on("agent_finished", function(ev, cx)
+	tell(cx, { op = "signal", name = "agent_finished", data = { pane = tostring(ev.pane), result = ev.result } })
+end)
+
+local function lay_out(op, p, cx)
+	if op == "layout.tab" then
+		local pane = cx.layout:new_tab({ cwd = p.cwd, command = p.command }, { focus = false })
+		if not pane then
+			error("Tern opened no tab")
+		end
+		if p.name and p.name ~= "" then
+			local tab = cx.session:tab_of(pane)
+			if tab then
+				cx.layout:name_tab(tab, p.name)
+			end
+		end
+		return pane
+	elseif op == "layout.split" then
+		local pane = cx.layout:split(tonumber(p.pane), p.dir or "right", { cwd = p.cwd }, { focus = false })
+		if not pane then
+			error("Tern opened no split")
+		end
+		return pane
+	elseif op == "layout.focus" then
+		cx.layout:focus(tonumber(p.pane))
+		return tonumber(p.pane)
+	elseif op == "layout.close" then
+		cx.layout:close(tonumber(p.pane))
+		return tonumber(p.pane)
+	end
+	error("unknown layout op " .. op)
+end
+
+tern.route.link(function(link, cx)
+	local id, op, payload = string.match(link.url, "^wingman://layout%?id=(%d+)&op=([^&]*)&p=(.*)$")
+	if not id then
+		return nil
+	end
+	local ok, result = pcall(function()
+		return lay_out(dec(op), tern.json.decode(dec(payload)), cx)
+	end)
+	if ok then
+		tell(cx, { op = "layout_done", id = tonumber(id), ok = true, pane = result })
+	else
+		tell(cx, { op = "layout_done", id = tonumber(id), ok = false, message = tostring(result) })
+	end
+	return { handled = true }
+end)
+
+tern.command({
+	id = "board",
+	title = "Open Wingman board",
+	icon = "sparkle",
+	keys = { "ctrl+alt+w" },
+	run = function(cx)
+		cx:new_block("wingman.board", {})
+	end,
+})
+
+tern.command({
+	id = "approve",
+	title = "Approve the task of the focused agent",
+	icon = "success",
+	keys = { "ctrl+alt+a" },
+	run = function(cx)
+		if focused then
+			tell(cx, { op = "approve_pane", pane = tostring(focused) })
+		else
+			cx:toast("info", "Focus a task's agent first")
+		end
+	end,
+})

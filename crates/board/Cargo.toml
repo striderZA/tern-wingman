@@ -11,5 +11,6 @@ name = "tw_board"
 [dependencies]
 tw-core.workspace = true
 tw-flow.workspace = true
+tern-sdk.workspace = true
 regex.workspace = true
 serde_json.workspace = true
