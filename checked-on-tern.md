@@ -23,19 +23,19 @@ Status key: **verified** = observed in a run recorded below; **not verified** = 
 | 5 | Typing and image paste into a block | manual | Not tested. |
 | 6 | `agent_state` window event | **verified** | Window half logged `agent_state` for the omp panes: `old=nil new=idle` on window start, `idle → working` when the probe's Enter was sent, `working → idle` at turn end. |
 | 7 | `agent_finished` window event | **verified** | `agent_finished pane=21474836482 result=done` at the end of the prompted turn. A second omp pane (wrapper-launched) also logged `agent_finished … result=done` after its resumed turn. |
-| 8 | Prompting the omp composer via `tern.pane.write` | **verified** | A host timer wrote `wingman probe: reply with the word ok` (no Enter) into pane `21474836482`. A later host timer wrote `\r`. The composer held the text (`tern capture 21474836482`), and the Enter submitted it: omp replied `ok` and the turn ended. The text appeared four times in the composer because four restored probe blocks each ran the timer (see findings). |
+| 8 | Prompting the omp composer via `tern.pane.write` | **verified** | Five host timers (one per probe block) each wrote `wingman probe: reply with the word ok` (no Enter) into pane `21474836482`, and five more each wrote `\r`. The composer held the text five times (`tern capture 21474836482`); the first Enter submitted it, omp replied `ok`, and the turn ended. |
 | 9 | `cx.agents:ask` into the omp composer | not verified | Not run; `pane.write` (item 8) was used instead. |
-| 10 | `reopen` filter for omp launched through an exec wrapper | **verified (partly)** | After the scratch daemon was stopped and restarted, the host's `reopen` filter ran for the wrapper pane: `reopen command=C:/…/wingman-exec.cmd omp line=nil how=resume agent=omp`. `ev.line` was **nil** for this pane, so a filter matching on `ev.line` cannot see the wrapper; the wrapper survived in `ev.command` anyway. Only one `reopen` event was logged; the bare omp pane's reopen was not logged (not explained). |
-| 11 | Timer-originated `wingman://` layout link | **verified** | A host-half timer called `BlockCx:open("wingman://probe-layout")` with no window key, and a second timer used `{window = ""}`. The window half's `tern.route.link` handler received `url=wingman://probe-layout` and `url=wingman://probe-layout-keyed` in each run. Repeats were logged per block (not explained). |
+| 10 | `reopen` filter for omp launched through an exec wrapper | **verified (partly)** | After the scratch daemon was stopped and restarted, the host's `reopen` filter ran for the wrapper pane: `reopen command=C:/…/wingman-exec.cmd omp line=nil how=resume agent=omp`. `ev.line` was **nil** for this pane, so a filter matching on `ev.line` cannot see the wrapper. Whether the restored omp ran under the wrapper was not checked (no process tree was taken while the daemon ran). Only one `reopen` event was logged; the bare pane `21474836482` had no logged reopen, and the daemon and tern logs hold no `how` for it. |
+| 11 | Timer-originated `wingman://` layout link | **verified** | A host-half timer called `BlockCx:open("wingman://probe-layout")` with no window key, and a second timer used `{window = ""}`. The window half's `tern.route.link` handler received `url=wingman://probe-layout` and `url=wingman://probe-layout-keyed` in each run. The repeats are one per accumulated probe block: `window_start` adds a block on every window start, and each restored block re-runs its timers. |
 
 ## Findings that change the plan
 
 - **`tern.on("route.link")` is not a window event.** It fails with `unknown window event 'route.link'`, and the window half does not load. The link hook is `tern.route.link(fn)` (`docs/src/guides/routing.md`).
 - **`tern.on("window_start", fn)` works** and opens a block on each window start, so the spike needed no GUI click to open the probe.
 - **`reopen` gets `ev.line = nil` for a wrapper pane.** A wrapper-matching filter must key on `ev.command`, not `ev.line`.
-- **Restored blocks multiply timers.** A daemon restart restores each block, so every restored probe block re-ran its `init`, timers and `pane.write`. Four `[host] init` lines produced four writes into the composer. A real board must dedupe its timers per block (the review-queue pattern: a per-run state check).
+- **Restored blocks multiply timers.** A daemon restart restores each block, so every restored probe block re-ran its `init`, timers and `pane.write`. Five `[host] init` lines (one per accumulated block) produced five writes into the composer. A real board must dedupe its timers per block (the review-queue pattern: a per-run state check).
 - **A CLI inside a Tern pane binds to the user's daemon.** `TERN_PANE` and `TERN_PANE_SOCKET` name the live daemon; `tern ctl help` ignored the scratch `TERN_DAEMON_SOCKET` and reached `\\.\pipe\tern-u086578`. It only read help, but the board's own CLI calls from a pane must unset those variables.
-- **Pane ids change across a daemon restart** for the wrapper pane (25769803778 kept its id; the bare pane 21474836482 also kept its id). Do not assume ids are stable across restarts without checking.
+- **Pane ids kept across a daemon restart in this run:** the wrapper pane (25769803778) and the bare pane (21474836482) kept their ids. This was seen once; do not rely on ids being stable across restarts without checking.
 
 ## Fallbacks
 
@@ -46,4 +46,4 @@ Status key: **verified** = observed in a run recorded below; **not verified** = 
 
 - Items 1–5 need a person at a real window.
 - Item 9 (`cx.agents:ask`) was not run.
-- Item 10: the `reopen` filter for a wrapper needs a filter keyed on `ev.command`; that was not implemented in the spike, so the wrapper survived through the default command only.
+- Item 10: the `reopen` filter for a wrapper needs a filter keyed on `ev.command`; that was not implemented in the spike. Whether the restored omp ran under the wrapper needs a process-tree check while the daemon runs.
