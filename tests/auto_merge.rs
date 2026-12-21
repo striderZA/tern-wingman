@@ -112,3 +112,21 @@ fn auto_merge_on_a_task_stopped_or_delegated_again_while_it_asked_you_asks_again
     let delegated = asking("Delegated while asking", "g.txt");
     again(&delegated, "g.txt");
 }
+
+#[test]
+fn auto_merge_on_a_task_stopped_mid_work_and_delegated_again_merges_by_itself_on_a_passing_review() {
+    let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself", "review.rounds": 2 }), ..Default::default() });
+    let crit = verdict(json!([{ "severity": "critical", "subject": "Deletes the data", "where": "f.txt", "proof": "ran it" }]));
+    w.script(json!({ "worker": [work(1, "f.txt"), { "status": "working" }], "reviewer": [crit] }));
+    let id = w.add("Stopped mid-work");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working", "the review was sent back and its agent works on it: {}", t.at("failure"));
+    assert!(t.at("review").is_object() && !t.b("requireApproval"));
+    tw_flow::actions::talk::stop(&id).unwrap(); assert_eq!(task(&id).s("stage"), "stopped"); assert!(!task(&id).b("requireApproval"));
+    w.script(json!({ "worker": [work(2, "f.txt")], "reviewer": [verdict(json!([]))] }));
+    delegate(&id);
+    assert!(!task(&id).b("requireApproval"), "a review it once had is no reason to ask");
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done", "{} {}", t.s("msg"), t.at("failure")); assert_eq!(read(&w.root.join("f.txt")), "2\n");
+}

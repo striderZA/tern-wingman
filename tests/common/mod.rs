@@ -60,6 +60,7 @@ pub fn world_with(o: Opts) -> World {
     for k in ["CLAUDE_CONFIG_DIR", "OMP_PROFILE"] { unsafe { std::env::remove_var(k) } }
     // The Tern home is the test's own: never the user's ~/.tern-wingman.
     for (k, v) in [("HOME", b("home")), ("TERN_WINGMAN_TMP", b("tmp")), ("TERN_WINGMAN_HOME", b("sw")), ("XDG_CONFIG_HOME", b("home/.config")), ("XDG_STATE_HOME", b("home/.state")), ("XDG_DATA_HOME", b("home/.local/share")),
+        ("PI_CODING_AGENT_DIR", b("pi")),
     ] { set(k, &v); }
     for (k, v) in [("TERN_WINGMAN_TESTING", "1"), ("TERN_WINGMAN_INLINE", "1"), ("TERN_WINGMAN_SETTLE_MS", "0"), ("TERN_WINGMAN_PR_LAG_MS", "0"), ("TERN_WINGMAN_FETCH_PAUSE_MS", "0"), ("TERN_WINGMAN_READY_STEP_MS", "0"), ("TERN_WINGMAN_POLL_MS", "20"),
         ("TERN_WINGMAN_NO_KEEPER", "1"), ("TERN_WINGMAN_NO_SWEEP", "1"), ("TERN_WINGMAN_FREE", "1000000000000"), ("TERN_WINGMAN_NO_HOOK", "1"), ("TERN_WINGMAN_NO_MODEL_LIST", "1"), ("TERN_WINGMAN_READ_MS", "0"),
@@ -135,9 +136,12 @@ pub fn settle(id: &str) -> Obj {
 /// A task's row as the board reads it: what is saved, with the Tern layer's reading of its agent (state, note, review).
 pub fn row(id: &str) -> Obj {
     let t = task(id);
-    let s = tw_flow::state::show(&t, &tw_flow::flow::task::live_of(&t), tw_flow::clock::now());
+    let live = tw_flow::flow::task::live_of(&t);
+    let s = tw_flow::state::show(&t, &live, tw_flow::clock::now());
     let mut r = t.clone();
+    r.put("live", live);
     r.put("state", s.state);
+    r.put("kind", s.kind.map(|k| json!(k)).unwrap_or(Value::Null));
     r.put("note", s.msg);
     r.put("asReview", s.review);
     r

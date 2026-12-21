@@ -169,6 +169,15 @@ mod tests {
     use super::*;
     #[test]
     fn names_and_presses() {
+        // Keys read the board's settings: keep them in a scratch home, never the real one (the never_real guard).
+        let home = std::env::temp_dir().join(format!("tw-keys-test-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        // SAFETY: set before any settings read in this test, for the test process only.
+        unsafe {
+            std::env::set_var("TERN_WINGMAN_HOME", &home);
+            std::env::set_var("TERN_WINGMAN_DATA_DIR", home.join("data"));
+            std::env::set_var("TERN_WINGMAN_CONFIG_DIR", home.join("config"));
+        }
         assert_eq!(key_name("yes"), "ctrl+l");
         assert_eq!(pair(K::Up), "↑ ↓");
         assert_eq!(pair(K::SayYes), "y  n");

@@ -94,3 +94,6 @@ pub mod setup;
 pub mod shows;
 pub mod size;
 pub mod skills;
+
+#[cfg(test)]
+mod tests;

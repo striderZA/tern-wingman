@@ -18,6 +18,41 @@ fn pr_world(more: serde_json::Value) -> World {
 }
 fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
 
+#[test]
+fn pull_requests_pushed_as_a_draft_merged_through_gh_on_approval_remembered_when_checks_are_pending_watched() {
+    let w = pr_world(json!({}));
+    let id = to_approval(&w, "With a PR");
+    let t = task(&id);
+    assert_eq!(t.s("pr"), "https://github.com/o/r/pull/7");
+    assert!(gh_log(&w).contains("pr create --draft --head tw/1-with-a-pr --title feat: with a PR"), "{}", gh_log(&w));
+    assert_eq!(git(&w.root, &["ls-remote", "--heads", "origin", t.s("branch")]).split('\t').next().unwrap(), git(std::path::Path::new(t.s("worktree")), &["rev-parse", "HEAD"]));
+    assert!(t.s("msg").contains("Pull request: https://github.com/o/r/pull/7"), "{}", t.s("msg"));
+    // checks still running: the approval is remembered
+    let pending = json!({ "state": "OPEN", "headRefOid": t.at("prHead"), "statusCheckRollup": [{ "name": "build", "state": "PENDING" }], "comments": [], "reviews": [], "author": { "login": "me" } });
+    w.gh_says(json!({ "mergeFail": "checks pending", "view": pending }));
+    finish_line::approve(&id, None, false).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "merging"); assert_eq!(t.at("autoMerge"), &json!(true));
+    waits(&t, "Waiting for GitHub checks · 0 of 1 passed", "build");
+    assert!(!regex::Regex::new("--auto|--delete-branch").unwrap().is_match(&gh_log(&w)), "remembered here, not handed to GitHub; gh never deletes local work");
+    assert!(archive::archive(&id).unwrap_err().msg.contains("still active"));
+    poll_prs();
+    assert_eq!(task(&id).at("autoMerge"), &json!(true), "still running");
+    // a task of an older version has GitHub's own auto-merge on: replying switches that off first, or sends nothing
+    update(&id, |c| { c.put("autoMergeLocal", false); Ok(Change::Write) }).unwrap();
+    w.gh_says(json!({ "disableFail": true }));
+    let e = talk::tell(&id, "wait", false).unwrap_err().msg;
+    assert!(e.contains("Could not cancel the pending auto-merge; nothing was sent"), "{e}");
+    assert_eq!(pane_prompts(&w, &id).len(), 1);
+    update(&id, |c| { c.put("autoMergeLocal", true); Ok(Change::Write) }).unwrap();
+    // merged elsewhere: the poll marks it done and cleans up
+    w.gh_says(json!({ "view": { "state": "MERGED" } }));
+    poll_prs();
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "done"); assert_eq!(t.at("prMerged"), &json!(true)); assert_eq!(t.s("msg"), "Merged: https://github.com/o/r/pull/7");
+    assert!(!w.base.join("fake/worktrees/proj/tw-1-with-a-pr").exists());
+}
+
 
 #[test]
 fn pull_requests_failed_checks_wake_the_agent_capped_and_the_blocker_survives_a_passing_local_check() {

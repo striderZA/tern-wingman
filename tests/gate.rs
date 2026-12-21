@@ -71,3 +71,22 @@ fn a_review_that_fails_the_gate_goes_straight_back_up_to_its_rounds_then_waits_f
     assert_eq!(tw_flow::store::reviews::review_round(&t), 3);
 }
 
+#[test]
+fn stop_sets_the_stage_before_esc_and_a_late_working_event_cannot_undo_it() {
+    let w = world();
+    w.script(json!({ "worker": [{ "status": "working" }] }));
+    let id = w.add("Long work");
+    delegate(&id);
+    assert_eq!(settle(&id).s("stage"), "working");
+    tw_flow::actions::talk::stop(&id).unwrap();
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "stopped");
+    assert_eq!(agent_of(&w, t.at("link").s("pane")).at("keys"), &json!(["esc"]));
+    assert_eq!((row(&id).t("state"), row(&id).t("note")), ("idle".into(), "Stopped".into()));
+    settle(&id);
+    assert_eq!(task(&id).s("stage"), "stopped", "the idle that follows esc starts nothing");
+    w.script(json!({ "worker": [{ "note": "Resumed and done." }] }));
+    tw_flow::actions::talk::tell(&id, "carry on", false).unwrap();
+    assert_ne!(settle(&id).s("stage"), "stopped");
+}
+

@@ -17,6 +17,11 @@ fn told(first: &str) -> Option<PathBuf> {
     let dir = task_dir(&id);
     dir.join("task.json").exists().then_some(dir)
 }
+/// The closing-note path the board names in a prompt (`… to <path>/closing-note.md (the board's own folder …`), if any.
+/// A resumed session carries no task header, so its latest prompt is the only place the folder is named.
+fn note_path(prompt: &str) -> Option<PathBuf> {
+    regex::Regex::new(r"([^\s()]*closing-note\.md)").unwrap().captures(prompt).map(|c| PathBuf::from(&c[1]))
+}
 /// The role the agent plays, by its name: the coordinator, the picker (`-pick`), a reviewer (`-r`), else a worker.
 fn role_of(name: &str) -> &'static str {
     if name.contains("coordinator") { "coordinator" }
@@ -77,7 +82,13 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
             if let Err(e) = git(&dir, &a) { panic!("git {a:?}: {e}"); }
         }
         if step.at("note").is_string() {
-            let file = match &mine { Some(m) if !step.b("oldNote") => m.join("closing-note.md"), _ => dir.join(".tern-wingman").join("closing-note.md") };
+            let latest = st["panes"][pn]["agent"].arr("prompts").last().map(text).unwrap_or_default();
+            let file = match (note_path(&latest), &mine) {
+                _ if step.b("oldNote") => dir.join(".tern-wingman").join("closing-note.md"),
+                (Some(p), _) => p,
+                (None, Some(m)) => m.join("closing-note.md"),
+                (None, None) => dir.join(".tern-wingman").join("closing-note.md"),
+            };
             write(&file, &step.s("note"));
         }
         if let (true, Some(m)) = (step.b("plan"), &mine) { write(&m.join("artifacts").join("plan").join("plan.md"), step.s("plan")); }

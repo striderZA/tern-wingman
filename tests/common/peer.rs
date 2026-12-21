@@ -165,7 +165,13 @@ impl Peer for FakePeer {
             "agent.keys" => {
                 let target = req.s("target");
                 let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
-                arr(&mut st["panes"][i]["agent"], "keys").push(req.at("keys").clone());
+                let keys = req.at("keys").as_array().cloned().unwrap_or_default();
+                let esc = keys.iter().any(|k| k == "esc");
+                let enter = keys.iter().any(|k| k == "enter");
+                let status = st.arr("panes")[i].at("agent").s("status").to_string();
+                arr(&mut st["panes"][i]["agent"], "keys").extend(keys);
+                // As v1.0.0's fake: esc ends a working turn, enter answers a blocked one; the agent goes idle.
+                if (status == "blocked" && enter) || (esc && status == "working") { script::bump(&mut st, i, "idle"); }
                 Ok(json!({ "ok": true }))
             }
             "agent.quit" => {

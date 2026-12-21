@@ -11,18 +11,23 @@ use crate::err::Kind;
 use crate::json::*;
 use crate::store::automations::{automations, change_automation, drop_events_seen, events_seen, has_automations, note_firing, save_events_seen};
 use crate::store::tasks::{list, ListOpts};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// A tick found later than this was missed, not late.
 pub const LATE: i64 = 5 * 60000;
 const EVENTS_EVERY: i64 = 2000;
-static LOOKED_AT: AtomicI64 = AtomicI64::new(0);
+/// When each board (by its home folder) last looked at the board's events: one board's look never throttles another's.
+static LOOKED_AT: Mutex<BTreeMap<PathBuf, i64>> = Mutex::new(BTreeMap::new());
 pub fn automations_tick(now: i64) -> Vec<Value> {
     if !has_automations() { return vec![]; }
     let on: Vec<Obj> = automations().into_iter().filter(|a| a.b("on")).collect();
     let events = on.iter().any(|a| a.at("trigger").s("kind") == "event");
     if !events && events_seen().is_some() { drop_events_seen(); } // nobody waits for one: the next automation that does starts from then
-    let look = events && (now - LOOKED_AT.load(Ordering::Relaxed)).abs() >= EVENTS_EVERY;
+    let home = crate::store::files::home_dir();
+    let looked = LOOKED_AT.lock().unwrap_or_else(|e| e.into_inner()).get(&home).copied().unwrap_or(0);
+    let look = events && (now - looked).abs() >= EVENTS_EVERY;
     if !look && !on.iter().any(|a| a.at("trigger").s("kind") == "schedule" && (!a.b("nextAt") || now >= a.i("nextAt"))) { return vec![]; }
     let mut fired = vec![];
     let r = one_at_a_time(0, || {
@@ -34,7 +39,7 @@ pub fn automations_tick(now: i64) -> Vec<Value> {
             if late > LATE { fired.push(note_firing(a.s("id"), obj(json!({ "at": now, "cause": "schedule", "what": a.at("trigger").at("text"), "skipped": "missed while the machine or the keeper was off: not caught up" })))?); }
             else { fired.push(fire(a.s("id"), Cause::Schedule, now)?); }
         }
-        if look { LOOKED_AT.store(now, Ordering::Relaxed); fired.extend(events_pass(now)?); }
+        if look { LOOKED_AT.lock().unwrap_or_else(|e| e.into_inner()).insert(home, now); fired.extend(events_pass(now)?); }
         Ok(())
     });
     if let Err(e) = r { if e.kind != Kind::Busy { eprintln!("automations: {}", e.msg); } }
