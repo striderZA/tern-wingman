@@ -4,7 +4,7 @@ use super::launch::{again_prompt, agent_now, exists, resumable, start_agent, uns
 use super::rules::{first_prompt, turned_words};
 use super::config_lock::making;
 use super::from::{base_ref, named_start, refuse_start};
-use super::worktree::{copy_includes, exclude_rule_dir, free_branch};
+use super::worktree::{add_worktree, attach_worktree, copy_includes, exclude_rule_dir, free_branch, worktree_dir};
 use crate::agents::start_failed as sf;
 use crate::board::keys::key_name;
 use crate::clock::now;
@@ -91,7 +91,8 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         let mut copy = false;
         let (res, mut patch): (Value, Obj);
         if exists(t.s("worktree")) {
-            res = (api.worktree_open(&root.display().to_string(), t.s("worktree"), &label))?;
+            attach_worktree(&root, Path::new(t.s("worktree")), t.s("branch"))?;
+            res = api.workspace_create(t.s("worktree"), &label, &board_env())?;
             patch = Obj::new();
         } else if can_worktree(&root) && !t.b("startedOnce") { // a task in a repo always works in a worktree of its own
             let from = match base_ref(&root, &t) { Ok(f) => f, Err(e) => return refuse_start(g, &e.msg) };
@@ -102,13 +103,18 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
                 git_out(&root, &["update-ref", "HEAD", &c])?;
             }
             let branch = free_branch(&root, &t);
+            let dir = worktree_dir(&root, &t).display().to_string();
             // The worktree starts from the commit, not from `origin/main`: a branch made from a remote-tracking ref gets
             // its upstream written into the repo's shared .git/config, which two starts at once fight over. The push
             // at the finish sets the upstream (`push -u`).
             let base = if from == "HEAD" { let h = flow::git::head_of(&root); if h.is_empty() { git_out(&root, &["rev-parse", &from])? } else { h } } else { git_out(&root, &["rev-parse", &from])? };
             // An attempt works in a tab of its task's one space; any other task in a space of its own.
-            res = making(&root, &branch, &base, || Ok(if t.b("attemptOf") { crate::attempts::place::open_place(&api, &root, &t, &branch, &base)? } else { (api.worktree_create(&root.display().to_string(), &branch, &base, &label))? }))?;
-            let dir = if res.at("worktree").b("path") { res.at("worktree").t("path") } else { res.at("workspace").at("worktree").t("checkout_path") };
+            res = if t.b("attemptOf") {
+                making(&root, &branch, &base, || crate::attempts::place::open_place(&api, &root, &t, &branch, &base))?
+            } else {
+                making(&root, &branch, &base, || add_worktree(&root, Path::new(&dir), &branch, &base).map(|_| Value::Null))?;
+                api.workspace_create(&dir, &label, &board_env())?
+            };
             // The repo's own file, read from the commit the worktree starts from: its facts, and what it was refused.
             let (facts, refused) = repo_file(&root, Some(&base));
             exclude_rule_dir(&root);
@@ -201,7 +207,10 @@ fn restart_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         if ws.is_some() && t.b("attemptOf") { pane = crate::attempts::place::reopen_place(&api, &t)?; } // an attempt: a tab of its own again
         else if let Some(ws) = &ws { if let Some(first) = api.panes(Some(ws.s("workspace_id")))?.into_iter().next() { pane = Some(api.pane_split(first.s("pane_id"), &cwd_of(&t).display().to_string(), "right", &board_env())?); } }
         if pane.is_none() {
-            let res = if exists(t.s("worktree")) { (api.worktree_open(&root.display().to_string(), t.s("worktree"), &crate::names::space_label(&t)))? }
+            let res = if exists(t.s("worktree")) {
+                attach_worktree(&root, Path::new(t.s("worktree")), t.s("branch"))?;
+                api.workspace_create(t.s("worktree"), &crate::names::space_label(&t), &board_env())?
+            }
                 else { api.workspace_create(&cwd_of(&t).display().to_string(), &crate::names::space_label(&t), &board_env())? };
             pane = Some(root_pane(&api, &res)?);
         }
@@ -228,7 +237,8 @@ pub fn reopen(id: &str, restart: bool) -> Res<(Value, bool, Task)> {
         None => {
             if !exists(t.s("worktree")) { crate::fail!("Its terminal is gone. Reply or delegate again to start its agent."); }
             let root = folder_of(t.s("id"));
-            let res = (api.worktree_open(&root.display().to_string(), t.s("worktree"), &crate::names::space_label(&t)))?;
+            attach_worktree(&root, Path::new(t.s("worktree")), t.s("branch"))?;
+            let res = api.workspace_create(t.s("worktree"), &crate::names::space_label(&t), &board_env())?;
             let p = root_pane(&api, &res)?;
             t = update_wait(t.s("id"), 2000, |t| { link_pane(t, &p, "", true); Ok(Change::Write) })?;
             

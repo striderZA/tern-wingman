@@ -7,6 +7,9 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+# The tests run under the guard that refuses the real board and the old home (never_real.rs).
+export TERN_WINGMAN_TESTING=1
+
 echo "==> cargo check --workspace --all-targets"
 cargo check --workspace --all-targets
 

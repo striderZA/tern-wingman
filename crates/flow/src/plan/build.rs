@@ -104,8 +104,6 @@ fn fan_out(g: &mut Guard, agents: &[String]) -> Res<Task> {
         t.put("stage", "attempts"); t.put("msg", ""); t.put("since", now()); t.put("app", Value::Null); t.del("kind"); t.put("turnOpen", false); t.put("expectedWake", Value::Null); t.put("watch", Value::Null);
         t.put("attempts", made.iter().map(|c| json!({ "id": c.at("id"), "letter": c.at("letter"), "agent": c.at("settings").at("worker.agent") })).collect::<Vec<_>>());
         t.put("picked", Value::Null); t.put("comparison", Value::Null); t.del("as");
-        let parent = std::path::Path::new(t.s("worktree")).parent().map(|p| p.display().to_string()).unwrap_or_default();
-        t.put("spaceDir", parent);
         let s = t.at("link").at("socket").clone(); let w = t.at("link").at("workspace").clone();
         t.put("link", json!({ "socket": s, "workspace": w, "ownsWorkspace": true }));
         let p = t.obj_mut("plan"); p.put("built", now()); p.put("locked", false); p.del("ignored");

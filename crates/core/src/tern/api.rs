@@ -23,8 +23,6 @@ impl Tern {
     pub fn workspace_create(&self, cwd: &str, label: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("workspace.create", json!({ "cwd": cwd, "label": label, "env": env_obj(env) })) }
     pub fn tab_create(&self, workspace: &str, cwd: &str, label: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("tab.create", json!({ "workspace_id": workspace, "cwd": cwd, "label": label, "env": env_obj(env) })) }
     pub fn tab_close(&self, id: &str) -> Option<Value> { self.op("tab.close", json!({ "tab_id": id })).ok() }
-    pub fn worktree_create(&self, cwd: &str, branch: &str, base: &str, label: &str) -> TernRes<Value> { self.op("worktree.create", json!({ "cwd": cwd, "branch": branch, "base": base, "label": label })) }
-    pub fn worktree_open(&self, cwd: &str, path: &str, label: &str) -> TernRes<Value> { self.op("worktree.open", json!({ "cwd": cwd, "path": path, "label": label })) }
 
     pub fn panes(&self, workspace: Option<&str>) -> TernRes<Vec<Value>> { Ok(self.op("pane.list", json!({ "workspace_id": workspace }))?.arr("panes").to_vec()) }
     pub fn pane_get(&self, id: &str) -> Option<Value> { self.op("pane.get", json!({ "pane_id": id })).ok().map(|r| r.at("pane").clone()).filter(|v| !v.is_null()) }
@@ -50,7 +48,6 @@ impl Tern {
     pub fn workspace_close(&self, id: &str) -> TernRes<Value> { self.op("workspace.close", json!({ "workspace_id": id })) }
     pub fn workspace_focus(&self, id: &str) -> TernRes<Value> { self.op("workspace.focus", json!({ "workspace_id": id })) }
     pub fn tab_focus(&self, id: &str) -> TernRes<Value> { self.op("tab.focus", json!({ "tab_id": id })) }
-    pub fn worktree_remove(&self, workspace: &str, force: bool) -> TernRes<Value> { self.op("worktree.remove", json!({ "workspace_id": workspace, "force": force })) }
     /// The workspace as the peer answers for it, with its error (`workspace_not_found` when it is gone).
     pub fn workspace_result(&self, id: &str) -> TernRes<Value> { self.op("workspace.get", json!({ "workspace_id": id })).map(|r| r.at("workspace").clone()) }
     /// The pane as the peer answers for it, with its error (`pane_not_found` when it is gone).

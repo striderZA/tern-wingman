@@ -65,7 +65,6 @@ const FRESH: &[&str] = &[
     "comparing",
     "checkedHead",
     "checkedWith",
-    "spaceDir",
     "plan",
 ];
 
@@ -102,7 +101,7 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
         // Attempts of an earlier round that none was chosen from: it starts over.
         if !t.arr("attempts").is_empty() && !t.b("picked") {
             stale = attempts_of(t);
-            for k in ["attempts", "comparison", "comparing", "spaceDir"] { t.del(k); }
+            for k in ["attempts", "comparison", "comparing"] { t.del(k); }
             if let Some(o) = owns(t) { old = Some(o); }
             let s = t.at("link").at("socket").clone();
             t.put("link", json!({ "socket": s }));

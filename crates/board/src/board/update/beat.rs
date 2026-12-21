@@ -1,5 +1,5 @@
 //! The board's beat: once a second the time moves on (a hint that closes runs out, a popup that opens an agent goes),
-//! and what the loader read comes in: the list is made again, a question herdr's approve action asked for is asked, a
+//! and what the loader read comes in: the list is made again, a question the approve action asked for is asked, a
 //! line left for this board is said, a reply you can see counts as seen, and the bell rings for what newly needs you.
 use super::list::relist;
 use super::Effect;
@@ -13,7 +13,7 @@ pub fn tick(s: &mut State, now: i64, fx: &mut Vec<Effect>) {
     s.ticks += 1;
     if let Some((until, _)) = s.closing { if now >= until { s.closing = None; } }
     if s.leaving && now >= s.leave_at { fx.push(Effect::Close); }
-    // herdr is asked what it shows of the board's pane every two seconds (size.rs).
+    // The host is asked what it shows of the board's pane every two seconds (size.rs).
     if s.ticks % 2 == 0 && !s.ctx.pane.is_empty() { s.size.ask = true; }
     if super::pending::tick(s) { relist(s); }
 }
@@ -28,7 +28,7 @@ pub fn loaded(s: &mut State, d: Data, fx: &mut Vec<Effect>) {
         let left = std::mem::take(&mut s.left);
         if let Some(next) = s.current().filter(|n| n.s("id") != left).cloned() { if !s.msg.is_empty() { let n = super::actions::name(s, &next); s.msg = format!("{} Now on {n}.", s.msg); } }
     }
-    // herdr's "approve the task in the focused pane" action lands here: the board opens on that task and asks first.
+    // The "approve the task in the focused pane" action lands here: the board opens on that task and asks first.
     if !approve.is_empty() { if let Some(r) = s.items.iter().find(|x| x.s("id") == approve && !x.b("archivedAt")).cloned() { s.menu = None; s.sel = r.t("id"); relist(s); super::actions::yes(s, &r, fx); } }
     left_chats(s, fx);
     ring(s, first, fx);
@@ -52,7 +52,7 @@ fn ring(s: &mut State, first: bool, fx: &mut Vec<Effect>) {
 }
 /// For a board run as a plain command: its tasks as OSC 7501 records on its own terminal. Output only.
 fn announce(s: &mut State, fx: &mut Vec<Effect>) {
-    if crate::util::env_set("HERDR_PLUGIN_ID") || std::env::var("HERDR_WINGMAN_PROGRAM_STATUS").as_deref() == Ok("0") { return; }
+    if crate::util::env_set("HERDR_PLUGIN_ID") || std::env::var("TERN_WINGMAN_PROGRAM_STATUS").as_deref() == Ok("0") { return; }
     let mut next = std::collections::HashMap::new();
     for r in s.data.items.iter().filter(|r| !r.b("host") && !r.b("archivedAt") && r.s("state") != "idle" && r.s("state") != "done") { next.insert(r.t("id"), osc(r)); }
     let mut out = String::new();

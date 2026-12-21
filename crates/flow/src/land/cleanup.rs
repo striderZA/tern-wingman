@@ -20,6 +20,7 @@ use crate::store::marks::tilde;
 use crate::store::repos::{cwd_of, folder_of, git_out};
 use crate::store::settings::lookup::setting;
 use crate::store::settings::values::command_of;
+use crate::delegate::worktree::remove_worktree;
 use crate::store::tasks::{get, update_wait, Change, Task};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -151,19 +152,9 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
-        let removed = (|| -> crate::err::Res<()> {
-            match (&api, link.b("ownsWorkspace")) {
-                (Some(api), true) => {
-                    // `herdr worktree remove` also closes its workspace. If the human closed the workspace, reopen it first.
-                    let target = match &ws { Some(w) if w.at("worktree").s("checkout_path") == wt => w.t("workspace_id"), _ => (api.worktree_open(&root.display().to_string(), wt, ""))?.at("workspace").t("workspace_id") };
-                    api.worktree_remove(&target, false)?;
-                }
-                _ => { git_out(&root, &["worktree", "remove", wt])?; }
-            }
-            Ok(())
-        })();
-        if let Err(e) = removed { if git_out(&root, &["worktree", "remove", wt]).is_err() { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; } }
-        let _ = git_out(&root, &["worktree", "prune"]);
+        // Its space closes first: a checkout with a terminal open in it is not removed under that terminal.
+        if let (Some(_), true) = (&api, link.b("ownsWorkspace")) { if !close_space() { return Cleanup { ends, ..stuck() }; } }
+        if let Err(e) = remove_worktree(&root, Path::new(wt)) { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; }
         // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
             let there = match api.workspace_result(link.s("workspace")) { Ok(_) => true, Err(e) if e.code.contains("not_found") => false, Err(_) => { if still { return Cleanup { ends, ..stuck() }; } true } };

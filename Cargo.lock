@@ -544,6 +544,7 @@ dependencies = [
 name = "tern-wingman"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "regex",
  "serde_json",
  "tw-core",

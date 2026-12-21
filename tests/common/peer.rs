@@ -173,7 +173,6 @@ impl Peer for FakePeer {
                 st["panes"][i]["agent"] = Value::Null;
                 Ok(json!({ "ok": true }))
             }
-            "worktree.create" | "worktree.open" | "worktree.remove" => super::worktrees::op(&mut st, op, &req),
             _ => Err(err("unknown_op", format!("fake Tern does not know: {op}"))),
         }
     }

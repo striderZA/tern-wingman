@@ -3,21 +3,49 @@
 use crate::flow::task::RULE_DIR;
 use crate::json::*;
 use crate::store::keys::repo_keys;
-use crate::store::repos::git_out;
+use crate::err::Res;
+use crate::store::files::home_dir;
+use crate::store::repos::{git_out, git_slow};
 use crate::store::settings::branch::{branch_of, git_takes};
 use crate::store::settings::branch_kind;
 use crate::store::settings::lookup::setting_text;
 use crate::store::settings_list::entry_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn slug_of(title: &str) -> String {
     let mut s = String::new();
     for c in title.to_lowercase().chars() { if c.is_ascii_lowercase() || c.is_ascii_digit() { s.push(c); } else if !s.ends_with('-') { s.push('-'); } }
     s.trim_matches('-').chars().take(30).collect()
 }
-/// The task's branch, named by `workspace.branch` (store/settings/branch.rs), and free: herdr checks out an existing
-/// branch of that name and ignores --base, so a name already taken gets `-2`, `-3` after it. A name git would not take
-/// (a pattern saved before it was checked) is the built-in one's.
+/// Where a task's worktree goes: `<home>/worktrees/<repo>/<n>-<slug>`, the repo's folder name, then the task's number and
+/// slug (an attempt's number carries its letter: `12a-…`).
+pub fn worktree_dir(root: &Path, t: &Obj) -> PathBuf {
+    let slug = slug_of(t.s("title"));
+    let name = if slug.is_empty() { t.t("n") } else { format!("{}-{slug}", t.t("n")) };
+    home_dir().join("worktrees").join(root.file_name().unwrap_or_default()).join(name)
+}
+/// Adds a worktree at `dir` on a new `branch` made from the commit `base`, with git itself (it makes the folders above
+/// `dir` too). `--no-track`: the branch gets no upstream in the repo's shared config; the push at the finish sets it.
+pub fn add_worktree(root: &Path, dir: &Path, branch: &str, base: &str) -> Res<()> {
+    git_slow(root, &["worktree", "add", "--no-track", "-b", branch, &dir.display().to_string(), base], 120000)?;
+    Ok(())
+}
+/// Attaches the task's worktree at `dir` (worktree_dir) on the existing `branch`, with git. A valid worktree already at
+/// `dir` is reused as it is.
+pub fn attach_worktree(root: &Path, dir: &Path, branch: &str) -> Res<()> {
+    if dir.exists() && git_out(dir, &["rev-parse", "--is-inside-work-tree"]).is_ok() { return Ok(()); }
+    git_slow(root, &["worktree", "add", &dir.display().to_string(), branch], 120000)?;
+    Ok(())
+}
+/// Removes the task's worktree at `dir` with git, then prunes git's record of it. A `dir` already gone is not an error.
+/// Callers have checked it has no uncommitted work.
+pub fn remove_worktree(root: &Path, dir: &Path) -> Res<()> {
+    if dir.exists() { git_slow(root, &["worktree", "remove", "--force", &dir.display().to_string()], 120000)?; }
+    git_out(root, &["worktree", "prune"])?;
+    Ok(())
+}
+/// The task's branch, named by `workspace.branch` (store/settings/branch.rs), and free: a name taken locally or on
+/// origin gets `-2`, `-3` after it. A name git would not take (a pattern saved before it was checked) is the built-in one's.
 pub fn free_branch(root: &Path, t: &Obj) -> String {
     let slug = slug_of(t.s("title"));
     let kind = branch_kind::of(&t.s("title"));
@@ -25,10 +53,42 @@ pub fn free_branch(root: &Path, t: &Obj) -> String {
     let named = |pattern: &str| branch_of(pattern, &t.t("n"), &slug, &key, kind);
     let mut stem = named(&setting_text("workspace.branch", Some(t)));
     if !git_takes(&stem) { stem = named(&text(&entry_of("workspace.branch").map(|e| e.builtin.clone()).unwrap_or_default())); }
-    let mut branch = stem.clone();
+    first_free(&stem, |b| branch_taken(root, b))
+}
+/// `stem`, or `stem-2`, `stem-3` ...: the first name `taken` does not say is in use.
+pub fn first_free(stem: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut branch = stem.to_string();
     let mut i = 2;
-    while git_out(root, &["rev-parse", "--verify", &format!("refs/heads/{branch}")]).is_ok() { branch = format!("{stem}-{i}"); i += 1; }
+    while taken(&branch) { branch = format!("{stem}-{i}"); i += 1; }
     branch
+}
+/// Whether `branch` is in use: a local branch of that name, or one on origin.
+pub fn branch_taken(root: &Path, branch: &str) -> bool {
+    ["refs/heads", "refs/remotes/origin"].iter().any(|r| git_out(root, &["show-ref", "--verify", "--quiet", &format!("{r}/{branch}")]).is_ok())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(dir).status().unwrap().success();
+        assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn free_branch_counts_past_names_taken_locally_or_on_origin() {
+        let dir = std::env::temp_dir().join(format!("tw-free-branch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        git(&dir, &["branch", "feat"]);
+        git(&dir, &["update-ref", "refs/remotes/origin/feat-2", "HEAD"]);
+        assert_eq!(first_free("feat", |b| branch_taken(&dir, b)), "feat-3");
+        assert_eq!(first_free("other", |b| branch_taken(&dir, b)), "other");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 /// Keep the board's folder (the files sent with words) out of the repo's status, without touching a committed file.
 /// The exclude file is shared by all of the repo's worktrees.
