@@ -1,0 +1,53 @@
+//! The one test program: every file in tests/ is a module of it, one `mod` line each in its place in the list, so cargo
+//! compiles and links the tests once. What the files share is declared once, at the top (common). Herdr-free tests only.
+mod common;
+mod agent_helpers;
+mod auto_merge_line;
+mod automations_condition;
+mod automations_firing;
+mod check_again;
+mod check_progress;
+mod check_progress_rest;
+mod detached_jobs;
+mod disk_space_kept;
+mod disk_space_sweep;
+mod gate_rest;
+mod merge;
+mod platform_shell;
+mod pull_requests_title;
+mod remerge;
+mod store_rest;
+mod auto_merge;
+mod check_script_since;
+mod gate;
+mod gate_more;
+mod gate_rounds;
+mod limits;
+mod merge_rest;
+mod pull_requests;
+mod pull_requests_actions_only;
+mod pull_requests_bb;
+mod pull_requests_checks;
+mod pull_requests_expected;
+mod pull_requests_merge;
+mod pull_requests_no_checks_permission;
+mod sync;
+mod sync_behind;
+mod sync_many;
+mod sync_remote;
+mod waiting_more;
+mod research_rest;
+#[path = "store/cache.rs"]
+mod store_cache;
+mod automations_triggers;
+mod endings;
+mod github_templates;
+mod lifecycle;
+mod talk_who;
+mod workspace_branch;
+mod workspace_from;
+mod plan_untouched;
+mod plan_more;
+mod research_more;
+#[path = "agent_kinds/skills_more.rs"]
+mod agent_kinds_skills_more;

@@ -1,0 +1,69 @@
+# The Tern Wingman workspace: a work board for omp on Tern. The crates are layered so that a change rebuilds only its own
+# crate and the ones above it: tw-core (the data, the agents, the small tools), tw-flow (the flow of a task), tw-board
+# (the board's state and what its keys do). Provenance of the carried code: PROVENANCE.md.
+[workspace]
+members = [".", "crates/core", "crates/flow", "crates/board"]
+resolver = "2"
+
+[package]
+name = "tern-wingman"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+# The tests are one program (tests/main.rs, every file in tests/ a module of it), not one program per file.
+autotests = false
+
+[dependencies]
+tw-core.workspace = true
+tw-flow.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+tw-core = { path = "crates/core" }
+tw-flow = { path = "crates/flow" }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a number read back from a saved file is the number written (a closing note's time is compared exactly).
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+regex = "1"
+fancy-regex = "0.14"
+toml = "0.9"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha1_smol = "1"
+libc = "0.2"
+unicode-width = "0.2"
+unicode-segmentation = "1"
+# GitHub's workflow files, read as GitHub reads them, to know which checks a pull request is to get (land/triggers.rs).
+yaml-rust2 = { version = "0.10", default-features = false }
+# The Tern SDK is pinned from crates.io: the native view is built with its `tern_sdk::ui` builders. No path dependency.
+tern-sdk = "0.2.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+
+# The check builds and tests quickly after a small change: the program's own code is not optimised.
+[profile.quick]
+inherits = "dev"
+opt-level = 0
+debug = false
+
+[profile.quick.package."*"]
+opt-level = 1
