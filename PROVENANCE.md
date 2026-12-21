@@ -199,7 +199,7 @@ Counts: 336 paths: 110 verbatim, 36 renamed, 175 adapted, 15 new.
 | `crates/flow/src/automations/fire.rs` | verbatim |
 | `crates/flow/src/automations/list.rs` | renamed |
 | `crates/flow/src/automations/show.rs` | verbatim |
-| `crates/flow/src/automations/tick.rs` | verbatim |
+| `crates/flow/src/automations/tick.rs` | adapted |
 | `crates/flow/src/automations/told.rs` | verbatim |
 | `crates/flow/src/automations/triggers.rs` | verbatim |
 | `crates/flow/src/board/keys.rs` | adapted |
@@ -310,6 +310,7 @@ Counts: 336 paths: 110 verbatim, 36 renamed, 175 adapted, 15 new.
 | `crates/flow/src/tabs.rs` | new |
 | `crates/flow/src/turn.rs` | adapted |
 | `scripts/check.sh` | adapted |
+| `scripts/changed-tests.sh` | adapted (line 34: `parent=sw` renamed to `parent=tw`; carried for `tests/check_script_since.rs`, the Linux-only test of it) |
 | `tests/agent_helpers.rs` | adapted |
 | `tests/agent_kinds/skills_more.rs` | adapted |
 | `tests/auto_merge.rs` | adapted |
@@ -403,7 +404,7 @@ Per-test drops, with the reason:
 
 - The full uncapped `scripts/check.sh` takes about 20 minutes; the main test binary takes 1238 seconds. The reviewer's time budget per run is shorter; partitioned runs pass all 182 main tests.
 - `tests/lifecycle::a_merge_conflict_...` passed in later runs but once failed with an empty blocked kind; the cause is not identified.
-- The automation look throttle flake is fixed (see the behaviour change above); a full-binary run after that fix is the remaining check.
+- The automation look throttle flake is fixed (see the behaviour change above); the full uncapped `scripts/check.sh` at 73ccb05 passed all 182 main tests, including `automations_firing`.
 - `tern-sdk` is pinned in `crates/core/Cargo.toml` and not imported by Rust code, so cargo's unused-dependency lint flags it.
 - Build warnings remain (about 120, mostly unused imports in carried code).
 - Linux: `cargo check --tests --target x86_64-unknown-linux-gnu` passes (type-check only). Linking and running on Linux is not verified here.
