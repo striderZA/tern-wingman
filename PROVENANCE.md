@@ -296,3 +296,104 @@ The column "v1.0.0 calls herdr::" marks files whose v1.0.0 version calls the her
 | `crates/flow/src/sync/probe.rs` | verbatim |  |
 | `crates/flow/src/tabs.rs` | new (not in v1.0.0) |  |
 | `crates/flow/src/turn.rs` | verbatim |  |
+
+## Tests not carried in this seed
+
+Test files of the v1.0.0 export left out of tests/ (one line each: file, reason).
+
+- `tests/after.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/after_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/attempts_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/auto_merge.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/automations_triggers.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_chat_back.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_chat_scroll.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_colours_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_coordinators.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_frames.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_layout_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_list_empty_repos.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_list_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_needs_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_panel_form.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_resize.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_review.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_review_inks.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows/measured.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_fit.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_fit_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_tall.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_tall_list.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_wrap.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_rows_wrap_list.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_widths.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/board_widths_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/check_progress_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/common/board.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/fast.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/gate_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/guard.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/guard_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/limits_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/plan_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/research_more.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/research_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/submit_coordinator.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/talk_commands.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/talk_who.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/task_numbers.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/task_numbers_rest.rs`: uses a removed herdr-era module (cli, docs, extras, coordinator, board::run/view, or the board's view harness).
+- `tests/attempts_rest.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/automations_open.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/automations_place.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/automations_rest.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_actions_rest.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_ask_bottom.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_chat_esc.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_chat_open.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_chat_sending.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_chat_yours.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_evidence.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_hints.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_landing.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_layout.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_list_carets.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_pending.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/plan_untouched.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/workspace_branch.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/workspace_from.rs`: drives the board's TUI harness (common::board, Board), whose modules are not in the crates yet.
+- `tests/board_review_fit.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/board_review_panel.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/board_review_tags.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/common/mod.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/gate.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/gate_rounds.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/limits.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/limits_review.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/merge_rest.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/pull_requests_bb.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/pull_requests_checks.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/pull_requests_merge.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/pull_requests_no_checks_permission.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/retry.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/sync.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/sync_behind.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/sync_many.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/sync_remote.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/waiting_more.rs`: uses the board's row/live/sidebar/review view, not in the crates yet.
+- `tests/agent_kinds/codex_trust.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/agent_kinds/opencode_v2.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/agent_kinds/pi_sessions.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/agent_kinds/pi_trust.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/agent_kinds/skills.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/agent_kinds/skills_more.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/board_chat/skills.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/board_keys/coord_rows.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/board_list/pinned.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/review_kit/mod.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/store/cache.rs`: submodule of a file that is not carried (herdr-mentioning parent).
+- `tests/common/board.rs`: TUI harness (board modules not in the crates yet).
+- `tests/common/agents.rs`, `herdr.rs`, `panes.rs`, `endings.rs`: herdr fake, replaced by `common/peer.rs` (fake Tern plugin) and `common/script.rs` (scripted agents, without recorded turn endings).
+- `tests/lifecycle.rs`, `tests/lifecycle/start_lost.rs`, `tests/github_templates.rs`: parent or asset missing (lifecycle/stop.rs mentions herdr; .github/PULL_REQUEST_TEMPLATE.md is not in this seed).
+- `tests/review_kit/`, `tests/board_keys*.rs`, `tests/board_reply.rs`: review view / herdr host env.

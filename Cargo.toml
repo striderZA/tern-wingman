@@ -2,7 +2,7 @@
 # crate and the ones above it: tw-core (the data, the agents, the small tools), tw-flow (the flow of a task), tw-board
 # (the board's state and what its keys do). Provenance of the carried code: PROVENANCE.md.
 [workspace]
-members = [".", "crates/core", "crates/flow"]
+members = [".", "crates/core", "crates/flow", "crates/board"]
 resolver = "2"
 
 [package]
@@ -35,6 +35,7 @@ publish = false
 [workspace.dependencies]
 tw-core = { path = "crates/core" }
 tw-flow = { path = "crates/flow" }
+tw-board = { path = "crates/board" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from a saved file is the number written (a closing note's time is compared exactly).
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
