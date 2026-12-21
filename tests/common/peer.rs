@@ -146,7 +146,7 @@ impl Peer for FakePeer {
             "agent.start" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
                 let np = st.i("nextP"); st["nextP"] = json!(np + 1);
-                st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [] });
+                st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone() });
                 Ok(json!({ "agent": agent_out(&st.arr("panes")[i]) }))
             }
             "agent.prompt" => {

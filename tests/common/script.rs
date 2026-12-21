@@ -93,6 +93,10 @@ fn run(st: &mut Value, pi: usize, prompt: &str, step: Value) {
             }
         }
     }
+    if step.b("helper") { super::endings::helper_ends(st, pi, step.s("helper") == "running"); }
+    if step.b("ends") || step.b("hook") { super::endings::end_turn(st, pi, prompt, &step); }
+    if step.b("session") { st["panes"][pi]["agent"]["session"] = step.at("session").clone(); }
+    if step.b("screen") { st["panes"][pi]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { st["panes"][pi]["agent"]["then"] = step.at("then").clone(); }
     if step.b("exit") { st["panes"][pi]["agent"] = Value::Null; return; }
     if step.b("closed") { st["panes"].as_array_mut().unwrap().remove(pi); return; }
