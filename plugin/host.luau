@@ -11,7 +11,8 @@ local view = nil -- the last view serve sent, decoded
 local title = "Wingman"
 local status = nil
 local blocks = {} -- pane -> BlockCx of a running board block
-local fx = nil -- an EffectCx kept to ask a window to lay out tabs
+local fx = nil -- an EffectCx of a window half that spoke lately, kept to ask it to lay out tabs; nil when none is there
+local lapse = nil -- the timer that forgets it: a window half beats every 2 s, so 6 s of silence is a closed window
 local window = "" -- the key of the window that last spoke
 local waiting = {} -- serve's request id -> true while a window works on it
 
@@ -79,6 +80,17 @@ local function request(id, op, p)
 	end
 end
 
+local function heard(cx)
+	fx = cx
+	if lapse then
+		lapse:cancel()
+	end
+	lapse = tern.timer(6000, function()
+		fx = nil
+		lapse = nil
+	end)
+end
+
 local function on_line(line)
 	local ok, msg = pcall(tern.json.decode, line)
 	if not ok or type(msg) ~= "table" then
@@ -117,7 +129,10 @@ local function ensure_child()
 			child = nil
 			waiting = {}
 			tern.log.warn("wingman: serve ended with " .. tostring(r.status))
-			if not unloading then
+			if r.status == 2 or r.status == 3 then
+				status = { state = "error", msg = "Wingman is not running: " .. (r.status == 2 and "plugin and binary disagree on the protocol" or "another Tern Wingman serve has this home"), kind = "error" }
+				render_all()
+			elseif not unloading then
 				tern.timer(3000, ensure_child)
 			end
 		end,
@@ -129,7 +144,6 @@ tern.block.define("board", {
 	font = "sans",
 	init = function(cx, _args, _saved)
 		blocks[cx.pane] = cx
-		fx = fx or cx
 		ensure_child()
 		send({ t = "open", window = window, cwd = cx.cwd or "", cols = cx.cols, rows = cx.rows })
 		return { pane = cx.pane }
@@ -163,7 +177,7 @@ tern.block.define("board", {
 
 -- The window half's reports and asks, and the answers to the layout links.
 tern.on("message", function(ev, cx)
-	fx = cx
+	heard(cx)
 	if ev.window then
 		window = ev.window
 	end
@@ -194,7 +208,7 @@ end)
 tern.on("reopen", function(ev)
 	local line = ev.line
 	if ev.command == "omp" and line and string.find(line, " exec ", 1, true) and string.find(string.lower(line), "tern-wingman", 1, true) then
-		local launch = string.match(line, "^%s*(.-%s+exec%s+[%w_%-]+)")
+		local launch = string.match(line, "^%s*(.-%s+exec%s+%-%-home%s+.-%s+[%w_%-]+)%s*$") or string.match(line, "^%s*(.-%s+exec%s+[%w_%-]+)%s*$")
 		if launch then
 			return launch
 		end

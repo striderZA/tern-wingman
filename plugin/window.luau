@@ -13,9 +13,12 @@ local function tell(cx, data)
 	cx.hosts:send(nil, data):next(function() end)
 end
 
-tern.on("window_start", function(cx)
+-- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
+local function beat(cx)
 	tell(cx, { op = "signal", name = "window", data = {} })
-end)
+	tern.timer(2000, beat)
+end
+tern.on("window_start", beat)
 
 tern.on("focus", function(ev, _cx)
 	focused = ev.pane
@@ -80,7 +83,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+w" },
 	run = function(cx)
-		cx:new_block("plugin.wingman.board", {})
+		cx:new_block("wingman.board", {})
 	end,
 })
 
@@ -88,6 +91,7 @@ tern.command({
 	id = "approve",
 	title = "Approve the task of the focused agent",
 	icon = "success",
+	keys = { "ctrl+alt+a" },
 	run = function(cx)
 		if focused then
 			tell(cx, { op = "approve_pane", pane = tostring(focused) })

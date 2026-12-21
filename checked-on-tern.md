@@ -64,7 +64,7 @@ Not yet seen on a real Tern (do these in step 5):
 - the `reopen` filter for a launch typed in a shell (`ev.line`), and that Tern keeps the `exec <name>` arguments of a tab's own command when it restores the pane (the spike kept a no-argument wrapper);
 - the shape of `tern new tab --json` output (`fallback.rs` takes the first of `pane`, `pane_id`, `block`, `id`), `tern focus`, `tern close`.
 
-Missing at the plugin boundary (reported, not worked around): `cx.layout:new_tab` returns a pane, not a tab, so a tab is named through `cx.session:tab_of`; a window half cannot be asked whether a window is attached, so no window is known only by silence (the host answers `no_window` until a window half has spoken; a window that closed since is found by a timeout and the CLI is tried).
+Missing at the plugin boundary (reported, not worked around): `cx.layout:new_tab` returns a pane, not a tab, so a tab is named through `cx.session:tab_of`; a window half cannot be asked whether a window is attached, so no window is known only by silence (the host answers `no_window` until a window half has spoken; the window half beats every 2 s and the host answers `no_window` after 6 s without one, which is when the CLI is tried; a request that times out with a window believed present is an error, never retried (the tab may have opened)).
 
 ## Still to do before relying on this
 
