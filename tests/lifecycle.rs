@@ -40,6 +40,11 @@ fn archive_restore_a_reply_that_starts_it_again_and_clear_that_keeps_unsaved_wor
     assert_eq!(t.s("stage"), "approval"); assert!(!t.b("archivedAt"));
     assert_eq!(w.state().arr("workspaces").iter().filter(|x| x.at("worktree").b("is_linked_worktree")).count(), 0, "nothing was started");
     w.script(json!({ "worker": [{ "files": { "g.txt": "g\n" }, "commit": "g", "note": "Continued." }] }));
+    // omp's saved conversation of the task's session (the fake agent writes none): a reply resumes it only while that file exists.
+    let session = task(&id).t("session");
+    let saved = w.base.join("pi").join("sessions").join("--w--");
+    std::fs::create_dir_all(&saved).unwrap();
+    std::fs::write(saved.join(format!("2026-07-21T05-27-57-079Z_{session}.jsonl")), "{}\n").unwrap();
     assert!(tw_flow::actions::talk::tell(&id, "one more thing", false).unwrap().msg.contains("starting it again"));
     let t = settle(&id);
     assert_eq!((t.s("stage"), t.s("summary")), ("approval", "Continued."));

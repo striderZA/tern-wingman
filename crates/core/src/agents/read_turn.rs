@@ -1,6 +1,8 @@
 //! Reading the end of a saved conversation, one reader per agent program: last message, error, tokens. Only the tail
 //! is read: these files grow to many megabytes. Every reader fails soft and returns None.
+use super::provider_error::provider_error;
 use crate::json::*;
+use crate::store::failures::is_auth_failure;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -87,5 +89,71 @@ pub struct Turn {
     pub auth: bool, pub passing: bool, pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub file: Option<PathBuf>,
 }
-/// The end of a saved conversation, by the program's reader. None for a program with no reader (kinds.rs `reads_turn`).
-pub fn read_turn(_kind: &str, _file: &Path, _bytes: u64) -> Option<Turn> { None }
+/// The provider's side of an error, decided once the turn is read.
+fn judge(mut t: Turn, code: &str, status: i64) -> Turn {
+    if t.error.is_empty() { return t; }
+    let pe = provider_error(&t.error, code, status);
+    t.auth = pe.auth || is_auth_failure(&t.error);
+    t.passing = pe.passing && !t.auth;
+    t.reason = if t.passing { pe.reason } else { String::new() };
+    t
+}
+fn texts(content: &Value) -> String {
+    match content { Value::String(s) => s.clone(), Value::Array(a) => a.iter().filter(|c| c.s("type") == "text").map(|c| c.t("text")).collect::<Vec<_>>().join(""), _ => String::new() }
+}
+/// omp: one `message` line per entry. An assistant entry ends with a `stopReason`: `stop` and `length` end a turn,
+/// `toolUse` goes on, `aborted` is the human's stop, `error` carries `errorMessage` and the provider's `errorStatus`.
+/// Lines of other types (`custom`, `title`, model and thinking changes) are not part of what was said.
+pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
+    let rows = tail_lines(file, bytes).ok()?;
+    let mut last: Option<(bool, &Value)> = None; // (said by the agent, entry)
+    let (mut usage, mut model, mut latest, mut began) = (None::<(f64, f64)>, String::new(), String::new(), 0);
+    for e in &rows {
+        let m = e.at("message");
+        if e.s("type") != "message" || !m.is_object() { continue; }
+        match m.s("role") {
+            "assistant" => {
+                last = Some((true, e));
+                let tx = texts(m.at("content")).trim().to_string();
+                if !tx.is_empty() { latest = tx; }
+                if m.at("usage").is_object() { let u = m.at("usage"); usage = Some((u.f("input") + u.f("cacheRead") + u.f("cacheWrite"), u.f("output"))); }
+                if m.b("model") { model = m.t("model"); }
+            }
+            "user" | "toolResult" => { last = Some((false, e)); if m.s("role") == "user" { began = when(e.at("timestamp")); } }
+            _ => {}
+        }
+    }
+    let (said_by_agent, e) = last?;
+    let u = usage.filter(|(i, o)| *i > 0.0 || *o > 0.0).map(|(i, o)| Usage { inp: i, out: o, context: i + o, window: None });
+    let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), ..Default::default() };
+    if !said_by_agent { return Some(Turn { pending: true, said: latest, ..base }); }
+    let m = e.at("message");
+    let text = texts(m.at("content")).trim().to_string();
+    let stop = m.t("stopReason");
+    Some(match stop.as_str() {
+        "error" => { let err = if m.b("errorMessage") { m.t("errorMessage") } else if !text.is_empty() { text.clone() } else { "error".into() }; judge(Turn { said: text, stop: "error".into(), error: err, ..base }, "", m.i("errorStatus")) }
+        "aborted" => Turn { said: text, stop: "interrupted".into(), interrupted: true, ..base },
+        "stop" | "length" => Turn { said: text, stop: stop.clone(), finished: true, ..base },
+        _ => Turn { pending: true, said: text, ..base },
+    })
+}
+/// The end of a conversation, by this program's reader (kinds.rs `reads_turn`).
+pub fn read_turn(kind: &str, file: &Path, bytes: u64) -> Option<Turn> {
+    match kind { "omp" => read_omp(file, bytes), _ => None }
+}
+/// A file whose name passes `test`, anywhere under a folder (`depth` levels below it), newest first.
+pub fn find_file(root: &Path, test: &dyn Fn(&str) -> bool, depth: usize) -> Vec<PathBuf> {
+    fn walk(dir: &Path, d: usize, test: &dyn Fn(&str) -> bool, hits: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if e.file_type().map(|t| t.is_dir()).unwrap_or(false) { if d > 0 { walk(&p, d - 1, test, hits); } }
+            else if test(&e.file_name().to_string_lossy()) { hits.push(p); }
+        }
+    }
+    let mut hits = vec![];
+    walk(root, depth, test, &mut hits);
+    let mtime = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    hits.sort_by(|a, b| mtime(b).cmp(&mtime(a)));
+    hits
+}

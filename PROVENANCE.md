@@ -31,7 +31,7 @@ Generated from the working tree by comparing each path with `v1.0.0` (rename sub
 - **adapted**: differs beyond those renames.
 - **new**: not in v1.0.0.
 
-Counts: 337 paths: 109 verbatim, 36 renamed, 177 adapted, 15 new.
+Counts: 338 paths: 108 verbatim, 36 renamed, 178 adapted, 16 new.
 
 | Path | Status |
 |---|---|
@@ -89,7 +89,7 @@ Counts: 337 paths: 109 verbatim, 36 renamed, 177 adapted, 15 new.
 | `crates/core/src/agents/roles.rs` | verbatim |
 | `crates/core/src/agents/screen_text.rs` | verbatim |
 | `crates/core/src/agents/skills.rs` | adapted |
-| `crates/core/src/agents/skills/omp.rs` | verbatim |
+| `crates/core/src/agents/skills/omp.rs` | adapted |
 | `crates/core/src/agents/skills/omp_plugins.rs` | adapted |
 | `crates/core/src/agents/skills/read.rs` | verbatim |
 | `crates/core/src/agents/start.rs` | adapted |
@@ -312,6 +312,7 @@ Counts: 337 paths: 109 verbatim, 36 renamed, 177 adapted, 15 new.
 | `scripts/check.sh` | adapted |
 | `scripts/changed-tests.sh` | adapted (lines 34 and 36: `parent=sw` and `= sw` renamed to `tw`; carried for `tests/check_script_since.rs`, the Linux-only test of it) |
 | `tests/agent_helpers.rs` | adapted |
+| `tests/agent_omp.rs` | new |
 | `tests/agent_kinds/skills_more.rs` | adapted |
 | `tests/auto_merge.rs` | adapted |
 | `tests/auto_merge_line.rs` | adapted |
