@@ -30,7 +30,9 @@ pub fn read_spec(name: &str) -> Option<Spec> {
     Some(Spec { name: name.into(), program: o.t("program"), args: strings(o.at("args")), env: o.o("env").map(|e| e.iter().map(|(k, v)| (k.clone(), text(v))).collect()).unwrap_or_default(), cwd: o.t("cwd"), session: o.t("session") })
 }
 /// What a tab runs to start the agent `name`: the launcher's own `exec`, with nothing of the task on the line.
-pub fn argv(name: &str) -> Vec<String> { vec![bin().display().to_string(), "exec".into(), name.into()] }
+/// The board's home is on the line: the tab (and Tern's restore of it) runs with the daemon's environment, not serve's.
+pub fn argv(name: &str) -> Vec<String> { vec![bin().display().to_string(), "exec".into(), "--home".into(), crate::store::files::absolute(&crate::store::files::home_dir()).display().to_string(), name.into()] }
+pub fn relink_file(name: &str) -> PathBuf { dir().join(format!("{name}.relink")) }
 /// The same as the line a shell reads: a word that needs it is quoted (a PowerShell line calls a quoted program with `&`).
 pub fn command_line(argv: &[String]) -> String {
     let shell = crate::util::pane_shell();

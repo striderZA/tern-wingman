@@ -26,13 +26,23 @@ pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
     args.extend(extra.iter().cloned());
     Ok(Plan { program: spec.program.clone(), args, relink: true })
 }
+/// `exec [--home <dir>] <name> [flags Tern adds]`: the home is the board's, which the tab's own environment need not name.
+pub fn run(args: &[String]) -> i32 {
+    let mut a = args;
+    if a.first().map(String::as_str) == Some("--home") && a.len() >= 3 { unsafe { std::env::set_var("TERN_WINGMAN_HOME", &a[1]) }; a = &a[2..]; }
+    match a.split_first() { Some((name, extra)) => exec_main(name, extra), None => 2 }
+}
 pub fn exec_main(name: &str, extra: &[String]) -> i32 {
     let Some(spec) = read_spec(name) else { eprintln!("tern-wingman: no launch named `{name}` was written by the board"); return 2 };
     let plan = match plan(&spec, extra) { Ok(p) => p, Err(e) => { eprintln!("tern-wingman: {e}"); return 2 } };
     if plan.relink {
         // The restored pane is this one. serve may not be up yet (the daemon starts it before panes come back, but not always first).
         let real = std::env::var("TERN_PANE").unwrap_or_default();
-        if !real.is_empty() { if let Err(e) = crate::tern::cli::call("pane.relink", &[], &json!({ "name": name, "real": real }).to_string()) { eprintln!("tern-wingman: the pane could not be linked to its task yet: {e}"); } }
+        // Not lost if serve is not up: the pane is written down for serve to apply when it is (core/tern/ops.rs apply_relinks).
+        if !real.is_empty() && crate::tern::cli::call("pane.relink", &[], &json!({ "name": name, "real": real }).to_string()).is_err() {
+            let _ = std::fs::create_dir_all(crate::tern::launch::relink_file(name).parent().unwrap_or(std::path::Path::new(".")));
+            let _ = std::fs::write(crate::tern::launch::relink_file(name), &real);
+        }
     }
     let mut c = std::process::Command::new(&plan.program);
     c.args(&plan.args).envs(spec.env.iter().map(|(k, v)| (k, v))).env("TERN_WINGMAN_AGENT", name);

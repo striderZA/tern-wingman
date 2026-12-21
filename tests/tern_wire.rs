@@ -142,3 +142,21 @@ fn a_detached_runner_reaches_tern_through_serve_and_only_with_its_secret() {
     h.join().unwrap();
     assert!(!tw_core::tern::relay::available(), "no serve, no relay");
 }
+
+#[test]
+fn a_child_that_inherits_stdout_cannot_write_into_the_wire() {
+    // The same test, run again as the "serve" that took its stdout (a child process of this test).
+    if std::env::var("TW_STDOUT_CHILD").as_deref() == Ok("1") {
+        let mut wire = tw_core::sys::take_stdout().unwrap();
+        let (sh, flag) = if cfg!(windows) { ("cmd", "/C") } else { ("sh", "-c") };
+        let _ = std::process::Command::new(sh).args([flag, "echo JUNK"]).status(); // inherits stdout, as a job or git does
+        writeln!(wire, "{{\"t\":\"hello\"}}").unwrap();
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tern_wire::a_child_that_inherits_stdout_cannot_write_into_the_wire", "--nocapture", "--test-threads=1"])
+        .env("TW_STDOUT_CHILD", "1").output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("{\"t\":\"hello\"}"), "the wire got its line: {text}");
+    assert!(!text.contains("JUNK"), "nothing a child printed reached the wire: {text}");
+}

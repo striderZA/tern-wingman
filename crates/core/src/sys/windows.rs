@@ -260,3 +260,21 @@ pub fn process_table() -> String { String::new() }
 pub fn exec_replace(c: &mut std::process::Command) -> std::io::Error {
     match c.status() { Ok(s) => std::process::exit(s.code().unwrap_or(1)), Err(e) => e }
 }
+/// The process's own stdout, taken for good: the returned file holds a private, non-inheritable copy of the handle, and
+/// the standard output handle is now the null device, so no child that inherits stdout (a job, git, a shell) can write into
+/// what the file is the wire of.
+pub fn take_stdout() -> io::Result<File> {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
+    use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_OUTPUT_HANDLE};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let std = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    let mut copy = std::ptr::null_mut();
+    let me = unsafe { GetCurrentProcess() };
+    if std.is_null() || unsafe { DuplicateHandle(me, std, me, &mut copy, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 { return Err(io::Error::last_os_error()); }
+    let own = unsafe { File::from_raw_handle(copy as _) };
+    let null = OpenOptions::new().write(true).open("NUL")?;
+    if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, null.as_raw_handle() as _) } == 0 { return Err(io::Error::last_os_error()); }
+    std::mem::forget(null);
+    Ok(own)
+}

@@ -24,10 +24,10 @@ fn main() {
     let code = match a.first().map(String::as_str) {
         Some("serve") => {
             tw_flow::runner::user_env();
-            // The wire is stdout: nothing else may write there. Diagnostics go to stderr, which the plugin logs.
-            run(std::io::stdin(), std::io::stdout(), &Opts { binary: tw_core::store::files::VERSION.to_string(), tick_ms: 1000, keeper: true, relay: true })
+            // The wire is a private copy of stdout; fd 1 itself becomes the null device, so no child can write into the wire.
+            match tw_core::sys::take_stdout() { Ok(wire) => run(std::io::stdin(), wire, &Opts { binary: tw_core::store::files::VERSION.to_string(), tick_ms: 1000, keeper: true, relay: true }), Err(e) => { eprintln!("tern-wingman: cannot take stdout: {e}"); 1 } }
         }
-        Some("exec") if a.len() >= 2 => tw_flow::exec::exec_main(&a[1], &a[2..]),
+        Some("exec") if a.len() >= 2 => tw_flow::exec::run(&a[1..]),
         Some("turn-ended") => { tw_flow::turn::turn_ended(&flag(&a, "--id"), &flag(&a, "--role"), &flag(&a, "--token"), flag(&a, "--round").parse().unwrap_or(0), &a[1..]); 0 }
         Some("run") if a.len() >= 3 => tw_flow::jobs::run_job(&a[1], &a[2], &a[3..]),
         Some("plugin") if a.get(1).map(String::as_str) == Some("write") && a.len() == 3 => match write_plugin(&a[2]) { Ok(()) => 0, Err(e) => { eprintln!("tern-wingman: {e}"); 1 } },

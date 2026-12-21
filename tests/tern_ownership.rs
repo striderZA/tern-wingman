@@ -41,6 +41,7 @@ fn exec_runs_the_launch_as_written_and_a_restore_keeps_the_task_while_dropping_t
 }
 #[test]
 fn a_restore_of_another_session_or_a_fork_starts_nothing() {
+    let _w = world();
     let s = spec("s-1");
     let other = plan(&s, &args(&["--resume", "C:/omp/sessions/2026_s-2.jsonl"])).unwrap_err();
     assert!(other.contains("not session s-1") && other.contains("nothing was started"), "{other}");

@@ -56,6 +56,7 @@ pub fn run(input: impl Read + Send + 'static, output: impl Write + Send + 'stati
     let line = match wire::answer_hello(&hello, &o.binary) { Ok(line) => line, Err(why) => { let _ = link.send_line(&wire::refuse(&why)); return 2 } };
     let Ok(_lock) = tw_core::store::files::hold_lock("serve", 0) else { let _ = link.send_line(&wire::refuse("another tern-wingman serve has this home")); return 3 };
     cli::install(link.clone());
+    ops::apply_relinks(); // a pane Tern restored before serve was up
     if o.relay { let _ = relay::serve(link.clone()); }
     // The hello is sent last: once the plugin has it, serve is ready (the lock is held, ops and the relay answer).
     let _ = link.send_line(&line);
@@ -91,7 +92,7 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
         match m {
             Msg::Eof => break 0,
             Msg::Bad(e) => eprintln!("tern-wingman serve: a bad line from the plugin: {e}"),
-            Msg::Tick => { events.push(Event::Tick(tw_core::clock::now())); read(&s, &loading, tx); }
+            Msg::Tick => { ops::apply_relinks(); events.push(Event::Tick(tw_core::clock::now())); read(&s, &loading, tx); }
             Msg::Done(d) => events.push(Event::Done(d)),
             Msg::Loaded(d) => events.push(Event::Loaded(d)),
             Msg::In(In::Open { window: w, cwd, .. }) => { window = w; if !cwd.is_empty() { s.ctx.cwd = cwd; } sent = Value::Null; }

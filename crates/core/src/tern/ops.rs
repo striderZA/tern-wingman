@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 static GUARD: Mutex<()> = Mutex::new(());
 /// A tab asks a window, which can take a moment longer than a host call.
-const LAYOUT_MS: u64 = 8000;
+fn layout_ms() -> u64 { std::env::var("TERN_WINGMAN_LAYOUT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(8000) }
 
 /// One op, as one change of the record: whatever it did is saved before the next op looks.
 pub fn answer(link: &Link, op: &str, req: &Value) -> TernRes<Value> {
@@ -43,9 +43,10 @@ fn agent_pane(reg: &Reg, target: &str) -> Option<Value> { reg.panes().into_iter(
 fn opened(r: &Value) -> TernRes<String> { let p = r.t("pane"); if p.is_empty() { Err(err("plugin_error", "the plugin opened no pane")) } else { Ok(p) } }
 
 fn layout(link: &Link, op: &str, params: Value) -> TernRes<Value> {
-    match link.request_for(op, &params, LAYOUT_MS) {
-        // No window answered: the rare case the CLI is for.
-        Err(e) if e.code == "timeout" || e.code == "no_window" => fallback::layout(op, &params).map_err(|f| err(&f.code, format!("{}; and the Tern command line: {}", e.message, f.message))),
+    match link.request_for(op, &params, layout_ms()) {
+        // The host said, before it asked any window, that none is there: the rare case the CLI is for. A timeout is not
+        // that: the window may have opened the tab after all, and a second tab would run the agent twice.
+        Err(e) if e.code == "no_window" => fallback::layout(op, &params).map_err(|f| err(&f.code, format!("{}; and the Tern command line: {}", e.message, f.message))),
         r => r,
     }
 }
@@ -178,6 +179,22 @@ fn quit(link: &Link, req: &Value) -> TernRes<Value> {
         if !second { second = true; let _ = write(link, p.s("real"), "\x03", false); } // omp wants it twice
         if std::time::Instant::now() >= until { return Err(err("agent_not_exited", format!("the agent in {id} did not leave"))); }
     }
+}
+/// Relinks that `exec` could not hand over (serve was not up, or did not answer) are applied now: one file per agent name in
+/// `<data>/launch/<name>.relink` holding the pane Tern restored it in. Applied and removed; one that names an agent the
+/// board did not start is removed unapplied.
+pub fn apply_relinks() {
+    let dir = crate::store::files::data_dir().join("launch");
+    let Ok(rd) = std::fs::read_dir(&dir) else { return };
+    let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let mut reg = Reg::load();
+    for f in rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "relink")) {
+        let name = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let real = std::fs::read_to_string(&f).unwrap_or_default().trim().to_string();
+        let _ = relink(&mut reg, &json!({ "name": name, "real": real }));
+        let _ = std::fs::remove_file(&f);
+    }
+    reg.save();
 }
 /// Tern restored the pane an agent ran in and ran its launch again: the board's pane is now that pane. Only an agent the
 /// board started is bound, and only to the session it named.

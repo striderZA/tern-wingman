@@ -53,7 +53,8 @@ fn a_tab_opens_with_the_agents_launch_and_carries_the_tasks_environment_not_the_
     let asked = h.asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 1, "a workspace and a tab not open yet ask nothing of the plugin");
     let p = &asked[0].1;
-    assert_eq!((asked[0].0.as_str(), p.at("argv").as_array().unwrap().len(), p.at("argv").as_array().unwrap()[1].as_str(), p.at("argv").as_array().unwrap()[2].as_str()), ("layout.tab", 3, Some("exec"), Some("tw-a-1")));
+    assert_eq!((asked[0].0.as_str(), p.at("argv").as_array().unwrap().len(), p.at("argv").as_array().unwrap()[1].as_str(), p.at("argv").as_array().unwrap()[4].as_str()), ("layout.tab", 5, Some("exec"), Some("tw-a-1")));
+    assert_eq!(p.at("argv").as_array().unwrap()[2], "--home", "the board's home is on the line, not in the daemon's environment");
     assert!(!p.t("command").contains("session-id"), "nothing of the task is on the command line");
     let spec = launch::read_spec("tw-a-1").expect("the launch was written");
     assert_eq!((spec.program.as_str(), spec.session.as_str(), spec.cwd.as_str()), ("omp", "s-1", w.root.display().to_string().as_str()));
@@ -160,7 +161,43 @@ fn with_no_window_the_tab_opens_through_the_tern_command_line_and_never_the_real
     unsafe { std::env::remove_var("TERN_WINGMAN_TERN") }
     r.unwrap();
     let argv = std::fs::read_to_string(w.base.join("tern-argv.log")).unwrap();
-    assert!(argv.contains("new tab --json --cwd") && argv.contains("-- ") && argv.contains(" exec tw-a-1"), "{argv}");
+    assert!(argv.contains("new tab --json --cwd") && argv.contains("-- ") && argv.contains(" exec --home ") && argv.contains("tw-a-1"), "{argv}");
     assert_eq!(ops_of(&h), vec!["layout.tab", "layout.tab"], "the window was asked first, each time");
     assert_eq!(ops::signal("agent_state", &json!({ "pane": "55", "new": "working" })), Some(pane), "the pane the command line opened is the board's");
+}
+
+#[test]
+fn a_timed_out_tab_is_never_opened_a_second_time_by_the_command_line() {
+    let w = world();
+    let h = host(|op, _| { if op == "layout.tab" { std::thread::sleep(std::time::Duration::from_millis(500)); } Ok(json!({ "pane": "9" })) });
+    let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "T" })).unwrap();
+    let pane = ws.at("root_pane").t("pane_id");
+    let stub = stub(&w);
+    unsafe { std::env::set_var("TERN_WINGMAN_TERN", &stub); std::env::set_var("TERN_WINGMAN_LAYOUT_MS", "50") }
+    let r = ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": pane, "args": [] }));
+    unsafe { std::env::remove_var("TERN_WINGMAN_TERN"); std::env::remove_var("TERN_WINGMAN_LAYOUT_MS") }
+    assert_eq!(r.unwrap_err().code, "timeout", "the window may have opened it: the board does not say it did, nor try again elsewhere");
+    assert!(!w.base.join("tern-argv.log").exists(), "the Tern command line was not run");
+    assert_eq!(ops::answer(&h.link, "agent.get", &json!({ "target": "tw-a-1" })).unwrap().at("agent"), &Value::Null);
+}
+#[test]
+fn a_relink_exec_could_not_hand_over_is_kept_and_applied_when_serve_is_up() {
+    let w = world();
+    // exec, back from a restart, with no serve to tell: it writes the pane down (and starts its program, which here cannot start).
+    let home = tw_core::store::files::home_dir();
+    tw_core::tern::launch::write_spec(&tw_core::tern::launch::Spec { name: "tw-a-1".into(), program: "tw-no-such-program".into(), args: vec!["--session-id".into(), "s-1".into()], env: vec![], cwd: String::new(), session: "s-1".into() }).unwrap();
+    unsafe { std::env::set_var("TERN_PANE", "88"); std::env::remove_var("TERN_WINGMAN_HOME") }
+    let code = tw_flow::exec::run(&["--home".into(), home.display().to_string(), "tw-a-1".into(), "--resume".into(), "C:/o/2026_s-1.jsonl".into()]);
+    unsafe { std::env::remove_var("TERN_PANE") }
+    assert_eq!(code, 127, "exec found the launch through --home alone, with TERN_WINGMAN_HOME unset");
+    unsafe { std::env::set_var("TERN_WINGMAN_HOME", &home) }
+    assert!(tw_core::tern::launch::relink_file("tw-a-1").exists());
+    // Serve comes up later: the agent the board started is bound to the restored pane, once.
+    let h = fake();
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    ops::apply_relinks();
+    assert_eq!(ops::signal("agent_state", &json!({ "pane": real, "new": "working" })), None);
+    assert_eq!(ops::signal("agent_state", &json!({ "pane": "88", "new": "working" })), Some(pane));
+    assert!(!tw_core::tern::launch::relink_file("tw-a-1").exists());
+    assert_eq!(ops_of(&h), vec!["layout.tab"], "no second agent");
 }
