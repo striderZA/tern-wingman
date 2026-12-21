@@ -2,17 +2,18 @@
 //! test's thread, a fake gh and opener), and running what would have been detached runners until nothing moves. No model
 //! calls, no real Tern, no real board.
 #![allow(dead_code)]
-pub mod board;
 pub mod fixtures;
 pub mod gh;
 pub mod opener;
 pub mod origin;
 pub mod peer;
 pub mod pipe;
+pub mod procs;
+pub mod endings;
+pub mod script;
 pub mod worktrees;
 pub use origin::{reach, reach_push, ORIGIN_URL};
 
-use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
@@ -23,8 +24,8 @@ use tw_flow::json::*;
 static ONE: Mutex<()> = Mutex::new(());
 pub fn one_at_a_time() -> MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
 static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// The Tern transport has no socket: the flow still takes one (`socket`), and the fake peer ignores it.
-const SOCKET: &str = "tern";
+/// The flow still takes a socket argument: it names the Tern session the board is for (tern::cli::current_session).
+const SOCKET: &str = "default";
 pub struct World { pub base: PathBuf, pub root: PathBuf, pub peer: Rc<peer::FakePeer>, pub gh: Rc<gh::FakeGh>, pub opener: Rc<opener::FakeOpener>, pub socket: String, _one: MutexGuard<'static, ()> }
 #[derive(Default)]
 pub struct Opts { pub repo: bool, pub settings: Value, pub repo_settings: Option<Value>, pub origin: bool }
@@ -73,7 +74,7 @@ pub fn world_with(o: Opts) -> World {
     std::fs::create_dir_all(&data).unwrap(); std::fs::create_dir_all(&config).unwrap();
     // Every agent program counts as installed, without being run for its version.
     let now = tw_flow::clock::now();
-    let versions: serde_json::Map<String, Value> = tw_flow::agents::kinds::all().map(|k| (k.name.to_string(), json!({ "v": "9.9.9", "at": now, "found": true }))).collect();
+    let versions: tw_flow::json::Map<String, Value> = tw_flow::agents::kinds::all().map(|k| (k.name.to_string(), json!({ "v": "9.9.9", "at": now, "found": true }))).collect();
     std::fs::write(data.join("versions.json"), Value::Object(versions).to_string()).unwrap();
     let mut settings = json!({ "coordinator.agent": "none" });
     for (k, v) in o.settings.as_object().cloned().unwrap_or_default() { settings[k] = v; }
@@ -105,15 +106,14 @@ impl Drop for World {
     fn drop(&mut self) { let _ = std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")); tw_flow::tern::cli::set_fake(None); tw_flow::flow::git::set_fake_gh(None); tw_flow::opener::set_fake(None); tw_flow::clock::set(None); tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear()); clear_read_only(&self.base); let _ = std::fs::remove_dir_all(&self.base); }
 }
 impl World {
-    /// The scripted turns, by role. NOT PORTED: the agent script player (v1.0.0's fake agents) is not in the Tern peer
-    /// yet, so this only records the script; no turn plays it.
+    /// The scripted turns, by role (peer.rs: the agent script player).
     pub fn script(&self, s: Value) { *self.peer.script.borrow_mut() = s; }
     pub fn state(&self) -> Value { self.peer.st.borrow().clone() }
     pub fn patch(&self, f: impl FnOnce(&mut Value)) { f(&mut self.peer.st.borrow_mut()); }
     pub fn pane_of(&self, t: &Obj) -> Value { self.state().arr("panes").iter().find(|p| p.s("pane_id") == t.at("link").s("pane")).cloned().unwrap_or(Value::Null) }
     pub fn root_str(&self) -> String { self.root.display().to_string() }
-    /// The rest of a scripted turn (NOT PORTED with the agent script player: see `script`).
-    pub fn go_on(&self, _t: &Obj) {}
+    /// The rest of a scripted turn, now (peer.rs: the agent script player).
+    pub fn go_on(&self, t: &Obj) { self.peer.go_on(t.at("link").s("pane")); }
     /// What the fake gh answers from now on (gh.rs).
     pub fn gh_says(&self, c: Value) { *self.gh.cfg.borrow_mut() = c; }
     pub fn add(&self, title: &str) -> String { tw_flow::actions::filing::add(&self.root, title, Default::default()).unwrap().t("id") }
@@ -127,12 +127,13 @@ pub fn settle(id: &str) -> Obj {
     for _ in 0..12 {
         tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
         let before = seen();
+        // The hook looks at the task's pane between the jobs, as the board's own tick does (v1.0.0 common/mod.rs settle).
+        let pane = task(id).at("link").s("pane").to_string();
+        if !pane.is_empty() { tw_flow::hook::on_pane(SOCKET, &pane); }
         if tw_flow::runner::JOBS.with(|j| j.borrow().is_empty()) && seen() == before { break; }
     }
     task(id)
 }
-/// What a task's row on the board is (the flow's own view of it, with what the Tern plugin says).
-pub fn row(id: &str) -> Obj { tw_flow::flow::live::board(true).into_iter().find(|t| t.s("id") == id).unwrap_or_default() }
 pub fn delegate(id: &str) { tw_flow::actions::start::delegate(id, vec![]).unwrap_or_else(|e| panic!("delegate {id}: {}", e.msg)); }
 pub fn read(p: &Path) -> String { std::fs::read_to_string(p).unwrap_or_default() }
 /// The folder pi keeps a working folder's conversations in, under its sessions: named after its path (`--home-me-app--`).
@@ -140,7 +141,7 @@ pub fn pi_folder(cwd: &Path) -> String { let p = cwd.display().to_string(); form
 /// The pane's agent, as the fake Tern plugin has it now.
 pub fn agent_of(w: &World, pane: &str) -> Value { w.state().arr("panes").iter().find(|p| p.s("pane_id") == pane).map(|p| p.at("agent").clone()).unwrap_or(Value::Null) }
 pub fn prompts(w: &World, pane: &str) -> Vec<String> { agent_of(w, pane).arr("prompts").iter().map(text).collect() }
-/// The agent in this pane moves to `status`. NOT PORTED: the hook's look at it (flow hook::on_pane) runs only where a test calls it.
+/// The agent in this pane moves to `status`, then the hook looks at it.
 pub fn set_status(w: &World, pane: &str, status: &str) {
     w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"]["status"] = json!(status); p["agent"]["seq"] = json!(seq); } } });
     tw_flow::hook::on_pane(&w.socket, pane);
@@ -167,7 +168,6 @@ pub fn settle_all(id: &str) -> Obj {
     }
     task(id)
 }
-
 pub fn kids(id: &str) -> Vec<Obj> { tw_flow::store::attempts::attempts_of(&task(id)) }
 pub fn kid(id: &str, letter: &str) -> Obj { kids(id).into_iter().find(|c| c.s("letter") == letter).unwrap_or_default() }
 pub fn step(n: i64) -> Value { json!({ "files": { "f.txt": format!("v{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
