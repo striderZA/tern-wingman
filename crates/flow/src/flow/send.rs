@@ -56,7 +56,7 @@ pub fn send_own(id: &str, text: &str, reason: &str, keep_intent: bool, patch: Ob
         t.put("app", app);
         Ok(Change::Write)
     })?;
-    tell_sidebar(&t);
+    
     deliver(&t, &with_tail(&t, text), Some(wake), false)
 }
 /// The wait after a working agent's turn was cut off by a passing provider error is over: it is told to carry on, as
@@ -97,3 +97,5 @@ pub fn resume_cut(id: &str) -> bool {
         }
     }
 }
+/// The program the agent's `report` command runs: this binary.
+pub fn shim() -> std::path::PathBuf { std::env::current_exe().unwrap_or_else(|_| "tern-wingman".into()) }

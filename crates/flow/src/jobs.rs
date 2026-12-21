@@ -1,4 +1,4 @@
-//! The detached runner's entry: `herdr-wingman run <job> <task id>`. Every runner runs one housekeeping pass as it
+//! The detached runner's entry: `tern-wingman run <job> <task id>`. Every runner runs one housekeeping pass as it
 //! exits, so a slot freed by a merge is reused at once.
 use crate::tern::cli::current_session;
 use crate::housekeeping::{housekeeping, poll_prs, Force};

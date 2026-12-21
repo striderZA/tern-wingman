@@ -234,13 +234,13 @@ fn poll_one(id: &str, pr: &str, j: &Value, via: &str) {
             // The issues its work closes (`merge.closes`): GitHub's own, or closed here (land/closes.rs).
             let closed = crate::land::closes::after_landing(&t, &root, t.s("mergeCommit"));
             let t = if closed.is_empty() { t } else { update_wait(id, 10000, |t| { let m = format!("{}. {closed}", t.s("msg").trim_end_matches('.')); t.put("msg", m); Ok(Change::Write) }).unwrap_or(t) };
-            tell_sidebar(&t);
+            
             crate::land::cleanup::cleanup_job(id, mode);
             let t = get(id).unwrap_or(t);
             drop_remote_branch(&root, t.s("branch"), &if mode == "always" { if head.is_empty() { t.t("prHead") } else { head.clone() } } else { String::new() });
         }
-        Then::Unreviewed => { tell_sidebar(&t); if legacy { gh(&["pr", "merge", pr, "--disable-auto"], &root, 60000); } }
-        Then::Closed => tell_sidebar(&t),
+        Then::Unreviewed => {  if legacy { gh(&["pr", "merge", pr, "--disable-auto"], &root, 60000); } }
+        Then::Closed => {},
         Then::Land => { spawn_runner("land", id, &[]); }
         Then::Wake => {
             let rounds = t.i("prRounds");

@@ -15,11 +15,11 @@ pub struct Where { pub task: Option<String>, pub repo: Option<String>, pub autom
 pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Value>) -> Res<(Value, String)> {
     if [&w.task, &w.repo, &w.automation, &w.coord].iter().filter(|x| x.is_some()).count() > 1 { crate::fail!("{cmd} takes one of --task, --repo and --automation{}, not several.", if w.coord.is_some() { " (or a coordinator's flag)" } else { "" }); }
     if let Some(a) = &w.automation { return crate::automations::command::settings_for(cmd, pos, a, value); }
-    let co: Option<()> = None;
+    if w.coord.is_some() { crate::fail!("Coordinator settings are not on Tern yet: set the task or the repo instead."); }
     let id = if cmd == "show" { w.task.clone().or_else(|| pos.get(1).cloned()) } else { w.task.clone() };
     let task = match &id { Some(id) => Some(find(id)?), None => None };
-    let scope = match (&task, &w.repo, &co) { (Some(t), _, _) => Scope::task(t), (None, Some(r), _) => Scope::repo(r), (None, None, Some(c)) => Scope::coord(crate::store::settings::coord::Coord::of(&c.settings_key())), _ => Scope::you() };
-    let place = match (&task, &w.repo, &co) { (Some(t), _, _) => format!(" for {}", t.s("id")), (None, Some(r), _) => format!(" for {r}"), (None, None, Some(c)) => format!(" for the {}", c.name()), _ => String::new() };
+    let scope = match (&task, &w.repo) { (Some(t), _) => Scope::task(t), (None, Some(r)) => Scope::repo(r), _ => Scope::you() };
+    let place = match (&task, &w.repo) { (Some(t), _) => format!(" for {}", t.s("id")), (None, Some(r)) => format!(" for {r}"), _ => String::new() };
     if cmd == "show" {
         if !scope.repo.is_empty() && !known_repos().contains_key(&scope.repo) {
             let names: Vec<String> = known_repos().keys().cloned().collect();
@@ -33,9 +33,9 @@ pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Valu
         let more = if keys.is_empty() { String::new() } else { format!("\n\nYour keys not counted (the key keeps its own chord):\n{}", keys.iter().map(|k| format!("  {k}")).collect::<Vec<_>>().join("\n")) };
         return Ok((json!({ "settings": list, "problems": bad }), format!("{}{more}", show_text(&scope))));
     }
-    let Some(name) = pos.get(1) else { crate::fail!("{cmd} needs a setting's name. `herdr-wingman show` lists them all.") };
+    let Some(name) = pos.get(1) else { crate::fail!("{cmd} needs a setting's name. `tern-wingman show` lists them all.") };
     let r = if cmd == "set" {
-        let Some(v) = value else { crate::fail!("set needs a value: herdr-wingman set {name} <value>. To take your answer away: herdr-wingman unset {name}") };
+        let Some(v) = value else { crate::fail!("set needs a value: tern-wingman set {name} <value>. To take your answer away: tern-wingman unset {name}") };
         if name == remap::SETTING && scope.task.is_none() && scope.repo.is_empty() {
             let kept = check(name, &v, "")?;
 
@@ -50,11 +50,10 @@ pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Valu
     if cmd == "unset" && r.name == "repo.key" && note.is_empty() {
         let r2 = w.repo.clone().unwrap_or_default();
         note = if r.place == "file" { format!("A repo always has a key: {r2} is back to the one its own file says.") }
-            else { format!("A repo always has a key: {r2} is back to the one the board made from its name. Another: herdr-wingman set repo.key <KEY> --repo {r2}") };
+            else { format!("A repo always has a key: {r2} is back to the one the board made from its name. Another: tern-wingman set repo.key <KEY> --repo {r2}") };
     }
     let text = format!("{}{place}: {}  ({}){}", r.name, say(&r.value), r.from, if note.is_empty() { String::new() } else { format!("\n{note}") });
     let mut j = obj(json!({ "name": r.name, "value": r.value, "from": r.from }));
     if !note.is_empty() { j.put("note", note); }
     Ok((Value::Object(j), text))
 }
-/// The coordinator a settings command names, by its key: a project coordinator's repo must be one the board knows.

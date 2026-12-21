@@ -2,8 +2,25 @@
 # crate and the ones above it: tw-core (the data, the agents, the small tools), tw-flow (the flow of a task), tw-board
 # (the board's state and what its keys do). Provenance of the carried code: PROVENANCE.md.
 [workspace]
-members = ["crates/core", "crates/flow"]
+members = [".", "crates/core", "crates/flow"]
 resolver = "2"
+
+[package]
+name = "tern-wingman"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+# The tests are one program (tests/main.rs, every file in tests/ a module of it), not one program per file.
+autotests = false
+
+[dependencies]
+tw-core.workspace = true
+tw-flow.workspace = true
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +30,7 @@ publish = false
 
 [workspace.dependencies]
 tw-core = { path = "crates/core" }
+tw-flow = { path = "crates/flow" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from a saved file is the number written (a closing note's time is compared exactly).
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

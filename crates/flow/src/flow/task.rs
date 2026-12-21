@@ -11,28 +11,18 @@ use std::path::PathBuf;
 pub fn note_file(t: &Obj) -> PathBuf { dir_of(if t.b("as") { t.s("as") } else { t.s("id") }).join("closing-note.md") }
 pub fn review_dir(t: &Obj) -> PathBuf { dir_of(t.s("id")).join("review") }
 /// The board's folder in the folder an agent works in: only the files sent with words go there.
-pub const RULE_DIR: &str = ".herdr-wingman";
-/// Where older versions told agents to write: `<working folder>/.herdr-superwork/closing-<n>.md`, by that version's
-/// name. A task first started by this version (`ownNote`) is never looked for there. Nothing is written there any more.
-pub const OLD_RULE_DIR: &str = ".herdr-superwork";
-pub fn old_note_file(t: &Obj) -> PathBuf { cwd_of(t).join(OLD_RULE_DIR).join(format!("closing-{}.md", t.t("n"))) }
+pub const RULE_DIR: &str = ".tern-wingman";
 fn stat_of(file: &PathBuf) -> Option<(f64, String)> {
     let m = std::fs::metadata(file).ok()?;
     let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64() * 1000.0;
     Some((mtime, std::fs::read_to_string(file).ok()?.trim().to_string()))
 }
-/// The closing note, wherever its agent was told to write it: the newer one when both places have one. (mtime, text)
-pub fn note_stat(t: &Obj) -> Option<(f64, String)> {
-    let now = stat_of(&note_file(t));
-    let old = if t.b("ownNote") { None } else { stat_of(&old_note_file(t)) };
-    match (old, now) { (Some(o), Some(n)) => Some(if o.0 > n.0 { o } else { n }), (Some(o), None) => Some(o), (None, n) => n }
-}
-/// A task that was cleaned up leaves no note behind. The old folder goes only when it is empty.
+/// The closing note of a task: its file's time and text.
+pub fn note_stat(t: &Obj) -> Option<(f64, String)> { stat_of(&note_file(t)) }
+/// A task that was cleaned up leaves no note behind.
 pub fn clear_notes(t: &Obj) {
     let mut files = vec![note_file(t), review_dir(t)];
-    if !t.b("ownNote") { files.push(old_note_file(t)); }
     for f in files { let _ = std::fs::remove_dir_all(&f); let _ = std::fs::remove_file(&f); }
-    let _ = std::fs::remove_dir(cwd_of(t).join(OLD_RULE_DIR));
 }
 pub fn is_agent_task(t: &Obj) -> bool { t.at("link").b("pane") }
 /// The herdr session a task's agents live in.
@@ -41,4 +31,12 @@ pub fn h(t: &Obj) -> Tern { Tern::new(t.at("link").so("socket").map(String::from
 pub fn assert_agent(t: &crate::json::Obj) -> crate::err::Res<()> {
     if !is_agent_task(t) { crate::fail!("No agent has been on {} yet. Delegate it first.", t.s("id")); }
     Ok(())
+}
+/// The agent in a task's pane as the Tern layer sees it: `gone` when the pane is, else its `status` (null: no agent).
+pub fn live_of(t: &Obj) -> Value {
+    let pane = t.at("link").s("pane");
+    let api = h(t);
+    if pane.is_empty() || api.pane_get(pane).is_none() { return json!({ "gone": true }); }
+    let status = api.agent_get(pane).ok().flatten().map(|a| a.at("agent_status").clone()).unwrap_or(Value::Null);
+    json!({ "gone": false, "status": status })
 }

@@ -53,7 +53,7 @@ pub fn on_pane(socket: &str, pane: &str) {
     let Ok(Some(a)) = api.agent_get(pane) else { return reconcile(first, &api) };
     // A done task's old pane id, given to another pane since (a coordinator's): what runs there is not its agent. Nor is
     // a coordinator's own, a task's not done yet included: its readings never go into a task's terminals.
-    let Some(t) = named.into_iter().find(|t| !ended(t) || agents_pane(t, a.s("terminal_id"))) else { return };
+    let Some(t) = named.into_iter().find(|t| !ended(t)) else { return };
     // Ids can change: a match also requires the pane to be in the task's working folder. No prompt is ever sent to a
     // pane that fails this check.
     let cwd = cwd_of(&t);
@@ -92,7 +92,7 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
         let prev = t.at("last").clone();
         let prev_term = if prev.has("term") { prev.t("term") } else { t.at("link").t("terminal") };
         let same_term = term.is_empty() || prev_term.is_empty() || prev_term == term;
-        if !see_terminal(t, &term) || (!term.is_empty() && prev.is_object() && same_term && !prev_term.is_empty() && seq < prev.i("seq")) { return Ok(Change::Keep); }
+        if (!term.is_empty() && prev.is_object() && same_term && !prev_term.is_empty() && seq < prev.i("seq")) { return Ok(Change::Keep); }
         // compAt: when this count of finished turns was first seen. A later reading of the same count is not a new turn's end.
         let comp_at = if same_term && prev.is_object() && *prev.at("comp") == comp { if prev.has("compAt") { prev.at("compAt").clone() } else { prev.at("at").clone() } } else { json!(now()) };
         t.put("last", json!({ "status": status, "seq": seq, "comp": comp, "term": if term.is_empty() { Value::Null } else { json!(term) }, "at": now(), "compAt": comp_at }));
@@ -191,9 +191,9 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
                     Ok(Change::Write)
                 });
             }
-            tell_sidebar(&t);
+            
         }
-        Then::Unlabel => tell_sidebar(&t),
+        Then::Unlabel => {},
         Then::Recover => { spawn_runner("recover", id, &[]); }
         Then::Finish => { spawn_runner("finish", id, &[]); }
         Then::FinishForce => { spawn_runner("finish", id, &["--force"]); }

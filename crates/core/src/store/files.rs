@@ -22,16 +22,16 @@ pub const KINDS: &[&str] = &["permission", "question", "auth"];
 /// The version of this program: what the marks and the keeper compare.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-// Everything the board keeps for a user is in one folder, the same on every machine: ~/.herdr-wingman, with a
-// sub-folder for each kind of thing (docs/home-folder.md). HERDR_WINGMAN_HOME names another one; each sub-folder
+// Everything the board keeps for a user is in one folder, the same on every machine: ~/.tern-wingman, with a
+// sub-folder for each kind of thing (docs/home-folder.md). TERN_WINGMAN_HOME names another one; each sub-folder
 // has a variable of its own too. The XDG_* variables only say where an older version kept things (move_home.rs).
 // Under the tests none of them may be the real one (never_real.rs).
-pub const HOME_NAME: &str = ".herdr-wingman";
+pub const HOME_NAME: &str = ".tern-wingman";
 fn env(k: &str) -> Option<String> { std::env::var(k).ok().filter(|v| !v.is_empty()) }
 pub fn user_home() -> PathBuf { env(crate::sys::HOME_VAR).map(PathBuf::from).unwrap_or_else(crate::sys::root_dir) }
-pub fn home_dir() -> PathBuf { env("HERDR_WINGMAN_HOME").map(PathBuf::from).unwrap_or_else(|| user_home().join(HOME_NAME)) }
+pub fn home_dir() -> PathBuf { env("TERN_WINGMAN_HOME").map(PathBuf::from).unwrap_or_else(|| user_home().join(HOME_NAME)) }
 /// Each part of the home folder: its own variable, else its place in the home folder.
-const PARTS: [(&str, &str); 3] = [("HERDR_WINGMAN_DATA_DIR", "data"), ("HERDR_WINGMAN_CONFIG_DIR", "settings"), ("HERDR_WINGMAN_REPORTS_DIR", "reports")];
+const PARTS: [(&str, &str); 3] = [("TERN_WINGMAN_DATA_DIR", "data"), ("TERN_WINGMAN_CONFIG_DIR", "settings"), ("TERN_WINGMAN_REPORTS_DIR", "reports")];
 fn part((k, name): (&str, &str)) -> PathBuf { super::never_real::guard(env(k).map(PathBuf::from).unwrap_or_else(|| home_dir().join(name))) }
 pub fn data_dir() -> PathBuf { part(PARTS[0]) }
 pub fn config_dir() -> PathBuf { part(PARTS[1]) }
@@ -39,11 +39,11 @@ pub fn config_dir() -> PathBuf { part(PARTS[1]) }
 pub fn reports_dir() -> PathBuf { part(PARTS[2]) }
 /// The board's own folders as resolved here, for a process started somewhere that does not inherit this
 /// environment (an agent's herdr space): the home folder, and a part's own variable only for a part kept elsewhere.
-/// So HERDR_WINGMAN_HOME set to a scratch folder in front of a command there moves all of it: a part's variable
+/// So TERN_WINGMAN_HOME set to a scratch folder in front of a command there moves all of it: a part's variable
 /// handed on would have kept that part in the real board (HP-172).
 pub fn board_env() -> Vec<(String, String)> {
     let home = absolute(&home_dir());
-    let mut out = vec![("HERDR_WINGMAN_HOME".to_string(), home.display().to_string())];
+    let mut out = vec![("TERN_WINGMAN_HOME".to_string(), home.display().to_string())];
     for (k, name) in PARTS {
         let p = absolute(&part((k, name)));
         if p != home.join(name) { out.push((k.to_string(), p.display().to_string())); }
@@ -58,7 +58,7 @@ pub fn artifacts_dir(id: &str) -> PathBuf { dir_of(id).join("artifacts") }
 /// Once an update put a new file at that path, Linux names the running one "… (deleted)", a file nothing can be started
 /// from: the path is the one without it, where the new program is.
 pub fn bin() -> PathBuf {
-    let Ok(p) = std::env::current_exe() else { return PathBuf::from("herdr-wingman") };
+    let Ok(p) = std::env::current_exe() else { return PathBuf::from("tern-wingman") };
     crate::sys::without_deleted(p)
 }
 pub fn absolute(p: &Path) -> PathBuf { if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().map(|d| d.join(p)).unwrap_or_else(|_| p.to_path_buf()) } }
@@ -226,3 +226,5 @@ pub fn wait_lock(name: &str) -> Res<Held> {
     HELD.with(|h| h.borrow_mut().insert(path.clone()));
     Ok(Held { file: Some(f), path })
 }
+/// The folder of the board's rebuildable caches (warm builds), beside the user's cache folder.
+pub fn cache_dir() -> PathBuf { std::env::var("XDG_CACHE_HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| user_home().join(".cache")).join("tern-wingman") }

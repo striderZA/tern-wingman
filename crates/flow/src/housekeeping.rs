@@ -51,10 +51,10 @@ fn pass(socket: &str, force: Force) {
         if woke || every.iter().any(|t| t.s("stage") == "queued") { start_queued(socket); }
         // Attempts that are all through: the task fails, goes on with the one that passed, or waits for a pick.
         crate::attempts::settle::settle_pass(&tasks, socket, now());
-        if due(&format!("spaces-{}", key(socket)), 30000) { sweep_repo_spaces(socket); sweep_closing(socket); }
+       
         // A clean-up that found the task's space in use is tried again, so a done task leaves the sidebar by itself once
         // the space is free; after a turn in the agent's own terminal only when that has been quiet for a while.
-        let quiet: i64 = std::env::var("HERDR_WINGMAN_QUIET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600000);
+        let quiet: i64 = std::env::var("TERN_WINGMAN_QUIET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600000);
         for t in &tasks {
             if t.s("stage") != "done" || setting("workspace.cleanup", Some(t)) != json!(true) || !t.b("tidy") || t.b("archivedAt") || !same_session(t.at("link").s("socket"), socket) || runner_alive(t) || now() - t.at("tidy").i("quietFrom") < quiet { continue; }
             // Read again: the list is from the pass's start, and a clean-up started since may still run (it can take

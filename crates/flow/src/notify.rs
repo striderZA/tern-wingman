@@ -32,7 +32,7 @@ pub fn notify_pass(tasks: &[Obj]) {
             Ok(Change::Write)
         }) else { continue };
         if !fresh || how == "none" || how == "bell" { continue; }
-        let env = [("HERDR_WINGMAN_ID", t.t("id")), ("HERDR_WINGMAN_TITLE", t.t("title")), ("HERDR_WINGMAN_EVENT", t.at("notice").t("event"))];
+        let env = [("TERN_WINGMAN_ID", t.t("id")), ("TERN_WINGMAN_TITLE", t.t("title")), ("TERN_WINGMAN_EVENT", t.at("notice").t("event"))];
         crate::runner::detached_sh(&how, &env);
     }
 }

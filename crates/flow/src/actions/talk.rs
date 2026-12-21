@@ -64,7 +64,7 @@ pub fn tell_as(id: &str, text: &str, keep_intent: bool, chat: bool) -> Res<Said>
     crate::flow::task::assert_agent(&cur)?;
     if cur.s("stage") == "merging" && runner_alive(&cur) && !cur.b("autoMerge") { crate::fail!("Wait for the merge to finish before replying."); }
     flow::git::cancel_auto_merge(&cur)?; // a failure sends nothing and keeps the draft
-    let live = flow::live::live_of(&cur, &flow::live::read_session(cur.at("link").s("socket")), &crate::tern::cli::current_session());
+    let live = crate::flow::task::live_of(&cur);
     if live.b("gone") || live.at("status").is_null() { // the agent has exited: start it again, with the words waiting for it
         queue_text(&cid, &words, Obj::new())?;
         update(&cid, |t| { rearm(t, keep_intent, false, chat)?; if back { sent_back(t); } Ok(Change::Write) })?;

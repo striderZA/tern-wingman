@@ -25,7 +25,7 @@ fn places(t: &Task) -> Vec<PathBuf> {
 pub struct Low { pub free: u64, pub need: u64, pub total: Option<u64>, pub at: PathBuf }
 impl Low {
     /// The folder the disk is mounted at.
-    pub fn mount(&self) -> PathBuf { crate::doctor::disk::mount_of(self.at.ancestors().find(|a| a.exists()).unwrap_or(&self.at)) }
+    pub fn mount(&self) -> PathBuf { mount_of(self.at.ancestors().find(|a| a.exists()).unwrap_or(&self.at)) }
     /// The task's line while it waits.
     pub fn line(&self) -> String { waiting_line(self) }
 }
@@ -35,7 +35,7 @@ pub fn low(t: &Task) -> Option<Low> {
     places(t).into_iter().filter_map(|at| { let free = free_at(&at)?; let total = total_at(&at); Some(Low { free, need: need_on(total), total, at }) })
         .filter(|l| l.free < l.need).min_by_key(|l| l.free)
 }
-/// This machine's least free space among the disks the board writes to, for `herdr-wingman machines`.
+/// This machine's least free space among the disks the board writes to, for `tern-wingman machines`.
 pub fn free_here() -> Option<u64> {
     let mut v = vec![crate::store::files::data_dir(), crate::temp::root()];
     v.extend(super::orphans::kept_roots());
@@ -46,7 +46,7 @@ pub fn free_here() -> Option<u64> {
 fn waiting_line(l: &Low) -> String {
     let on = crate::store::marks::tilde(&l.mount().display().to_string());
     let why = match l.total { Some(total) if l.need < needed() => format!("{on} is only {} in all, so it needs {} free, not the {} of board.diskFree", gb(total), gb(l.need), gb(needed())), _ => "board.diskFree".into() };
-    format!("Disk nearly full on {}: {} free on {on}; this task starts once {} is free ({why}). Free some space: herdr-wingman sweep, and herdr-wingman doctor lists more that can go.",
+    format!("Disk nearly full on {}: {} free on {on}; this task starts once {} is free ({why}). Free some space: tern-wingman sweep, and tern-wingman doctor lists more that can go.",
         crate::util::hostname(), gb(l.free), gb(l.need))
 }
 /// Before a start: room, or the sweep first (at most once in ten minutes), or the disk the task waits for.
@@ -57,6 +57,14 @@ pub fn make_room(t: &Task) -> Result<(), Low> {
 }
 /// A task that waits for room: still none (the queue leaves it where it is, and starts no runner for it).
 pub fn still_waiting(t: &Task) -> bool { t.b("diskWait") && low(t).is_some() }
-/// Put back in the queue to wait for room, with its line, and since when and for which disk (`herdr-wingman doctor`
+/// Put back in the queue to wait for room, with its line, and since when and for which disk (`tern-wingman doctor`
 /// names it beside that disk).
 pub fn wait(t: &mut Obj, l: &Low) { t.put("stage", "queued"); t.put("msg", l.line()); t.put("diskWait", json!({ "at": crate::clock::now(), "on": l.mount().display().to_string() })); }
+fn dev(p: &std::path::Path) -> Option<u64> { std::fs::metadata(p).ok().map(|m| tw_core::sys::file_key(&m).0) }
+/// The folder a disk is mounted at: the highest parent on the same device.
+pub fn mount_of(p: &std::path::Path) -> PathBuf {
+    let d = dev(p);
+    let mut at = p.to_path_buf();
+    while let Some(up) = at.parent() { if dev(up) != d { break; } at = up.to_path_buf(); }
+    at
+}

@@ -38,7 +38,7 @@ fn parts(pattern: &str) -> Result<Vec<Part>, String> {
     Ok(out)
 }
 /// The pattern with each placeholder filled in. A placeholder that comes out empty (a title with no letters) takes one
-/// separator next to it along, so `feat/{n}-{slug}` is `feat/7`, never `feat/7-`.
+/// separator next to it along, so `tw/{n}-{slug}` is `feat/7`, never `feat/7-`.
 fn fill(parts: &[Part], value: impl Fn(&str) -> String) -> String {
     let mut out = String::new();
     let mut drop_next = false;
@@ -137,7 +137,7 @@ mod tests {
     use super::*;
     #[test]
     fn patterns() {
-        assert_eq!(check("workspace.branch", &json!(" feat/{key}-{slug} ")).unwrap(), json!("feat/{key}-{slug}"));
+        assert_eq!(check("workspace.branch", &json!(" tw/{key}-{slug} ")).unwrap(), json!("tw/{key}-{slug}"));
         assert!(check("workspace.branch", &json!("work/{num}")).unwrap_err().msg.contains("Did you mean work/{n}?"));
         assert!(check("workspace.branch", &json!("my work/{n}..{slug}")).unwrap_err().msg.contains("Did you mean my-work/{n}.{slug}?"));
         assert!(check("workspace.branch", &json!("work/{slug}")).unwrap_err().msg.contains("Did you mean work/{slug}-{n}?"));
@@ -156,13 +156,13 @@ mod tests {
         assert_eq!(branch_of("{type}/{n}-{slug}", "7b", "", "ABC", "fix"), "fix/7b");
         assert_eq!(branch_of("{slug}/{key}", "7b", "", "ABC", "feat"), "ABC-7b");
         assert_eq!(branch_of("u/{key}/{slug}", "7", "x", "", "docs"), "u/7/x");
-        assert_eq!(branch_of("{type}/{key}", "7", "", "ABC", "feat"), "feat/ABC-7");
+        assert_eq!(branch_of("{type}/{key}", "7", "", "ABC", "feat"), "tw/ABC-7");
     }
     #[test]
     fn starts_of_a_pattern() {
         assert!(check("workspace.branch", &json!("{type}/{n}-{slug}")).is_ok());
         let typed = starts("{type}/{n}-{slug}");
-        assert_eq!((typed[0].as_str(), typed[1].as_str(), typed.len()), ("feat/", "fix/", 11));
+        assert_eq!((typed[0].as_str(), typed[1].as_str(), typed.len()), ("tw/", "fix/", 11));
         assert_eq!(starts("{type}/x{n}")[2], "docs/x");
         assert_eq!(starts("work/{n}-{slug}"), vec!["work/".to_string()]);
         assert_eq!(starts("team/{type}/{n}"), vec!["team/".to_string()]);
