@@ -2,6 +2,7 @@
 //! compiles and links the tests once. What the files share is declared once, at the top (common). Herdr-free tests only.
 mod common;
 mod agent_helpers;
+mod agent_omp;
 mod auto_merge_line;
 mod automations_condition;
 mod automations_firing;

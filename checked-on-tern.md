@@ -42,6 +42,17 @@ Status: **verified** = observed in a logged run and saved in the evidence folder
 - A button's `act` prop does not fire; buttons need `actions.click`.
 - Earlier versions of this document recorded editor typing and image paste as "manual, needs a person", and recorded editor typing as failing. The typing failure was a spike fault (no focus answer, no key handler). Typing is verified now (5a); image paste is still not verified (5b).
 
+## The omp agent adapter (HW-1 §9 step 3)
+
+Checked on omp 19.7.1, Windows 11, with a real omp in print mode and a scratch `--session-dir`; nothing under the user's omp config was written.
+
+- `-e <file>` loads a one-file extension of the launch's own; `agent_end` ran the report command once, with `{ session_id, transcript_path }` on stdin, and `transcript_path` was the real session file.
+- `--session-id <lowercase uuid>` names the session: the file is `<time>_<id>.jsonl`. `--resume <id>` reopens it.
+- Session lines: `message` entries with `role` user, assistant or toolResult; an assistant's `stopReason` is `stop`, `length`, `toolUse`, `aborted` (with `errorMessage`) or `error` (with `errorMessage` and `errorStatus`). `custom` lines (also after the last reply), `title`, `model_change` and `thinking_level_change` are not messages.
+- `--thinking` lists `off … max, persistent, auto`; `--approval-mode` takes `always-ask`, `always-ask-cached`, `write`, `yolo`; `--auto-approve` is full access. There is no auto mode and no folder trust (nothing in `--help`, the config or the extension API names one).
+- The extension driven with fake events (bun): `willContinue` is no end, a repeated end is reported once, an end from another session file is ignored, a retryable provider error is held 3 s and dropped when `agent_start` follows.
+- `--no-tools` cannot be combined with `-e`.
+
 ## Still to do before relying on this
 
 - 5b: image paste not verified. Untested: a block event log confirming whether `Ctrl+v` reached the block as a paste (state4 log unavailable), and the chat's own attachment path.

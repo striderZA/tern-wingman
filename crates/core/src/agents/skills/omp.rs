@@ -31,14 +31,19 @@ fn glob(pat: &str, s: &str) -> bool {
     let re = format!("^{}$", regex::escape(pat).replace(r"\*", ".*").replace(r"\?", "."));
     regex::Regex::new(&re).map(|r| r.is_match(s)).unwrap_or(false)
 }
-pub fn list(p: &Place) -> Vec<Skill> {
-    let home = &p.home;
-    let cwd = &p.cwd;
+/// omp's own folder (`~/.omp/agent`, or the named profile's, or `PI_CODING_AGENT_DIR`): its settings, skills and sessions.
+pub fn agent_dir(home: &Path, cwd: &Path) -> PathBuf {
     let config_root = home.join(env("PI_CONFIG_DIR").unwrap_or_else(|| ".omp".into()));
     let base = yaml_file(&config_root.join("agent").join("config.yml"));
     let profile = env("OMP_PROFILE").or_else(|| env("PI_PROFILE")).or_else(|| base.get("profile").and_then(Value::as_str).map(String::from)).unwrap_or_default();
     let named = !profile.is_empty() && profile != "default" && profile != "." && profile != ".." && profile.len() <= 64 && profile.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c));
-    let agent = if named { config_root.join("profiles").join(&profile).join("agent") } else { env("PI_CODING_AGENT_DIR").map(|d| path_in(cwd, home, &d)).unwrap_or_else(|| config_root.join("agent")) };
+    if named { config_root.join("profiles").join(&profile).join("agent") } else { env("PI_CODING_AGENT_DIR").map(|d| path_in(cwd, home, &d)).unwrap_or_else(|| config_root.join("agent")) }
+}
+pub fn list(p: &Place) -> Vec<Skill> {
+    let home = &p.home;
+    let cwd = &p.cwd;
+    let config_root = home.join(env("PI_CONFIG_DIR").unwrap_or_else(|| ".omp".into()));
+    let agent = agent_dir(home, cwd);
     let (settings, here) = (yaml_file(&agent.join("config.yml")), yaml_file(&cwd.join(".omp").join("config.yml")));
     let mut sk = obj(settings.get("skills").unwrap_or(&Value::Null)); sk.extend(obj(here.get("skills").unwrap_or(&Value::Null)));
     let mut cm = obj(settings.get("commands").unwrap_or(&Value::Null)); cm.extend(obj(here.get("commands").unwrap_or(&Value::Null)));
