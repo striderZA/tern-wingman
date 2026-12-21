@@ -222,7 +222,7 @@ local function launch_env(session)
 	if not home_dir then
 		return nil
 	end
-	local ok, text = pcall(tern.fs.read, home_dir .. "/data/launch/" .. session .. ".json", 1000000)
+	local ok, text = pcall(tern.fs.read, home_dir .. "/data/launch/" .. session .. ".json", 65536)
 	if not ok then
 		return nil
 	end
@@ -248,7 +248,9 @@ end)
 
 -- Tern opens the session again with `--resume <file>` added to the pane's own command, and omp takes one session flag only.
 tern.on("reopen", function(ev)
-	if ev.agent == "omp" and string.find(ev.command, "--session-id", 1, true) then
+	-- Only a session the board launched (it keeps its launch): any other omp pane of the user's Tern comes back as it was.
+	local session = ev.agent == "omp" and string.match(ev.command, "%-%-session%-id%s+(" .. UUID .. ")")
+	if session and launch_env(session) then
 		return (string.gsub(ev.command, "%s%-%-session%-id%s+%S+", ""))
 	end
 	return nil
