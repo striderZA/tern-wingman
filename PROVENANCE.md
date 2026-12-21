@@ -404,7 +404,7 @@ Per-test drops, with the reason:
 
 - The full uncapped `scripts/check.sh` takes about 20 minutes; the main test binary takes 1238 seconds. The reviewer's time budget per run is shorter; partitioned runs pass all 182 main tests.
 - `tests/lifecycle::a_merge_conflict_...` passed in later runs but once failed with an empty blocked kind; the cause is not identified.
-- The automation look throttle flake is fixed (see the behaviour change above); the full uncapped `scripts/check.sh` at 73ccb05 passed all 182 main tests, including `automations_firing`.
+- The automation look throttle flake is fixed (see the behaviour change above). The full uncapped `scripts/check.sh` at 73ccb05 passed on Windows with 182 main tests (the Unix-only `check_script_since` test is skipped there). On Linux (WSL, Linux-native copy of HEAD 6a65dfe) it passed with 186 main tests, 18 tw-core, 6 tw-flow and 7 tw-board unit tests, and `check: ok`.
 - `tern-sdk` is pinned in `crates/core/Cargo.toml` and not imported by Rust code, so cargo's unused-dependency lint flags it.
 - Build warnings remain (about 120, mostly unused imports in carried code).
 - Linux: `cargo check --tests --target x86_64-unknown-linux-gnu` passes (type-check only). Linking and running on Linux is not verified here.
