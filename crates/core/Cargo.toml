@@ -10,6 +10,7 @@ publish.workspace = true
 name = "tw_core"
 
 [dependencies]
+tern-sdk.workspace = true
 chrono.workspace = true
 fancy-regex.workspace = true
 libc.workspace = true
