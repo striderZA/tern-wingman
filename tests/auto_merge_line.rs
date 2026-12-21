@@ -4,7 +4,7 @@
 //! line holds no agent slot.
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use std::path::Path;
 use tw_flow::finish::auto_merge::green;
 use tw_flow::finish::line::{in_line, waiting_msg};

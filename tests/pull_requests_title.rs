@@ -2,7 +2,7 @@
 //! `Task:` line names the key). The mapping is tested alone, and once through the fake gh.
 use crate::common;
 use common::*;
-use serde_json::json;
+use tw_flow::json::json;
 use tw_flow::finish::pr_title::of_task;
 use tw_flow::store::keys::Keys;
 

@@ -3,9 +3,10 @@
 //! (tern::cli::set_fake), so a test's calls start no program. Operations answer as the plugin does (api.rs reads
 //! `workspaces`, `workspace`, `tab`, `root_pane`, `panes`, `pane`, `agents`, `agent`, `text`, `shell_pid`, `children`);
 //! an op the model does not know fails with `unknown_op`.
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use std::cell::RefCell;
 use tw_core::json::*;
+use super::script;
 use tw_core::tern::cli::{err, Peer, TernRes};
 
 pub struct FakePeer { pub st: RefCell<Value>, pub script: RefCell<Value> }
@@ -13,20 +14,27 @@ pub struct FakePeer { pub st: RefCell<Value>, pub script: RefCell<Value> }
 impl Default for FakePeer { fn default() -> Self { FakePeer { st: RefCell::new(json!({ "nextW": 1, "nextP": 100, "workspaces": [], "tabs": [], "panes": [], "calls": [] })), script: RefCell::new(json!({})) } } }
 
 fn arr<'a>(v: &'a mut Value, k: &str) -> &'a mut Vec<Value> { if !v.at(k).is_array() { v[k] = json!([]); } v[k].as_array_mut().unwrap() }
-fn ws_out(w: &Value) -> Value { json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }) }
+fn ws_out(w: &Value) -> Value { let mut o = json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }); if w.at("worktree").is_object() { o["worktree"] = w.at("worktree").clone(); } o }
 fn tab_out(t: &Value) -> Value { json!({ "tab_id": t.at("tab_id"), "workspace_id": t.at("workspace_id"), "label": t.at("label") }) }
 fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind") }) }
-fn agent_out(p: &Value) -> Value { let a = p.at("agent"); json!({ "agent": a.at("kind"), "agent_status": a.at("status"), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd") }) }
+fn agent_out(p: &Value) -> Value {
+    let a = p.at("agent");
+    let mut o = json!({ "agent": a.at("kind"), "agent_status": a.at("status"), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "state_change_seq": a.at("seq") });
+    // As the plugin gives it: no completion seq while a turn is going, only once it has ended.
+    if !a.at("completion").is_null() && a.s("status") != "working" { o["completion_seq"] = a.at("completion").clone(); }
+    o
+}
 
 impl FakePeer {
     /// A workspace with its one tab and its root pane, as the plugin makes them.
-    fn make_workspace(st: &mut Value, cwd: &str, label: &str) -> (Value, Value, Value) {
+    pub fn make_workspace(st: &mut Value, cwd: &str, label: &str, worktree: Value) -> (Value, Value, Value) {
         let n = st.i("nextW"); st["nextW"] = json!(n + 1);
         let wid = format!("w{n}");
         let tid = format!("{wid}:t1");
         let np = st.i("nextP"); st["nextP"] = json!(np + 1);
         let pid = format!("{wid}:p1");
-        let w = json!({ "workspace_id": wid, "label": label, "cwd": cwd });
+        let mut w = json!({ "workspace_id": wid, "label": label, "cwd": cwd });
+        if worktree.is_object() { w["worktree"] = worktree; }
         let t = json!({ "tab_id": tid, "workspace_id": wid, "label": "1" });
         let p = json!({ "pane_id": pid, "workspace_id": wid, "tab_id": tid, "cwd": cwd, "agent": Value::Null, "typed": [] });
         arr(st, "workspaces").push(w.clone());
@@ -68,7 +76,7 @@ impl Peer for FakePeer {
                 None => Err(err("workspace_not_found", format!("workspace {wid} not found"))),
             },
             "workspace.create" => {
-                let (w, t, p) = FakePeer::make_workspace(&mut st, req.s("cwd"), req.s("label"));
+                let (w, t, p) = FakePeer::make_workspace(&mut st, req.s("cwd"), req.s("label"), Value::Null);
                 Ok(json!({ "workspace": ws_out(&w), "tab": tab_out(&t), "root_pane": pane_out(&p) }))
             }
             "workspace.close" => {
@@ -141,11 +149,17 @@ impl Peer for FakePeer {
                 st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [] });
                 Ok(json!({ "agent": agent_out(&st.arr("panes")[i]) }))
             }
-            "agent.prompt" | "agent.keys" => {
+            "agent.prompt" => {
                 let target = req.s("target");
                 let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
-                let what = if op == "agent.prompt" { json!(req.s("text")) } else { req.at("keys").clone() };
-                arr(&mut st["panes"][i]["agent"], "prompts").push(what);
+                let mut script = self.script.borrow_mut();
+                script::play(&mut st, &mut script, i, req.s("text"));
+                Ok(json!({ "ok": true }))
+            }
+            "agent.keys" => {
+                let target = req.s("target");
+                let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
+                arr(&mut st["panes"][i]["agent"], "keys").push(req.at("keys").clone());
                 Ok(json!({ "ok": true }))
             }
             "agent.quit" => {
@@ -153,6 +167,7 @@ impl Peer for FakePeer {
                 st["panes"][i]["agent"] = Value::Null;
                 Ok(json!({ "ok": true }))
             }
+            "worktree.create" | "worktree.open" | "worktree.remove" => super::worktrees::op(&mut st, op, &req),
             _ => Err(err("unknown_op", format!("fake Tern does not know: {op}"))),
         }
     }
@@ -162,4 +177,8 @@ impl Peer for FakePeer {
     }
     fn alive(&self, pid: i64) -> Option<bool> { Some(self.st.borrow().arr("panes").iter().any(|p| p.at("agent").i("pid") == pid)) }
     fn command(&self, pid: i64) -> Option<String> { let _ = pid; None }
+}
+impl FakePeer {
+    /// The rest of a scripted turn, now (see `answer`'s agent.prompt for how a turn starts).
+    pub fn go_on(&self, pane: &str) { let mut st = self.st.borrow_mut(); if let Some(i) = st.arr("panes").iter().position(|p| p.s("pane_id") == pane) { script::go_on(&mut st, i); } }
 }

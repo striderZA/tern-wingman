@@ -1,6 +1,6 @@
 //! A stand-in for the gh program, answering in the test's own thread (flow::git::set_fake_gh): canned answers set by
 //! the test (`w.gh_says(json!({..}))`), every call logged (`gh_log(&w)`). No real gh, no network.
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use std::cell::{Cell, RefCell};
 use tw_flow::flow::git::GhOut;
 use tw_flow::json::*;

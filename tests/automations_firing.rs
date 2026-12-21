@@ -3,7 +3,7 @@
 //! runaway that turns itself off.
 use crate::common;
 use common::*;
-use serde_json::json;
+use tw_flow::json::json;
 use tw_flow::automations::fire::{fire, RUNAWAY};
 use tw_flow::automations::list::{self as l, Add};
 use tw_flow::automations::tick::{automations_tick, LATE};
@@ -14,10 +14,10 @@ use tw_flow::store::automations::{automation, firings_of, FIRINGS_KEPT};
 
 const MIN: i64 = 60000;
 const HOUR: i64 = 60 * MIN;
-fn add(w: &World, name: &str, prompt: &str, trigger: serde_json::Value) -> Obj { l::add(Add { name, prompt, trigger: Some(trigger), repo: "", folder: &w.root, settings: Obj::new(), research: None }).unwrap() }
+fn add(w: &World, name: &str, prompt: &str, trigger: tw_flow::json::Value) -> Obj { l::add(Add { name, prompt, trigger: Some(trigger), repo: "", folder: &w.root, settings: Obj::new(), research: None }).unwrap() }
 fn tasks() -> Vec<Obj> { let mut v = tw_flow::store::tasks::list(Default::default()); v.sort_by_key(|t| t.s("id").split('/').nth(1).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0)); v }
 fn stage(id: &str, s: &str) { tw_flow::store::tasks::patch(id, |t| t.put("stage", s)).unwrap(); }
-fn tick() -> Vec<serde_json::Value> { automations_tick(tw_flow::clock::now()) }
+fn tick() -> Vec<tw_flow::json::Value> { automations_tick(tw_flow::clock::now()) }
 fn fixed() { let t = tw_flow::clock::now(); tw_flow::clock::set(Some(t)); }
 fn made(a: &Obj) -> usize { firings_of(a.s("id")).iter().filter(|f| f.b("task")).count() }
 

@@ -3,7 +3,7 @@
 //! guarding the merge, or on a branch that no longer holds that commit, every round runs the full check.
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use tw_flow::finish::check_again::choose;
 use tw_flow::finish::review_brief::{review_brief, Brief};
 use tw_flow::json::*;

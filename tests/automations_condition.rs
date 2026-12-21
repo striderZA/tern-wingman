@@ -2,7 +2,7 @@
 //! removing it with `change`, a task that matches fires and one that does not is a written skip, and its plain words.
 use crate::common;
 use common::*;
-use serde_json::json;
+use tw_flow::json::json;
 use tw_flow::automations::condition::{like, parse_condition};
 use tw_flow::automations::list::{self as l, Add};
 use tw_flow::automations::tick::automations_tick;
@@ -10,11 +10,11 @@ use tw_flow::automations::triggers::{parse_event, parse_schedule, say_trigger};
 use tw_flow::json::*;
 use tw_flow::store::automations::{automation, firings_of};
 
-fn refused(r: tw_flow::err::Res<serde_json::Value>, re: &str) { let e = r.expect_err(re).msg; assert!(regex::Regex::new(re).unwrap().is_match(&e), "{re}: {e}"); }
-fn when_if(event: &str, cond: &str) -> serde_json::Value { let mut t = parse_event(event, false).unwrap(); t.as_object_mut().unwrap().put("if", parse_condition(cond).unwrap()); t }
-fn add(w: &World, name: &str, trigger: serde_json::Value) -> Obj { l::add(Add { name, prompt: "Hand it over.", trigger: Some(trigger), repo: "", folder: &w.root, settings: Obj::new(), research: None }).unwrap() }
+fn refused(r: tw_flow::err::Res<tw_flow::json::Value>, re: &str) { let e = r.expect_err(re).msg; assert!(regex::Regex::new(re).unwrap().is_match(&e), "{re}: {e}"); }
+fn when_if(event: &str, cond: &str) -> tw_flow::json::Value { let mut t = parse_event(event, false).unwrap(); t.as_object_mut().unwrap().put("if", parse_condition(cond).unwrap()); t }
+fn add(w: &World, name: &str, trigger: tw_flow::json::Value) -> Obj { l::add(Add { name, prompt: "Hand it over.", trigger: Some(trigger), repo: "", folder: &w.root, settings: Obj::new(), research: None }).unwrap() }
 fn merged(id: &str, branch: &str) { tw_flow::store::tasks::patch(id, |t| { t.put("stage", "done"); t.put("branch", branch); t.put("mergedAt", tw_flow::clock::now()); }).unwrap(); }
-fn look() -> Vec<serde_json::Value> { tw_flow::clock::advance(3000); automations_tick(tw_flow::clock::now()) }
+fn look() -> Vec<tw_flow::json::Value> { tw_flow::clock::advance(3000); automations_tick(tw_flow::clock::now()) }
 
 #[test]
 fn a_condition_is_a_field_an_operator_and_a_pattern_and_what_is_refused() {
@@ -69,7 +69,7 @@ fn it_is_said_in_plain_words_set_and_removed_by_change_and_refused_on_a_schedule
     let e = l::change(a.s("id"), None, None, Some(parse_schedule("every 1h").unwrap()), cond("branch = x"), None).unwrap_err().msg;
     assert!(e.contains("a schedule has no task to look at"), "{e}");
     // on the command line: add and change take --if
-    let flags = |v: serde_json::Value| obj(v);
+    let flags = |v: tw_flow::json::Value| obj(v);
     let (_, said) = tw_flow::automations::command::automations_command(&["add".into(), "On KIC".into()], &flags(json!({ "prompt": "Go.", "when": "merged", "if": "branch = *KIC-*" })), &w.root).unwrap();
     assert!(said.contains("when a task is merged, if its branch is like *KIC-*"), "{said}");
     let e = tw_flow::automations::command::automations_command(&["add".into(), "Bad".into()], &flags(json!({ "prompt": "Go.", "schedule": "every 2h", "if": "branch = x" })), &w.root).unwrap_err().msg;

@@ -4,7 +4,7 @@
 //! reviewer's helper `/root/check_plans` finished, and the board failed the review for want of a verdict.
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use tw_flow::json::*;
 use tw_flow::store::reviews::{review_history, review_round};
 

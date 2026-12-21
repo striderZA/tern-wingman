@@ -3,7 +3,7 @@
 //! and a program that quits as it starts says why.
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use tw_flow::agents::start::{start_args, StartOpts};
 use tw_flow::json::*;
 

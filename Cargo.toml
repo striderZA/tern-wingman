@@ -18,6 +18,10 @@ autotests = false
 tw-core.workspace = true
 tw-flow.workspace = true
 
+[dev-dependencies]
+regex.workspace = true
+serde_json.workspace = true
+
 [[test]]
 name = "main"
 path = "tests/main.rs"

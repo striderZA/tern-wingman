@@ -2,7 +2,7 @@
 //! the review stands. Anything beyond the merge is reviewed as ever.
 use crate::common;
 use common::*;
-use serde_json::json;
+use tw_flow::json::json;
 use std::path::Path;
 use tw_flow::json::*;
 use tw_flow::store::reviews::review_history;

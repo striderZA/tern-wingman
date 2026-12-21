@@ -1,7 +1,7 @@
 //! The gate's rules, what the first port left out: a reviewer's own findings decide without a line of the board's, old
 //! faults never send work back, a claim with a blank proof, the cut of a very long list, the words for the agent and
 //! the pull request, and a review from before the gate keeping its own words and rule.
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use tw_flow::gate as g;
 use tw_flow::json::*;
 

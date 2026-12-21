@@ -1,7 +1,7 @@
 //! The rows every screen test draws: one task in each state the board shows, with the long, wide and odd text that
 //! breaks a layout (a title at the limit, a line of CJK, an emoji, a path with no space, a number that grows). A new
 //! state is one new row here, and every "nothing overflows" test and every frame draws it.
-use serde_json::{json, Value};
+use tw_flow::json::{json, Value};
 use tw_flow::json::*;
 
 const MIN: i64 = 60000;

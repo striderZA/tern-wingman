@@ -1,5 +1,5 @@
 //! The tests' stand-in for a Unix socket on Windows: a named pipe at the socket's path, which accepts clients one at a
-time and gives each its stream. Kept for the socket transport the board listens on: the world does not bind one now.
+//! time and gives each its stream. Kept for the socket transport the board listens on: the world does not bind one now.
 #![cfg(windows)]
 use std::cell::Cell;
 use std::ffi::c_void;
