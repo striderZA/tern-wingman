@@ -107,7 +107,20 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
             if !p.b("real") && op == "pane.run" { return Ok(json!({ "ok": true, "pending": true })); }
             write(link, &real_of(&p)?, req.s(if op == "pane.run" { "command" } else { "text" }), op == "pane.run")
         }
-        "pane.read" | "pane.process" | "pane.children" => { pane_of(reg, pid)?; Err(err("unsupported_op", format!("Tern does not say {op} to the board"))) }
+        // What a pane shows: only a window can read it (the window half, `layout.read`); the screen, or the history above it too.
+        "pane.read" => {
+            let p = pane_of(reg, pid)?;
+            let r = layout(link, "layout.read", json!({ "pane": real_of(&p)?, "lines": req.at("lines"), "scrollback": req.s("source") != "visible" }))?;
+            Ok(json!({ "text": r.at("text") }))
+        }
+        // Tern does not list what runs beside a pane's program, so the board cannot name a command its agent left behind.
+        // An agent Tern reports at rest has none that the board is told of; closing its tab ends whatever it left (the
+        // space was only kept for that). An agent in a turn, or a pane with none, is not answered: it counts as in use.
+        "pane.children" => {
+            let p = pane_of(reg, pid)?;
+            if p.at("agent").is_object() && status_of(p.at("agent").s("status")) == "idle" { Ok(json!({ "children": [] })) } else { Err(err("unsupported_op", "Tern does not say what runs beside the pane's program")) }
+        }
+        "pane.process" => { pane_of(reg, pid)?; Err(err("unsupported_op", format!("Tern does not say {op} to the board"))) }
         "agent.list" => Ok(json!({ "agents": reg.panes().iter().filter(|p| p.at("agent").is_object()).map(agent_out).collect::<Vec<_>>() })),
         "agent.get" => Ok(json!({ "agent": agent_pane(reg, req.s("target")).map(|p| agent_out(&p)).unwrap_or(Value::Null) })),
         "agent.start" => start(link, reg, req),
@@ -146,8 +159,9 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let args = strings(req.at("args"));
     // The session this launch names (omp's `--session-id`, or `--resume`): a restore of the pane must name the same.
     let session = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone()).unwrap_or_default();
-    launch::write_spec(&Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session }).map_err(|m| err("bad_launch", m))?;
-    let argv = launch::argv(name);
+    let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
+    launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
+    let argv = launch::argv(&spec);
     let real = if p.b("real") {
         write(link, &real_of(&p)?, &launch::command_line(&argv), true)?; // a shell left at its prompt
         p.t("real")

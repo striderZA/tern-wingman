@@ -66,9 +66,14 @@ local function request(id, op, p)
 		end
 		tern.pane.write(pane, p.text or "")
 		if p.submit then
-			tern.pane.write(pane, "\r")
+			-- A program takes text and its enter in one write as a paste, whose enter is a new line: the enter comes after.
+			tern.timer(300, function()
+				tern.pane.write(pane, "\r")
+				answer(id, true, {})
+			end)
+		else
+			answer(id, true, {})
 		end
-		answer(id, true, {})
 	elseif string.sub(op, 1, 7) == "layout." then
 		if not fx then
 			return answer(id, false, nil, "no_window", "no window has spoken to this plugin yet")
@@ -186,7 +191,7 @@ tern.on("message", function(ev, cx)
 		if waiting[d.id] then
 			waiting[d.id] = nil
 			if d.ok then
-				answer(d.id, true, { pane = tostring(d.pane) })
+				answer(d.id, true, { pane = tostring(d.pane), text = d.text })
 			else
 				answer(d.id, false, nil, "layout_failed", d.message)
 			end
@@ -203,16 +208,48 @@ tern.on("pane_exited", function(ev, _cx)
 	send({ t = "signal", name = "pane_exited", data = { pane = tostring(ev.pane), status = ev.status } })
 end)
 
--- A task's agent comes back after a restart through the launcher's exec: when the line typed in its shell was that
--- launch, Tern types the same launch, then `--resume <session>`.
+
+-- A task's tab runs its agent's program and arguments as the board wrote them (`omp --session-id …`), so Tern knows the pane
+-- for omp and runs it again after a restart. What the task's own environment is, Tern is told as the tab spawns: the board
+-- keeps the launch of each session in <home>/data/launch/<session>.json, and the session is found on the line (the first
+-- start has `--session-id`, a restart `--resume '<file>'` whose name ends in the same id).
+local home_dir = nil
+local function launch_env(session)
+	if home_dir == nil then
+		local ok, dir = pcall(tern.fs.read, "home.txt", 4096)
+		home_dir = ok and dir or false
+	end
+	if not home_dir then
+		return nil
+	end
+	local ok, text = pcall(tern.fs.read, home_dir .. "/data/launch/" .. session .. ".json", 1000000)
+	if not ok then
+		return nil
+	end
+	local ok2, launch = pcall(tern.json.decode, text)
+	return ok2 and type(launch) == "table" and launch.env or nil
+end
+local UUID = "%x+%-%x+%-%x+%-%x+%-%x+"
+tern.on("spawn", function(spec)
+	local line = table.concat(spec.args, " ")
+	if not string.find(line, "omp ", 1, true) then
+		return nil
+	end
+	local session = string.match(line, "%-%-session%-id%s+'?(" .. UUID .. ")") or string.match(line, "_(" .. UUID .. ")%.jsonl")
+	local env = session and launch_env(session)
+	if not env then
+		return nil
+	end
+	for k, v in env do
+		spec.env[k] = v
+	end
+	return spec
+end)
+
+-- Tern opens the session again with `--resume <file>` added to the pane's own command, and omp takes one session flag only.
 tern.on("reopen", function(ev)
-	local line = ev.line
-	if ev.command == "omp" and line and string.find(line, " exec ", 1, true) and string.find(string.lower(line), "tern-wingman", 1, true) then
-		-- The launch is the whole line less a trailing `--resume <session>`: nothing here knows how the board names agents.
-		local launch = string.match(string.gsub(line, "%s+%-%-resume%s+.*$", ""), "^%s*(.-)%s*$")
-		if launch then
-			return launch
-		end
+	if ev.agent == "omp" and string.find(ev.command, "--session-id", 1, true) then
+		return (string.gsub(ev.command, "%s%-%-session%-id%s+%S+", ""))
 	end
 	return nil
 end)

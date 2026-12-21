@@ -128,7 +128,7 @@ fn a_detached_runner_reaches_tern_through_serve_and_only_with_its_secret() {
     let start = std::thread::spawn({ let pane = pane.clone(); move || tw_core::tern::relay::call("agent.start", &json!({ "name": "tw-x-1", "kind": "omp", "pane_id": pane, "args": ["--session-id", "abc"] })) });
     let req = p.until("req", 5000).expect("serve asks the plugin to open the tab");
     assert_eq!(req.s("op"), "layout.tab");
-    assert_eq!(req.at("params").at("argv").as_array().unwrap()[1], "exec");
+    assert_eq!(req.at("params").at("argv").as_array().unwrap()[0], "omp");
     p.send(json!({ "t": "res", "id": req.at("id"), "ok": true, "result": { "pane": "41" } }));
     assert_eq!(start.join().unwrap().unwrap().at("agent").s("name"), "tw-x-1");
     // Anything but serve's secret is denied.

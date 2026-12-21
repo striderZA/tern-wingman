@@ -17,6 +17,8 @@ fn write_plugin(dir: &str) -> std::io::Result<()> {
     let dir = std::path::Path::new(dir);
     std::fs::create_dir_all(dir)?;
     for (name, text) in [("plugin.toml", MANIFEST), ("host.luau", HOST), ("window.luau", WINDOW)] { std::fs::write(dir.join(name), text)?; }
+    // Where the board keeps what each task's tab is to run with: the host half reads the environment of a session there.
+    std::fs::write(dir.join("home.txt"), tw_core::store::files::absolute(&tw_core::store::files::home_dir()).display().to_string())?;
     std::fs::write(dir.join("binary.txt"), tw_core::store::files::bin().display().to_string())
 }
 fn main() {

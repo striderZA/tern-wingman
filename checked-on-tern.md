@@ -55,7 +55,7 @@ Checked on omp 19.7.1, Windows 11, with a real omp in print mode and a scratch `
 
 ## The minimal plugin and serve (HW-1 §9 step 4)
 
-Checked by tests against a fake plugin on the wire (`tests/tern_wire.rs`, `tern_ops.rs`, `tern_ownership.rs`). **No real Tern was run for this step**: `plugin/host.luau` and `plugin/window.luau` were written against the 1.0.1 docs and `tern.d.luau` and have not been loaded by a daemon or parsed by Luau.
+Checked by tests against a fake plugin on the wire (`tests/tern_wire.rs`, `tern_ops.rs`, `tern_ownership.rs`). **No real Tern was run for this step** (step 5 below ran it).
 
 Not yet seen on a real Tern (do these in step 5):
 - the host and window halves load; `tern.process.spawn` of `tern-wingman serve` from `binary.txt`; the block's view, keys and `cx:status`;
@@ -65,6 +65,29 @@ Not yet seen on a real Tern (do these in step 5):
 - the shape of `tern new tab --json` output (`fallback.rs` takes the first of `pane`, `pane_id`, `block`, `id`), `tern focus`, `tern close`.
 
 Missing at the plugin boundary (reported, not worked around): `cx.layout:new_tab` returns a pane, not a tab, so a tab is named through `cx.session:tab_of`; a window half cannot be asked whether a window is attached, so no window is known only by silence (the host answers `no_window` until a window half has spoken; the window half beats every 2 s and the host answers `no_window` after 6 s without one, which is when the CLI is tried; a request that times out with a window believed present is an error, never retried (the tab may have opened)).
+
+## The omp-only proof (HW-1 §9 step 5, §10)
+
+Run on Windows 11 with Tern 1.0.1 (the isolated build of the step 1 spike), omp 19.7.1, the debug build of this branch. Evidence (screenshots of every step, the task record, the scripts that set up and tore down the scratch) is in `C:\Users\u086578\.herdr-wingman\reports\tern-wingman\5\evidence\`; the full account is `report.md` beside it.
+
+Setup: a scratch Tern daemon (`\\.\pipe\wng5-proof`), its own `TERN_CONFIG_DIR`, `STENCIL_LOG_DIR`, `LOCALAPPDATA` and omp agent dir (`PI_CODING_AGENT_DIR`, a copy of the settings and sign-in), its own window with `--control`, a scratch `TERN_WINGMAN_HOME`, a scratch repo with a bare `origin` (`merge.pr off`, `workspace.from develop`, a check command). `TERN_BLOB_DIR` is an output of Tern 1.0.1 (it sets it in every pane), not a setting: the blob cache is under `%LOCALAPPDATA%\Tern`, so the scratch Tern got its own `LOCALAPPDATA`.
+
+| § 10 step | Result |
+|---|---|
+| 1 Window opens, board opens empty | **verified** (the board command is a no-op until the plugin is Ready: the first run after a fresh start must wait) |
+| 2 Add a task, delegate | **verified** with the harness `key Ctrl+s` (Tern's scripted window sends its primary modifier as `meta`; a real keyboard's `ctrl` was not tried); the tab opened in a worktree under the scratch home on `tw/1-…`, the first prompt was taken, the row went to working |
+| 3 Finish line | **verified**: commit, check, review by an omp reviewer (it failed the work once, the agent fixed it, it passed), "ready to approve". With `merge.pr off` nothing is pushed before approval |
+| 4 Approve, land, clean up | **verified, with a deviation**: `Ctrl+L`, then `y`; the branch, the worktree and the tab are gone. It landed on `origin/develop`, not `origin/main` as §10 says: with `merge.pr off` the board pushes only to a branch the task started from by name, and never to `main` (it merges into the checkout instead). The scratch repo was set to start from `develop` to prove the push |
+| 5 Close the board pane during step 3 | **verified**: `serve` and omp kept their pids, the stage went on, the command reopened the board in the same state |
+| 6 Close the window, reopen | **verified**: daemon, `serve` and omp untouched, same state in the new window (every window open adds a shell tab: Tern's own behaviour) |
+| 7 Stop and start the daemon while omp works | **partial: open blocker**. Verified: the block came back from `save`, `serve` ran again, Tern resumed omp once (one `omp` process pair, the same session, the same pane, one user message in the session file, no double run). Not met: the resumed agent stopped at its prompt ("prior OMP process exited before recording tool result(s)") and the task did not move until a person typed "continue" in its pane. The board does not continue a cut-off turn by itself |
+| 8 Isolation | **verified for the final run only**; earlier runs leaked (see the report) |
+
+**Verdict: not a clean pass.** Steps 1–3, 5, 6 and 8 hold; step 4 landed on `origin/develop` instead of `origin/main`; step 7 is partial: Tern resumes the agent exactly once and the task re-links, but the cut-off turn is not continued by the board, so the task stalled until a person typed "continue". §10 also asks for a short screen recording: **there is none** (Tern's `record` films only headless runs; an attempt to film the window with `ffmpeg gdigrab` found the wrong window and was dropped), so the evidence is a harness screenshot of every step. The proof ran on Windows only, in an elevated session (the scratch Tern's shells are titled "Administrator:"), and the scratch omp used a copy of the user's real omp settings and sign-in (`config.yml`, `models.yml`, `settings.json`, `agent.db*`, in the scratch folder, removed with it). The first prompt of every run went to the real model (Haiku 5.5): a few cents.
+
+Defects found and fixed on the way (each is a change in this branch): the harness `Ctrl` arrives as `meta` (`view/input.rs`); the board's rows had no `state`, so every task read "to do" and the Approve button never showed (`board/data.rs`); `pane.read` was refused, so the board typed its first prompt before omp had drawn anything, and its enter was lost (`pane.read` now goes to the window half, `layout.read`); the enter is sent 300 ms after the text (`host.luau`); a tab running `tern-wingman exec …` is no agent to Tern, so a restart left a shell: the tab now runs `omp <args>` itself, the task's environment comes from the `spawn` filter (the launch is also kept under its session), and the `reopen` filter takes `--session-id` off the line Tern adds `--resume` to (omp refuses both); clean-up could not ask what runs beside an idle agent (`pane.children` answers for an agent Tern reports at rest); a worktree folder something still held open after git removed it failed the clean-up for good (`remove_worktree`); omp's own folder variables now reach the task's tab (`board_env`).
+
+Left as they are: `exec`/`launch.rs` still carry the launcher (unused by the board now); `pane.process`; the board does not resume work after a restart by itself; clean-up lists processes of unrelated agents that merely sit under the same temporary folder (it refuses to end them).
 
 ## Still to do before relying on this
 
