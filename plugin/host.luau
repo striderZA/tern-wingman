@@ -208,7 +208,7 @@ end)
 tern.on("reopen", function(ev)
 	local line = ev.line
 	if ev.command == "omp" and line and string.find(line, " exec ", 1, true) and string.find(string.lower(line), "tern-wingman", 1, true) then
-		local launch = string.match(line, "^%s*(.-%s+exec%s+%-%-home%s+.-%s+[%w_%-]+)%s*$") or string.match(line, "^%s*(.-%s+exec%s+[%w_%-]+)%s*$")
+		local launch = string.match(line, "^%s*(.-%s+exec%s+%-%-home%s+.-%s+tw%-[%w_%-]+)%f[%s%z]") or string.match(line, "^%s*(.-%s+exec%s+tw%-[%w_%-]+)%f[%s%z]")
 		if launch then
 			return launch
 		end
