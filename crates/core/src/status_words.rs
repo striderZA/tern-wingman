@@ -1,4 +1,4 @@
-//! The status words, each said once: where a task stands, in the words the board's rows and State line, herdr's
+//! The status words, each said once: where a task stands, in the words the board's rows and State line, Tern's
 //! sidebar and the web page all use. One list, so that a task is never "needs you" in one place and "asks you" in
 //! another.
 use crate::gate;
@@ -32,7 +32,7 @@ pub fn review_tally(t: &Obj) -> String {
     if gate::is_tagged(rv) { return gate::tally(rv); }
     if gate::is_int(rv.at("score")) { format!("{}/5{}", rv.t("score"), if rv.at("recommend") == &json!(false) { ", reviewer says no" } else { "" }) } else { String::new() }
 }
-/// Who is on a task, as herdr's sidebar names them before where it stands.
+/// Who is on a task, as Tern's sidebar names them before where it stands.
 pub mod who { pub const AGENT: &str = "agent"; pub const REVIEWER: &str = "reviewer"; pub const BOARD: &str = "board"; pub const YOU: &str = "you"; }
 /// The board's own steps, each in a word, said after `board`.
 pub fn step(stage: &str) -> &'static str { match stage { "starting" => "starting", "setup" => "setting up", "checking" => "checking", "pushing" => "pushing", "merging" => "merging", _ => "" } }
@@ -41,7 +41,7 @@ pub const STOPPED: &str = "Stopped";
 pub const COORDINATOR: &str = "Coordinator";
 /// The Coordinator's error when it is running but never took your words: no start that failed.
 pub const COORDINATOR_UNSENT: &str = "your message sits unsent in its box. Go into it and press enter.";
-/// Where the Coordinator stands, for the line above the board's box and for herdr's sidebar. `error`: its error, if any.
+/// Where the Coordinator stands, for the line above the board's box and for Tern's sidebar. `error`: its error, if any.
 pub fn coordinator_stands(state: &str, error: &str) -> String {
     if error == COORDINATOR_UNSENT { return "message not sent".into(); }
     if !error.is_empty() { return "could not be started".into(); }

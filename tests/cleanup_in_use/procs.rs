@@ -1,0 +1,84 @@
+//! A clean-up ends what a task left running from its worktree right before the worktree goes (a dev server handed to
+//! init), by a stop's rules: never what runs in another of its panes, which is named on its line for you to end, as is
+//! what would not end. Clear does the same; a worktree kept for its work ends nothing; archive ends nothing and names
+//! what still runs from the worktree it keeps.
+use crate::common;
+use common::*;
+use serde_json::json;
+use std::path::Path;
+use std::process::{Child, Stdio};
+use tw_flow::actions::{archive, filing, finish_line};
+use tw_flow::json::*;
+
+fn sleep_in(dir: &Path) -> Child { crate::common::sleeper(60).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap() }
+fn ended(c: &mut Child) -> bool { (0..50).any(|_| { if c.try_wait().unwrap().is_some() { return true; } std::thread::sleep(std::time::Duration::from_millis(20)); false }) }
+fn running(c: &mut Child) -> bool { c.try_wait().unwrap().is_none() }
+fn done_with(c: &mut Child) { let _ = c.kill(); let _ = c.wait(); }
+fn real(p: &str) -> String { tw_flow::sys::plain_path(tw_flow::sys::canonicalize(p).unwrap()).display().to_string() }
+
+#[test]
+fn a_merged_task_s_dev_server_in_its_worktree_is_ended_before_the_worktree_goes_and_nothing_is_kept() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let id = to_approval(&w, "Work");
+    let t = task(&id);
+    let mut server = sleep_in(Path::new(t.s("worktree"))); // in none of its panes: handed to init, as far as Tern knows
+    let mut yours = sleep_in(&w.root); // yours, in your own checkout
+    finish_line::approve(&id, None, false).unwrap();
+    let c = settle(&id);
+    assert_eq!(c.s("stage"), "done", "{}", c.at("failure"));
+    // Tern does not say what runs in the agent's terminal (pane.process is unsupported_op), so nothing is ended and
+    // what runs from the worktree is named for you to end, with that reason.
+    assert!(running(&mut server), "not ended: {}", c.s("msg"));
+    assert!(c.s("msg").contains(&format!("Still running, end it yourself: ")) && c.s("msg").contains(&format!("{} (pid {}), in its folders, not ended as Tern does not say what runs in its agent's terminal", crate::common::sleep_text(60), server.id())), "{}", c.s("msg"));
+    assert!(!c.s("msg").contains("Ended what it started"), "{}", c.s("msg"));
+    assert!(running(&mut yours) && !c.s("msg").contains(&format!("pid {})", yours.id())), "{}", c.s("msg"));
+    done_with(&mut server);
+    done_with(&mut yours);
+}
+
+#[test]
+fn clear_ends_it_too_and_what_runs_in_another_of_its_panes_is_left_and_named() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let id = to_approval(&w, "Cleared");
+    let t = task(&id);
+    let mut server = sleep_in(Path::new(t.s("worktree")));
+    let (_, kept, ends) = archive::clear(&id).unwrap();
+    // not ended: Tern does not say what runs in the agent's terminal (see a_merged_task...), so it is named for you
+    assert!(running(&mut server) && ends.ended.is_empty(), "{kept:?} {ends:?}");
+    assert!(ends.left.iter().any(|l| l.contains(&format!("(pid {}), in its folders, not ended", server.id()))), "{ends:?}");
+    done_with(&mut server);
+    // a pane you split off in its space, whose shell (this test's process) runs a command in its worktree
+    w.script(json!({ "worker": [{ "files": { "g.txt": "x\n" }, "commit": "g", "note": "Did it." }] }));
+    let id = to_approval(&w, "Yours beside it");
+    let t = task(&id);
+    let mine = tw_flow::tern::api::Tern::new(None).pane_split(t.at("link").s("pane"), t.s("worktree"), "right", &[]).unwrap().at("pane").t("pane_id");
+    w.patch(|s| { let p = s["panes"].as_array_mut().unwrap().iter_mut().find(|p| p.s("pane_id") == mine).unwrap(); p["shell"] = json!(std::process::id()); });
+    let (mut theirs, wt) = (sleep_in(Path::new(t.s("worktree"))), real(t.s("worktree")));
+    let (_, _, ends) = archive::clear(&id).unwrap();
+    // Tern does not say what runs in its other panes either, so what runs in the worktree is named, never ended
+    assert!(running(&mut theirs), "{:?}", ends);
+    // the space is in use beside your pane, so the worktree is kept whole: nothing is ended or removed
+    assert!(Path::new(&wt).exists(), "{:?}", ends);
+    done_with(&mut theirs);
+}
+
+#[test]
+fn a_worktree_kept_for_its_uncommitted_changes_ends_nothing_and_archive_names_what_still_runs_from_it() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let id = to_approval(&w, "Kept");
+    let t = task(&id);
+    std::fs::write(Path::new(t.s("worktree")).join("unsaved.txt"), "x\n").unwrap();
+    let mut server = sleep_in(Path::new(t.s("worktree")));
+    filing::report(&id, filing::Report { state: "done".into(), ..Default::default() }).unwrap();
+    let c = settle(&id);
+    assert!(c.arr("kept").iter().any(|k| text(k).contains("uncommitted changes")), "{:?}", c.at("kept"));
+    assert!(running(&mut server) && !c.s("msg").contains("Ended") && !c.s("msg").contains("Still running"), "{}", c.s("msg"));
+    // archive keeps everything: it ends nothing, and its line names what still runs from the worktree
+    let a = archive::archive(&id).unwrap();
+    let wt = real(t.s("worktree"));
+    assert!(running(&mut server), "{}", a.s("msg"));
+    assert!(a.s("msg").contains(&format!("Still running, end it yourself: {} (pid {}), in {wt}.", crate::common::sleep_text(60), server.id())) && !a.s("msg").contains("Ended"), "{}", a.s("msg"));
+    assert_eq!(a.at("stillRunning"), &json!([format!("{} (pid {}), in {wt}", crate::common::sleep_text(60), server.id())]));
+    assert_eq!(finish_line::details(&id).unwrap().at("stillRunning"), a.at("stillRunning"));
+    done_with(&mut server);
+}

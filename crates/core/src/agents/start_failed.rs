@@ -1,5 +1,5 @@
 //! Why an agent's program could not be started, in plain words: what went wrong, the next step, and where to look. Read
-//! from what herdr answered and the last lines of the program's terminal, and kept in a log beside the task.
+//! from what Tern answered and the last lines of the program's terminal, and kept in a log beside the task.
 use super::hand_limits::cut_off;
 use super::installed::{installed, version_of};
 use crate::clock::{iso, now};
@@ -30,20 +30,19 @@ fn missing_here(program: &str, screen: &str) -> bool {
     said.is_match(screen)
 }
 fn cap(s: &str) -> String { let mut c = s.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default() }
-/// What went wrong and what to do, from herdr's answer (`said`) and the terminal's last lines.
+/// What went wrong and what to do, from Tern's answer (`said`) and the terminal's last lines.
 pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
     let all = format!("{said}\n{screen}");
     let k = if s.kind.is_empty() { "the agent's program" } else { s.kind };
     let again = s.again;
     let why = |short: String, next: String| Why { short, next, auth: false };
-    if all.contains("too long to hand to herdr") { return why("its message was too long to hand over".into(), format!("Shorten it, then {again}.")); }
-    if said.contains("herdr program was not found") { return why("herdr was not found".into(), format!("Install herdr so that `herdr` runs here, then {again}.")); }
-    // herdr's own word that the terminal was not at its prompt is why: a "not found" line on it is from before.
+    if all.contains("too long to hand to Tern") { return why("its message was too long to hand over".into(), format!("Shorten it, then {again}.")); }
+    if said.contains("tern program was not found") { return why("Tern was not found".into(), format!("Install Tern so that `tern` runs here, then {again}.")); }
+    // Tern's own word that the terminal was not at its prompt is why: a "not found" line on it is from before.
     let not_at_prompt = said.contains("pane_busy") || said.contains("not an available shell") || said.contains("not at its shell prompt");
     if !s.kind.is_empty() && (!installed(s.kind) || (!not_at_prompt && missing_here(super::kinds::program(s.kind), screen))) {
         return why(format!("{k} is not installed here"), format!("Install {k} so that `{}` runs in a terminal here, or choose another program ({}), then {again}.", super::kinds::program(k), s.setting));
     }
-    if said.contains("needs herdr's own integration") { return why(format!("{k} needs herdr's own integration"), format!("Run `herdr integration install {}`, then {again}.", super::kinds::kind(k).map(|a| a.integration).unwrap_or(k))); }
     if cut_off(screen) { return why("its start command was cut off: the terminal's shell was still starting".into(), format!("The board cleared the half-typed command: {again}.")); }
     if said.contains("canonical mode") {
         return why("its terminal's shell was not ready for the start command".into(), format!("The board waited for the shell's prompt and tried {} times. Wait until the task's terminal shows its prompt, then {again}. A shell that is slow to start (its startup file) causes this.", SHELL_RETRIES + 1));
@@ -63,17 +62,17 @@ pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
         let (waited, slow) = if said.contains("(tried ") { (format!("The board waited for the shell's prompt and tried {} times. ", SHELL_RETRIES + 1), ", or wait until it shows its prompt") } else { (String::new(), "") };
         return why("its terminal was not at its shell prompt".into(), format!("{waited}End what runs in the task's terminal (or close it){slow}, then {again}."));
     }
-    if said.contains("herdr did not answer") { return why("herdr did not answer in time".into(), format!("Check that herdr is running and answers (`herdr workspace list`), then {again}.")); }
+    if said.contains("Tern did not answer") { return why("Tern did not answer in time".into(), format!("Check that Tern is running and answers (`tern ls`), then {again}.")); }
     if said.contains("timed out waiting for agent startup") {
         return why(format!("{k} did not come up within a minute"), format!("Look at its terminal: whatever it shows (an update, a question, an error) is in the way. Deal with that, then {again}."));
     }
     let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it could not be started");
-    why(first.trim_end_matches('.').chars().take(160).collect(), format!("Fix what herdr reports, then {again}."))
+    why(first.trim_end_matches('.').chars().take(160).collect(), format!("Fix what Tern reports, then {again}."))
 }
-/// The whole account: what went wrong, what herdr said, the terminal's last lines, and where to look further.
+/// The whole account: what went wrong, what Tern said, the terminal's last lines, and where to look further.
 pub fn detail(w: &Why, said: &str, screen: &str, look: &str, log: &Path) -> String {
     let mut parts = vec![format!("{}.", cap(&w.short))];
-    if !said.trim().is_empty() { parts.push(format!("What herdr said: {}", said.trim())); }
+    if !said.trim().is_empty() { parts.push(format!("What Tern said: {}", said.trim())); }
     if !screen.trim().is_empty() { parts.push(format!("The last lines of its terminal:\n{screen}")); }
     parts.push(format!("{look}This is also written to {}.", log.display()));
     parts.join("\n\n")

@@ -142,3 +142,26 @@ Live, on Tern 1.0.1 in a scratch daemon (pipe `wng7-coord`, own config, `LOCALAP
 Isolation: the first live run leaked: the daemon was started without `PI_CODING_AGENT_DIR`, so the coordinator's omp wrote its session into the real `~/.omp/agent/sessions/-tmp-hp-0-1784bd-WNG-7-live-twhome-data-coordinator-default-chat`. That folder (one session, a ping) was deleted from the real omp home; nothing else of the real omp home was touched. The board now also passes `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE` and `PI_PROFILE` on to a coordinator's tab, and the runs after the fix wrote only under the scratch agent dir (the real home was checked after each).
 
 Not ported from v1.0.0: following a project coordinator's own /new (only the main Coordinator's is followed; a project coordinator shares its folder with the human's chats), the conversation list in the dock (only the latest message is drawn; the history is in the coordinator's tab), coordinator marks and times on heading rows, a coordinator's question counted under Needs you, the Coordinators filter, ctrl+s/ctrl+x on a heading to start or stop one; and, as TUI, herdr or kinds omp does not have: the frame tests of the box (`board_chat*`, `coordinator_chat*`), the sidebar, the move from the old space, `submit_coordinator.rs`'s enter-again cases for a program that drops the enter (the fake plugin takes every prompt), the sessions of other programs (`coordinator_sessions.rs`), and `coordinator doctor` queue naming.
+
+## The workflow area on Tern (HW-1 §9 step 6, §11), WNG-8
+
+Run live on Tern 1.0.1 (the isolated build), omp 19.7.1, a scratch daemon, window and `TERN_WINGMAN_HOME`, scratch omp agent dir (`PI_CODING_AGENT_DIR`), driven with the `tern-wingman` CLI against the running `serve`. The board block was never opened in these runs, so everything below also shows that `serve` does the work with the board closed.
+
+| Area | Result |
+|---|---|
+| Delegation from a named branch (`workspace.from develop`), setup (`workspace.setup`), worktree and tab per task | **verified** (setup file present in the worktree) |
+| Concurrency (`board.agents 1`) | **verified**: the second task read "waiting for a free slot, Q#1" and started when the first ended |
+| Finish line, local origin (`merge.pr off`), approve, land on `origin/develop` | **verified** (A then B: B caught up on A's change and landed) |
+| Plan first (`plan.approve you`) | **verified**: plan written and locked, nothing built until `approve`; then built, finished and landed |
+| Limits (`limit.tokens 2k`) | **verified**: stopped at 2k tokens; raising the limit and `retry` carried on |
+| Attempts (`attempts.by 2`, omp twice) | **verified**: two worktrees and tabs, `pick A` kept one and went on to review and land. Not at parity: attempt A's tab keeps the task title instead of "Agent A" (the plugin has no tab rename) |
+| Automation, schedule, board closed | **verified**: `daily HH:MM` fired once (REPO-7), the task ran and landed |
+| GitHub: PR, review round, squash merge (`merge.pr true`, `merge.by itself`, `review.when always`) | **verified** on a throwaway private repo (`striderZA/tw8-scratch`, now archived; PR 1: one review round, passed, merged) |
+| GitHub: check fails, goes back to the agent, passes (`check.command` a script) | **verified** (PR 2: `checkFails` 1, two commits, merged) |
+| Checks of GitHub Actions, `--when merged` automation, blocked/permission and auth kinds | tests only |
+
+What the live runs found and what was fixed in this task: a row of a task done several times said "Pick one of 0" (rows carried no attempts; `shown::states::read` now attaches them, and the keeper's limit tick now reads the attempts from the store); user-facing wording still said "herdr" (now Tern); a discarded attempt kept its branch (`attempts/adopt.rs`).
+
+Clean-up on Tern, as observed: `pane.process` is not answered by the plugin, so what runs beside an agent or in another pane of a task's tab cannot be told. A pane of yours in the space keeps the space (safe, and said); an idle agent's own program and children are closed with the tab; a worktree whose folder something else holds open (here the user's omp worker daemon's embed worker, which the scratch omp joined) is kept with "Still running, end it yourself". The tests that assumed v1's process listing are rewritten or dropped with the reason in the file (`cleanup_retry`, `cleanup_space`, `cleanup_owed`, `lifecycle_stop`).
+
+Leak to know: the scratch omp joined the user's running omp worker daemon (`__omp_worker_daemon`, pid 31076 since Dec 18) for its embedding worker. Sessions went to the scratch agent dir (no WNG-8 sessions under `~/.omp/agent/sessions`); the daemon's own logs under `~/.omp/logs` and `~/.omp/agent/agent.db` changed, as they do for any omp run.

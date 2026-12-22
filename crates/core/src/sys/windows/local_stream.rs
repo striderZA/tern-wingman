@@ -1,4 +1,4 @@
-//! A connection to a herdr socket on Windows: a named pipe. A read asks a thread of its own for one chunk and waits for it at
+//! A connection to a Tern socket on Windows: a named pipe. A read asks a thread of its own for one chunk and waits for it at
 //! most the read timeout. The thread reads only while a read is waiting for a chunk: a synchronous pipe queues every I/O on
 //! its handle, so an idle reader would hold up the writes. Dropping the stream cancels a read still in progress, so a
 //! silent server leaves no thread and no open pipe behind. A pipe that ends, or fails, reads as end of file.

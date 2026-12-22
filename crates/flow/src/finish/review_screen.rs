@@ -1,5 +1,5 @@
 //! The reviewer's last screen: read once when a review ends without a verdict, before its tab closes, and quoted in the
-//! failure, so that you (and a retry) see what stopped it, such as a dialog herdr did not report as one.
+//! failure, so that you (and a retry) see what stopped it, such as a dialog Tern did not report as one.
 use super::shared::last_lines;
 use crate::tern::api::{read_screen, Tern};
 use crate::json::*;

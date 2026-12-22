@@ -53,7 +53,7 @@ pub fn begin(t: &mut Task, via: &str, running: bool) -> Began {
         let c = t.obj_mut("chat");
         c.del("held"); c.del("left");
         if !via.is_empty() { c.put("last", n); }
-        if via == "board" { c.put("via", via); } // what herdr sees of words from the board is no chat in the terminal
+        if via == "board" { c.put("via", via); } // what Tern sees of words from the board is no chat in the terminal
         return if c.b("during") && running && UNDER_REVIEW.contains(&t.s("stage")) { Began::During } else { Began::Rest };
     }
     let via = if via.is_empty() { "terminal" } else { via };

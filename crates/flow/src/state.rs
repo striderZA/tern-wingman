@@ -1,5 +1,5 @@
-//! (herdr status, stage) -> what the board shows. The one mapping function. The board draws five states: idle,
-//! working, blocked, done, error; blocked carries a kind. herdr has no `error` state and no blocked `kind` today:
+//! (Tern status, stage) -> what the board shows. The one mapping function. The board draws five states: idle,
+//! working, blocked, done, error; blocked carries a kind. Tern has no `error` state and no blocked `kind` today:
 //! when it exposes them (OSC 7501), this is the only place to change.
 use crate::attempts::words::{attempts_shown, pick_line};
 use crate::check_progress::check_shown;
@@ -21,7 +21,7 @@ pub struct Show {
 }
 /// With no live reading, show what was last seen rather than guessing.
 fn last_known(t: &Obj) -> &'static str { if t.at("last").s("status") == "blocked" { "blocked" } else { "working" } }
-/// Has the agent worked on what it was last asked? herdr saw it work since the turn was armed, or a turn herdr counts
+/// Has the agent worked on what it was last asked? Tern saw it work since the turn was armed, or a turn Tern counts
 /// as finished, and the finish line has not handled, ended after the turn was armed.
 fn worked(t: &Obj, live: &Value) -> bool {
     if t.b("pendingText") { return false; }
@@ -31,7 +31,7 @@ fn worked(t: &Obj, live: &Value) -> bool {
     let last_at = if t.at("last").has("compAt") { t.at("last").i("compAt") } else { t.at("last").i("at") };
     !comp.is_null() && comp != t.at("handled").at("comp") && t.at("last").at("comp") == comp && last_at > armed
 }
-/// `live` describes the task's worker pane right now: { status } (herdr's agent status), { status: null } (no agent
+/// `live` describes the task's worker pane right now: { status } (Tern's agent status), { status: null } (no agent
 /// in it), { gone }, { away: session }, { down }, or null (not looked up: a task with no agent).
 pub fn show(t: &Obj, live: &Value, now: i64) -> Show {
     let limits = limits_of(t, now);
@@ -50,7 +50,7 @@ pub fn show(t: &Obj, live: &Value, now: i64) -> Show {
         "done" => return out("done", &|_| {}),
         "failed" => {
             // The finish line stopped at a step, and its agent may have been taken on again in its own terminal before
-            // the hook re-armed the task: what herdr sees now is where it stands. The failure stays in the panel and
+            // the hook re-armed the task: what Tern sees now is where it stands. The failure stays in the panel and
             // the details, where it is read, not on the row that says what the agent is doing.
             if live.at("status").as_str() == Some("working") { return out("working", &|s| { s.msg = quiet_line(t, "agent"); s.plain = quiet_plain(t, "agent"); }); }
             return if t.at("failure").b("auth") { out("blocked", &|s| s.kind = Some("auth".into())) } else { out("error", &|_| {}) };
@@ -87,9 +87,9 @@ pub fn show(t: &Obj, live: &Value, now: i64) -> Show {
     if RUNNER_STAGES.contains(&t.s("stage")) { let line = stage_line(t.s("stage")); return out("working", &|s| { if s.msg.is_empty() { s.msg = line.into(); } }); }
     // A chat changed the code, and the board waits for you to be done before it reviews it (flow/chat.rs).
     if crate::flow::chat::held(t) && live.at("status").as_str().map(|s| s == "idle" || s == "done").unwrap_or(live.is_null()) { return out("working", &|s| s.msg = crate::flow::chat::HELD.into()); }
-    // stage "working": the agent's own turn. herdr decides.
+    // stage "working": the agent's own turn. Tern decides.
     if !agent || live.is_null() { return out("working", &|_| {}); }
-    if live.b("down") { return out(last_known(t), &|s| { s.msg = "The herdr server is not running".into(); s.stale = true; }); }
+    if live.b("down") { return out(last_known(t), &|s| { s.msg = "The Tern server is not running".into(); s.stale = true; }); }
     if live.b("away") { let away = live.t("away"); return out(last_known(t), &|s| { s.msg = format!("In session {away}"); s.stale = true; }); }
     if live.b("gone") { return out("error", &|s| s.msg = "The agent's terminal is gone".into()); }
     let status = live.at("status");
@@ -101,7 +101,7 @@ pub fn show(t: &Obj, live: &Value, now: i64) -> Show {
             let plain = !t.b("msg") && quiet_plain(t, "agent");
             out("working", &|s| { s.msg = msg.clone(); s.plain = plain; })
         }
-        "unknown" => out("working", &|s| s.msg = "Cannot tell from herdr if it stopped".into()),
+        "unknown" => out("working", &|s| s.msg = "Cannot tell from Tern if it stopped".into()),
         // Idle or done. Text typed in a while ago that it has still not started on: say that.
         _ if t.at("sent").b("tries") => out("working", &|s| s.msg = "Has not started yet: pressing enter again".into()),
         _ if worked(t, live) => out("working", &|s| s.msg = "Finishing".into()),

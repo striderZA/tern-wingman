@@ -67,7 +67,7 @@ pub fn discard(task: &Task, c: &Task) -> String {
     if !unsaved {
         if there && crate::delegate::worktree::owned(std::path::Path::new(wt)) { let _ = git_slow(&root, &["worktree", "remove", "--force", wt], 60000); }
         let _ = git_out(&root, &["worktree", "prune"]);
-        if c.b("branch") { let _ = git_out(&root, &["branch", "-D", c.s("branch")]); }
+        if !c.s("branch").is_empty() { let _ = git_out(&root, &["branch", "-D", c.s("branch")]); }
     }
     let _ = std::fs::remove_dir_all(report_folder(c));
     remove_attempt(c.s("id"));

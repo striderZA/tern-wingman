@@ -98,11 +98,11 @@ pub fn hostname() -> String {
     unsafe { libc::gethostname(b.as_mut_ptr() as *mut libc::c_char, b.len()); }
     String::from_utf8_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]).into_owned()
 }
-/// A connection to a herdr socket: a Unix domain socket here.
+/// A connection to a Tern socket: a Unix domain socket here.
 pub type LocalStream = std::os::unix::net::UnixStream;
-/// Connects to a herdr socket by its path.
+/// Connects to a Tern socket by its path.
 pub fn connect_local(path: &str) -> io::Result<LocalStream> { LocalStream::connect(path) }
-/// Whether a herdr socket is there: a socket file at this path.
+/// Whether a Tern socket is there: a socket file at this path.
 pub fn socket_exists(path: &str) -> bool { use std::os::unix::fs::FileTypeExt; std::fs::metadata(path).map(|m| m.file_type().is_socket()).unwrap_or(false) }
 /// Whether a path is a program that runs: a file with an execute bit set.
 pub fn is_program(p: &Path) -> bool { use std::os::unix::fs::PermissionsExt; std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false) }

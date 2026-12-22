@@ -3,7 +3,7 @@
 use crate::text::{clean, head, width};
 
 /// 60 cells of the screen (60 letters; a wide character, as in Chinese or an emoji, takes two): what a row of the list
-/// has for a title in a 120-column window with the task panel open, and what herdr's sidebar is given of it.
+/// has for a title in a 120-column window with the task panel open, and what Tern's sidebar is given of it.
 pub const TITLE_MAX: usize = 60;
 pub const TITLE_RULE: &str = "at most 60 characters";
 

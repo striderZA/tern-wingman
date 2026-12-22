@@ -38,7 +38,7 @@ pub fn config_dir() -> PathBuf { part(PARTS[1]) }
 /// Pages and reports an agent makes for the human that belong in no repo.
 pub fn reports_dir() -> PathBuf { part(PARTS[2]) }
 /// The board's own folders as resolved here, for a process started somewhere that does not inherit this
-/// environment (an agent's herdr space): the home folder, and a part's own variable only for a part kept elsewhere.
+/// environment (an agent's Tern space): the home folder, and a part's own variable only for a part kept elsewhere.
 /// So TERN_WINGMAN_HOME set to a scratch folder in front of a command there moves all of it: a part's variable
 /// handed on would have kept that part in the real board (HP-172).
 pub fn board_env() -> Vec<(String, String)> {

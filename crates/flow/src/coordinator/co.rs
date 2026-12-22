@@ -1,6 +1,6 @@
-//! Which coordinator: the top-level Coordinator of a herdr session, or the project coordinator of one repo. Each is a
+//! Which coordinator: the top-level Coordinator of a Tern session, or the project coordinator of one repo. Each is a
 //! conversation of its own, kept in a state file of its own, in a tab named after it. Written as one string (`key`):
-//! the socket alone for the top-level one, so every place that names the Coordinator by its herdr session still does;
+//! the socket alone for the top-level one, so every place that names the Coordinator by its Tern session still does;
 //! the others add their level after a separator no path holds.
 use std::path::PathBuf;
 
@@ -26,12 +26,12 @@ impl Co {
     /// Its own entry in config.json's `coordinators` (store/settings/coord.rs): "main", "project:<repo>".
     pub fn settings_key(&self) -> String { match &self.level { Level::Top => "main".into(), Level::Project(r) => format!("project:{r}") } }
     pub fn repo(&self) -> Option<&str> { match &self.level { Level::Project(r) => Some(r), _ => None } }
-    /// What the human reads, on the board, its tab and herdr's sidebar: "Coordinator", "tern-wingman coordinator"
+    /// What the human reads, on the board, its tab and Tern's sidebar: "Coordinator", "tern-wingman coordinator"
     /// ("~ coordinator" for the home folder's).
     pub fn name(&self) -> String {
         match &self.level { Level::Top => crate::status_words::COORDINATOR.into(), Level::Project(r) => named(&crate::shown::words::repo_label(r)) }
     }
-    /// Its agent's inner name in herdr: one each, so a machine runs them side by side. herdr takes lowercase letters,
+    /// Its agent's inner name in Tern: one each, so a machine runs them side by side. Tern takes lowercase letters,
     /// digits, `-` and `_`, at most 32 characters: room is left for the `-2` that tells two alike apart (pump.rs).
     pub fn agent_name(&self) -> String {
         match &self.level {

@@ -1,7 +1,7 @@
 //! A job a command asks for, handed to the keeper: a command typed in a shell or run by a script may end, and
 //! everything it started with it (a systemd oneshot ends its whole cgroup, #312), while the keeper's own runners live
 //! on. The job is written down in the data folder instead, and the next housekeeping pass starts it: the keeper's
-//! (every second or two), or any herdr hook's.
+//! (every second or two), or any Tern hook's.
 use crate::json::*;
 use crate::store::files::{data_dir, read_obj, write_json};
 use std::cell::Cell;

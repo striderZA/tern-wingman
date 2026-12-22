@@ -1,5 +1,5 @@
 //! Running the repo's check with its progress shown: the file the command reports to, and what is kept on the task while
-//! it runs (the row shows that, and herdr's sidebar the row).
+//! it runs (the row shows that, and Tern's sidebar the row).
 use crate::check_progress::{ran_for, read_report, start_check, step_check, KNOWN_LINE};
 use crate::clock::now;
 use crate::err::Res;

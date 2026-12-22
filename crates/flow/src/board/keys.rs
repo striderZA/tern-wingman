@@ -76,7 +76,7 @@ pub static KEYS: &[Key] = &[
     Key { id: K::Find, name: "find", keys: &["ctrl+f"], raw: &[], show: None, gap: None, group: Some("ctrl"), with: None, fixed: false, draft: false, help: None, hint: None,
         doc: Some("find: type, and the list shows only the tasks that match, archived ones too. {enter} keeps the filter, {back} leaves find; {back} on the list clears a filter that is kept") },
     Key { id: K::Free, name: "free", keys: &["ctrl+k"], raw: &[], show: None, gap: None, group: Some("ctrl"), with: None, fixed: false, draft: false, help: None, hint: None,
-        doc: Some("only while a remote view holds the board's terminal at another size than herdr shows it (the line at the top says so): end that view, so the board has its own size again ([board-size.md](board-size.md))") },
+        doc: Some("only while a remote view holds the board's terminal at another size than Tern shows it (the line at the top says so): end that view, so the board has its own size again ([board-size.md](board-size.md))") },
     Key { id: K::Close, name: "close", keys: &["ctrl+c"], raw: &[], show: None, gap: None, group: Some("ctrl"), with: None, fixed: false, draft: false, help: None, hint: None,
         doc: Some("twice: close the board, with text typed too: the draft is kept and is back when the board reopens") },
     Key { id: K::ChatMessage, name: "chatMessage", keys: &["alt+c"], raw: &[], show: None, gap: None, group: Some("alt"), with: None, fixed: false, draft: false, help: None, hint: None,
@@ -96,7 +96,7 @@ pub static KEYS: &[Key] = &[
     Key { id: K::AllDone, name: "allDone", keys: &["alt+d"], raw: &[], show: None, gap: None, group: Some("alt"), with: None, fixed: false, draft: false, help: None, hint: None,
         doc: Some("every done task, or none: the list then counts them on one line") },
     Key { id: K::Open, name: "open", keys: &["alt+o"], raw: &[], show: None, gap: None, group: Some("alt"), with: None, fixed: false, draft: false, help: Some("go into this row's agent: a task's, or a project's coordinator"), hint: Some("open this task's agent"),
-        doc: Some("go into the selected row's agent: its real herdr pane. On a task's row its agent; on a project's row or the top row its coordinator, started first when it is not running. The board keeps running in its own tab and is there as you left it; your key goes back to it (as a popup it closes, and your key opens it again where it was). On a status group's heading there is none ([project-coordinators.md](project-coordinators.md))") },
+        doc: Some("go into the selected row's agent: its real Tern pane. On a task's row its agent; on a project's row or the top row its coordinator, started first when it is not running. The board keeps running in its own tab and is there as you left it; your key goes back to it (as a popup it closes, and your key opens it again where it was). On a status group's heading there is none ([project-coordinators.md](project-coordinators.md))") },
 ];
 pub fn entry(id: K) -> &'static Key { KEYS.iter().find(|k| k.id == id).expect("every key has its entry") }
 pub fn by_name(name: &str) -> Option<&'static Key> { KEYS.iter().find(|k| k.name == name) }

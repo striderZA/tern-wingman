@@ -10,7 +10,7 @@ use crate::json::*;
 /// A pane's tree: `own` is kept (the agent stays, for a later reply), `launched` is what the agent started.
 pub struct Tree { pub shell: Option<i64>, pub own: Vec<i64>, pub launched: Vec<i64> }
 
-/// The pane's tree, with the program `agent` at its front. None: herdr does not say what runs in it.
+/// The pane's tree, with the program `agent` at its front. None: Tern does not say what runs in it.
 pub fn tree(api: &Tern, id: &str, agent: &str) -> Option<Tree> {
     let i = api.process_info(id)?;
     let procs: Vec<&Value> = i.arr("foreground_processes").iter().filter(|p| crate::gate::is_int(p.at("pid"))).collect();

@@ -1,4 +1,4 @@
-//! A task's own places and its herdr: the closing note, the review folder, whether an agent is on it. What an agent
+//! A task's own places and its Tern: the closing note, the review folder, whether an agent is on it. What an agent
 //! writes for the board goes in the task's own folder inside the board's data folder, never into the folder it works
 //! in (docs/home-folder.md). `as`: the chosen attempt of several is the task from then on, and its agent still writes
 //! where it was told to when it started as that attempt.
@@ -25,7 +25,7 @@ pub fn clear_notes(t: &Obj) {
     for f in files { let _ = std::fs::remove_dir_all(&f); let _ = std::fs::remove_file(&f); }
 }
 pub fn is_agent_task(t: &Obj) -> bool { t.at("link").b("pane") }
-/// The herdr session a task's agents live in.
+/// The Tern session a task's agents live in.
 pub fn h(t: &Obj) -> Tern { Tern::new(t.at("link").so("socket").map(String::from)) }
 /// A task with an agent on it: the check the commands that talk to its agent make first.
 pub fn assert_agent(t: &crate::json::Obj) -> crate::err::Res<()> {

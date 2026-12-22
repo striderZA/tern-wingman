@@ -1,5 +1,5 @@
 //! The reviewer's comparison of the attempts that passed the check: it reads each one's change, says what is good and
-//! bad about each, names one and says why. A visible herdr agent in a tab of its own (`Picker`) in the task's space. With
+//! bad about each, names one and says why. A visible Tern agent in a tab of its own (`Picker`) in the task's space. With
 //! `attempts.pick reviewer` the one it names goes on by itself; with `you` its comparison stands on top of the attempts
 //! you choose from. For a research-only task it reads the reports instead, and, when it picks, writes one report from all.
 use super::adopt::adopt;
@@ -100,7 +100,7 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let made = api.tab_create(&ws, &cwd.display().to_string(), crate::names::PICKER_TAB, &crate::temp::task_env(t))?;
     let tab = if made.at("tab").b("tab_id") { made.at("tab").t("tab_id") } else { made.at("root_pane").t("tab_id") };
     let pane = if made.at("root_pane").is_object() { made.at("root_pane").t("pane_id") } else { api.panes(Some(&ws))?.into_iter().find(|p| p.s("tab_id") == tab).map(|p| p.t("pane_id")).unwrap_or_default() };
-    if pane.is_empty() { if !tab.is_empty() { api.tab_close(&tab); } return Ok(obj(json!({ "error": "herdr opened no terminal for the comparison" }))); }
+    if pane.is_empty() { if !tab.is_empty() { api.tab_close(&tab); } return Ok(obj(json!({ "error": "Tern opened no terminal for the comparison" }))); }
     let taken: Vec<String> = api.agents().unwrap_or_default().iter().map(|a| a.t("name")).collect();
     let repo: String = t.s("repo").to_lowercase().chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { '-' }).take(16).collect();
     let mut name: String = format!("sw-{repo}-{}-pick", t.t("n")).chars().take(32).collect();
@@ -144,7 +144,7 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
             comp_at_send = a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null);
             match crate::submit::hand(&api, &pane, &brief) { Ok(_) => sent = true, Err(e) => if e.code != "agent_blocked" && e.code != "agent_not_ready" { sent = true; } }
         } else if sent && !reads {
-            // A program whose conversation the board does not read: herdr saw it finish a turn since the brief, and
+            // A program whose conversation the board does not read: Tern saw it finish a turn since the brief, and
             // still no answer 15 seconds later.
             let done = at_rest && a.as_ref().map(|a| !a.at("completion_seq").is_null() && *a.at("completion_seq") != comp_at_send).unwrap_or(false);
             if !done { quiet_since = 0; } else if quiet_since == 0 { quiet_since = now(); } else if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !file.exists() { return err("the reviewer finished without naming an attempt"); }

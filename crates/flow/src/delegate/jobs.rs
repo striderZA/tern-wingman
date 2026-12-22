@@ -25,7 +25,7 @@ use crate::store::settings::values::{command_of, list_of};
 use crate::store::tasks::{find, get, update_wait, Change, Task};
 use std::path::Path;
 
-/// A start that failed: the reason in plain words on the row, the whole account (what herdr said, the terminal's last
+/// A start that failed: the reason in plain words on the row, the whole account (what Tern said, the terminal's last
 /// lines, where to look) in its failure, and the same at the end of the task's log (agents/start_failed.rs).
 fn fail_start(id: &str, title: &str, said: &str, again: &str) {
     let Some(t) = get(id) else { return };
@@ -50,10 +50,10 @@ fn link_pane(t: &mut Task, pane: &Value, workspace: &str, owns: bool) {
     l.put("tab", pane.at("tab_id").clone()); l.put("pane", pane.at("pane_id").clone()); l.put("terminal", pane.at("terminal_id").clone());
     l.put("ownsWorkspace", owns); l.put("reviewer", Value::Null);
 }
-/// The root pane of what herdr opened: the answer's own, or the first of its space.
+/// The root pane of what Tern opened: the answer's own, or the first of its space.
 fn root_pane(api: &Tern, res: &Value) -> Res<Value> {
     if res.at("root_pane").is_object() { return Ok(res.at("root_pane").clone()); }
-    api.panes(Some(res.at("workspace").s("workspace_id")))?.into_iter().next().ok_or_else(|| "herdr opened no terminal".into())
+    api.panes(Some(res.at("workspace").s("workspace_id")))?.into_iter().next().ok_or_else(|| "Tern opened no terminal".into())
 }
 pub fn delegate_job(id: &str) {
     let Ok(Some(t)) = claim(id, "delegate", |_| {}) else { return };
@@ -254,7 +254,7 @@ pub fn reopen(id: &str, restart: bool) -> Res<(Value, bool, Task)> {
     }
     Ok((pane, has_agent, get(t.s("id")).unwrap_or(t)))
 }
-/// Put a reopened task's pane in front in its herdr: its agent, or (herdr cannot focus a bare pane by id) with no
+/// Put a reopened task's pane in front in its Tern: its agent, or (Tern cannot focus a bare pane by id) with no
 /// agent in it its workspace and tab. Used by "go into the task" here and from another machine.
 pub fn bring_forward(api: &Tern, pane: &Value, has_agent: bool) -> crate::tern::TernRes<()> {
     if has_agent { api.agent_focus(pane.s("pane_id")).map(|_| ()) } else { api.workspace_focus(pane.s("workspace_id")).map(|_| { let _ = api.tab_focus(pane.s("tab_id")); }) }

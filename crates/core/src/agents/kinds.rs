@@ -1,11 +1,11 @@
 //! Everything agent-specific lives in this one table: what each program accepts, how it is started, where it saves
 //! its conversation and how that is read. Every entry is optional and has a stated fallback, so a new program is one
 //! more entry in kinds/ (and, for one whose conversation the board reads, its readers in read_turn.rs, read_tokens.rs
-//! and talk.rs). The programs are herdr's own (`herdr agent start --kind`); what was tried on which version is each
+//! and talk.rs). The programs are Tern's own (`Tern agent start --kind`); what was tried on which version is each
 //! entry's `checked` (docs/agents.md, docs/checked-on-herdr.md).
 //!
 //!   program      the executable                                                 the name
-//!   aliases      other names a setting may give it (herdr's integration name)   none
+//!   aliases      other names a setting may give it (Tern's integration name)   none
 //!   access_full / access_ask  the arguments for each `<role>.access` value     no `ask`: the value is refused for it
 //!   access_auto  the arguments of its own auto mode, and its first version     none: `auto` is refused for it (access.rs)
 //!   efforts      the effort levels it accepts, where the program cannot say them none: any word is passed on
@@ -16,7 +16,7 @@
 //!                its app-server, for the account it is signed in with), or its
 //!                short and full names
 //!   resume       the arguments that reopen a conversation, `{}` its id          none: it starts afresh
-//!   session      the arguments that name a new conversation, `{}` a new uuid    none: herdr's integration tells it
+//!   session      the arguments that name a new conversation, `{}` a new uuid    none: Tern's integration tells it
 //!   fresh        the arguments that start a new conversation, not its last one  none
 //!   standing     the arguments that add a rules file to its instructions        none: the rules go in its first prompt
 //!   lead         arguments that come first, before everything else              none
@@ -26,7 +26,7 @@
 //!   min_version  the oldest version its turn-end hook was verified on           older: runs without the hook
 //!   rules_file   the file in its start folder it reads at every conversation    none: it is told to read the rules
 //!   since        an argument and the first version that takes it               older: started without it
-//!   integration  herdr's own integration for it, and whether herdr sees its state only through it
+//!   integration  Tern's own integration for it, and whether Tern sees its state only through it
 //!   login        its own command that says whether it is signed in, and how to sign in   none: not asked
 //!   cannot       roles it cannot do, and why                                    none
 pub struct Kind {
@@ -47,7 +47,7 @@ pub struct Kind {
     pub interrupt: &'static str,
     pub rules_file: Option<&'static str>,
     /// The board's own arguments that only a newer version takes: (argument, first version that takes it). An older
-    /// one quits at once on an argument it does not know, and herdr then waits in vain for it to come up.
+    /// one quits at once on an argument it does not know, and Tern then waits in vain for it to come up.
     pub since: &'static [(&'static str, &'static str)],
     /// It can read its own conversation back (a reader in read_turn.rs).
     pub reads_turn: bool,
@@ -64,7 +64,7 @@ pub struct Kind {
     pub standing: &'static [&'static str],
     /// herdr's integration for it (`herdr integration install <name>`): "" for none.
     pub integration: &'static str,
-    /// herdr sees whether it works only through that integration: without it, it is never started.
+    /// Tern sees whether it works only through that integration: without it, it is never started.
     pub needs_integration: bool,
     /// Its own command that says whether it is signed in (`tern-wingman doctor`): signed out when it fails or says
     /// "not logged in". None: the board cannot tell.

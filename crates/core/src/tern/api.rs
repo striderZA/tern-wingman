@@ -4,6 +4,11 @@
 use super::cli::{call, connected, TernRes};
 use crate::json::*;
 
+/// Whether the session a task was started in (its link's socket) is one Tern lists: v1's `socket_exists` for a session name.
+pub fn session_reachable(session: &str) -> bool {
+    connected() && Tern::new(None).op("session.list", json!({})).ok().is_some_and(|r| r.arr("sessions").iter().any(|s| s.as_str() == Some(session)))
+}
+
 /// The Tern layer as the flow uses it. A value holds the session the operations are for (none: the default session).
 #[derive(Debug, Clone, Default)]
 pub struct Tern { pub session: Option<String> }

@@ -31,7 +31,7 @@ pub fn open_place(api: &Tern, root: &Path, t: &Task, branch: &str, from: &str) -
         let r = api.tab_create(&ws, &dir, &crate::names::agent_tab(Some(t)), &board_env())?;
         let tab = if r.at("tab").b("tab_id") { r.at("tab").t("tab_id") } else { r.at("root_pane").t("tab_id") };
         let pane = if r.at("root_pane").is_object() { Some(r.at("root_pane").clone()) } else { api.panes(Some(&ws))?.into_iter().find(|x| x.s("tab_id") == tab) };
-        let Some(pane) = pane else { if !tab.is_empty() { api.tab_close(&tab); } crate::fail!("herdr opened no terminal for attempt {}", t.s("letter")) };
+        let Some(pane) = pane else { if !tab.is_empty() { api.tab_close(&tab); } crate::fail!("Tern opened no terminal for attempt {}", t.s("letter")) };
         Ok(json!({ "workspace": { "workspace_id": ws }, "tab": { "tab_id": if tab.is_empty() { pane.t("tab_id") } else { tab } }, "root_pane": pane }))
     })
 }

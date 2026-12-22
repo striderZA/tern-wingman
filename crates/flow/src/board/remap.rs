@@ -26,11 +26,11 @@ fn typed_char(chord: &str) -> bool { let n = norm(chord); let key = n.trim_start
 fn presses(k: &Key, moved: &Moved) -> Vec<String> {
     match moved.get(k.name) { Some(c) => c.iter().map(|c| norm(c)).collect(), None => k.keys.iter().map(|c| norm(c)).chain(k.raw.iter().map(|r| norm(&super::keys::Press::char(r.chars().next().unwrap_or(' ')).chord))).collect() }
 }
-/// The key that opens the board, as presses (herdr's prefix keys, then the key): the chords the board never gets.
+/// The key that opens the board, as presses (Tern's prefix keys, then the key): the chords the board never gets.
 fn opener(board: &Option<(Vec<String>, String)>) -> Vec<(String, String)> {
     match board {
         Some((first, key)) if first.is_empty() => vec![(norm(key), format!("{key} opens the board"))],
-        Some((first, key)) => first.iter().map(|f| (norm(f), format!("{f} is herdr's prefix, which the key that opens the board starts with (prefix+{key})"))).collect(),
+        Some((first, key)) => first.iter().map(|f| (norm(f), format!("{f} is Tern's prefix, which the key that opens the board starts with (prefix+{key})"))).collect(),
         None => vec![],
     }
 }
@@ -84,14 +84,14 @@ thread_local! {
 }
 /// The keys as they come, whatever you set: for the made pages (docs/keys.md keeps the built-in chords).
 pub fn as_built<T>(f: impl FnOnce() -> T) -> T { let was = AS_BUILT.with(|b| b.replace(true)); let out = f(); AS_BUILT.with(|b| b.set(was)); out }
-/// herdr's config.toml as it is on disk now: where it is and when it last changed.
+/// Tern's config.toml as it is on disk now: where it is and when it last changed.
 fn config_mark() -> String {
 
 
     String::new()
 }
 /// The keys your settings move, as `show` counts them (the key that opens the board included), read again only when
-/// your settings or herdr's config changed.
+/// your settings or Tern's config changed.
 fn now() -> Rc<Moved> {
     let (mine, mark) = (yours(), config_mark());
     if let Some(m) = LAST.with(|l| l.borrow().as_ref().filter(|(was, at, _)| Arc::ptr_eq(was, &mine) && *at == mark).map(|(_, _, m)| m.clone())) { return m; }

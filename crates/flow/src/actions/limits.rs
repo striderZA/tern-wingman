@@ -72,7 +72,7 @@ pub fn take_as_is(id: &str) -> Res<Said> {
     let cid = cur.t("id");
     if cur.at("limitStop").s("role") == "reviewer" { return carry_on(&cid, false); }
     crate::flow::task::assert_agent(&cur)?;
-    // The turn the stop cut short is the one taken here: what herdr counts of it later is not a new turn of yours.
+    // The turn the stop cut short is the one taken here: what Tern counts of it later is not a new turn of yours.
     let a = flow::task::h(&cur).agent_get(cur.at("link").s("pane")).ok().flatten();
     let note = flow::task::note_stat(&cur).map(|n| n.0);
     let t = update(&cid, |t| {

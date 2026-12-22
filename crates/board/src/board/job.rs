@@ -70,11 +70,11 @@ pub enum Then {
     Left(String),
     /// Nothing was sent: the words go back into the box, or are put away when the box has others by now.
     Unsent { text: String, to: String },
-    /// The board is in herdr's popup and an agent was opened: it closes.
+    /// The board is in Tern's popup and an agent was opened: it closes.
     Leave,
-    /// This terminal becomes the agent's until you detach (outside a herdr client).
+    /// This terminal becomes the agent's until you detach (outside a Tern client).
     Attach { command: String, args: Vec<String>, id: String },
-    /// An agent of this machine was opened in herdr, and the board stays where it is.
+    /// An agent of this machine was opened in Tern, and the board stays where it is.
     Opened(String),
     /// A paste-it-yourself text the first run could not write.
     Paste(String),

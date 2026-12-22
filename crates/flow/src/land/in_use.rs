@@ -1,5 +1,5 @@
 //! What keeps a task's space in use, in plain words, for the line of a clean-up that was put off: a turn in its agent's
-//! terminal, an agent herdr cannot place, a process beside the agent that is not its helper (each by name and why), or
+//! terminal, an agent Tern cannot place, a process beside the agent that is not its helper (each by name and why), or
 //! something in another of its panes. The line names the first; `details <id>` shows them all (`inUse`).
 use crate::tern::{busy, Tern};
 use crate::json::*;
@@ -7,7 +7,7 @@ use crate::json::*;
 /// Why the agent's own pane counts as in use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why { Turn, NoAnswer, Unsure, Blank, Moving, TurnOpen, Beside }
-const UNSURE: &str = "herdr cannot tell whether its agent works";
+const UNSURE: &str = "Tern cannot tell whether its agent works";
 
 /// What keeps it, each thing whole; `ctx` is where (`beside its agent`), said once on the line.
 #[derive(Default, Debug, Clone)]
@@ -29,7 +29,7 @@ impl InUse {
 pub fn agent(why: Why, api: Option<&Tern>, pane: &str) -> InUse {
     match why {
         Why::Turn => InUse::one("a turn in its agent's terminal"),
-        Why::NoAnswer => InUse::one("herdr does not answer for its agent"),
+        Why::NoAnswer => InUse::one("Tern does not answer for its agent"),
         Why::Unsure => InUse::one(UNSURE),
         Why::Blank => InUse::one(format!("{UNSURE}, and its screen is blank")),
         Why::Moving => InUse::one(format!("{UNSURE}, and its screen has not stood still long enough")),
@@ -48,4 +48,4 @@ pub fn other(api: &Tern, pane: &str, has_agent: bool) -> InUse {
     let what = busy::beside_shell(api, pane, true);
     if what.is_empty() { InUse::one("a command was running in another of its panes") } else { InUse { ctx: "in another of its panes", what } }
 }
-pub fn space_unanswered() -> InUse { InUse::one("herdr does not answer for its space") }
+pub fn space_unanswered() -> InUse { InUse::one("Tern does not answer for its space") }

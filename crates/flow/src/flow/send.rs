@@ -1,5 +1,5 @@
 //! Sending text to an agent: delivering or queueing it, the closing-note rule, the command's path, a cut-off turn
-//! tried again. Undelivered text is never dropped: when herdr refuses a prompt because the agent is blocked on a dialog
+//! tried again. Undelivered text is never dropped: when Tern refuses a prompt because the agent is blocked on a dialog
 //! (or not ready yet), the text goes to the task's inbox and the hook delivers it on the pane's next change to idle.
 use super::task::{h, note_file};
 use crate::agents::adapter::has_standing;
@@ -65,7 +65,7 @@ pub fn resume_cut(id: &str) -> bool {
     fn due(t: &Task) -> Option<Value> { let w = waiting_of(t)?; (w.s("who") == "agent" && now() >= w.i("until") && !marker_alive(t.at("runner"))).then(|| w.clone()) }
     let Some(seen) = get(id) else { return false };
     if due(&seen).is_none() { return false; }
-    // herdr is asked before the wait is taken: a lookup it did not answer leaves the wait for the next pass.
+    // Tern is asked before the wait is taken: a lookup it did not answer leaves the wait for the next pass.
     let Ok(a) = h(&seen).agent_get(seen.at("link").s("pane")) else { return false };
     let mut w: Option<Value> = None;
     let mut before: Option<Obj> = None;

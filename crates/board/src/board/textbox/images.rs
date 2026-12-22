@@ -1,4 +1,4 @@
-//! Pictures pasted into the text box, shown as `[Image 1]`, `[Image 2]`: a picture's path pasted (the path herdr
+//! Pictures pasted into the text box, shown as `[Image 1]`, `[Image 2]`: a picture's path pasted (the path Tern
 //! pastes for a picture on its clipboard, a picture file dropped in the terminal, alone, several or among words) or
 //! come as keys goes in as one chip per picture, numbered per message. A chip moves and deletes as one character; the
 //! words name the path again, exactly as it was pasted, wherever they are read (`text()`: sent, kept as the draft).
@@ -29,9 +29,9 @@ fn names_picture(token: &str) -> bool {
     let p = unescaped(token);
     (p.starts_with('/') || std::path::Path::new(&p).is_absolute() || p.starts_with("~/") || p.starts_with("~\\")) && !p.contains('\n') && p.rsplit_once('.').is_some_and(|(_, end)| PICTURES.contains(&end.to_ascii_lowercase().as_str()))
 }
-/// herdr's own name for a picture it pasted, whole: nothing more comes after it.
+/// Tern's own name for a picture it pasted, whole: nothing more comes after it.
 fn is_herdrs(token: &str) -> bool { crate::re!(r"[/\\]herdr-clipboard-images-\d+[/\\]client-\d+-clipboard-\d+-\d+\.(png|jpe?g|gif|webp|bmp)$").is_match(&unescaped(token)) }
-/// A picture's path: one with a picture's end that is herdr's own or a file there is.
+/// A picture's path: one with a picture's end that is Tern's own or a file there is.
 pub fn is_picture(token: &str) -> bool {
     if !names_picture(token) { return false; }
     let p = unescaped(token);
@@ -136,7 +136,7 @@ impl TextBox {
         format!("{before}{out}{after}")
     }
     /// A picture's path that came as keys, not as one paste (a terminal that does not mark a paste as one): its chip
-    /// once a space is typed after it, or at once for herdr's own, whose name ends there; a space between it and a chip
+    /// once a space is typed after it, or at once for Tern's own, whose name ends there; a space between it and a chip
     /// it was typed against. `c`: the key just typed.
     pub(super) fn typed(&mut self, c: char) {
         let line = self.cur().to_string();

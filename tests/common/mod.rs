@@ -150,6 +150,8 @@ pub fn row(id: &str) -> Obj {
 /// The rows of every task on the board, as `row` reads them.
 pub fn board_rows() -> Vec<Obj> { tw_flow::store::tasks::shared(tw_flow::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(|t| row(&t.s("id"))).collect() }
 pub fn delegate(id: &str) { tw_flow::actions::start::delegate(id, vec![]).unwrap_or_else(|e| panic!("delegate {id}: {}", e.msg)); }
+/// v1.0.0's fake wrote its deferred notes here. The Tern fake has none: a note is written where the test says it is.
+pub fn flush() {}
 pub fn read(p: &Path) -> String { std::fs::read_to_string(p).unwrap_or_default() }
 /// The folder pi keeps a working folder's conversations in, under its sessions: named after its path (`--home-me-app--`).
 pub fn pi_folder(cwd: &Path) -> String { let p = cwd.display().to_string(); format!("--{}--", p.strip_prefix('/').unwrap_or(&p).replace(['/', '\\', ':'], "-")) }

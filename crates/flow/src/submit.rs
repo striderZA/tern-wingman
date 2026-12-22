@@ -1,6 +1,6 @@
 //! Making sure that what the board hands an agent is really taken: nothing is typed before the agent's program is up,
 //! and a prompt that was typed but not submitted gets its enter again. The text itself is never typed a second time.
-//! Seen on herdr 0.9.3 with claude 2.1.296: `agent start` answers "ready" as soon as the program is the pane's
+//! Seen on Tern 0.9.3 with claude 2.1.296: `agent start` answers "ready" as soon as the program is the pane's
 //! foreground process, which on a loaded machine is seconds before it has drawn anything; `agent prompt` pastes the
 //! text and presses enter 300 ms later, and a program still starting keeps the text and drops the enter.
 pub mod give_up;
@@ -28,7 +28,7 @@ const QUIET_MAX: i64 = 4000;
 
 // ---- before the first prompt: is the program up? ----------------------------------------------------------------------
 fn flat(s: &str) -> String { s.chars().filter(|c| !c.is_whitespace() && !"'\"\\".contains(*c)).collect() }
-/// Until a program has drawn something, the bottom of its pane is still the command herdr typed to start it.
+/// Until a program has drawn something, the bottom of its pane is still the command Tern typed to start it.
 pub fn drawn(screen: &str, launch: &str) -> bool {
     let l = flat(launch);
     let tail: String = l.chars().skip(l.chars().count().saturating_sub(24)).collect();
@@ -53,7 +53,7 @@ pub fn settle(api: &Tern, pane: &str, launch: &str) -> bool {
 // ---- after a prompt: did the agent start on it? -----------------------------------------------------------------------
 fn working(a: &Value) -> bool { ["working", "blocked"].contains(&a.s("agent_status")) }
 fn at_rest(a: &Value) -> bool { a.is_object() && !working(a) }
-/// What herdr says of an agent just before text is typed into it. `busy`: herdr saw it work when the text was typed.
+/// What Tern says of an agent just before text is typed into it. `busy`: Tern saw it work when the text was typed.
 pub fn mark_of(a: Option<&Value>) -> Option<Value> {
     let a = a?;
     Some(json!({ "at": now(), "seq": a.at("state_change_seq"), "comp": a.at("completion_seq"), "term": a.at("terminal_id"), "tries": 0, "busy": working(a) }))
@@ -84,8 +84,8 @@ pub fn pending_sent(t: &Task, a: Option<&Value>) -> bool {
     let m = t.at("sent");
     not_started(t) || (m.is_object() && t.s("stage") == "working" && (a.is_none() || m.b("busy") || took(m, a, None) == Some(false)))
 }
-/// Type a prompt into an agent. Returns the mark to look again with (None when herdr said nothing of the agent before).
-/// Fails with what herdr answers when nothing was typed (agent_blocked, agent_not_ready, anything unexpected).
+/// Type a prompt into an agent. Returns the mark to look again with (None when Tern said nothing of the agent before).
+/// Fails with what Tern answers when nothing was typed (agent_blocked, agent_not_ready, anything unexpected).
 /// A text too long to hand over in one go is written to a file, and a line naming it is typed instead (hand_limits.rs).
 pub fn hand(api: &Tern, pane: &str, text: &str) -> Result<Option<Value>, TernError> {
     let typed = hand_over(text).map_err(|e| TernError { code: "failed".into(), message: e.msg })?;
@@ -93,11 +93,11 @@ pub fn hand(api: &Tern, pane: &str, text: &str) -> Result<Option<Value>, TernErr
     if let Err(e) = api.agent_prompt(pane, &typed) { if !["agent_prompt_stalled", "timeout"].contains(&e.code.as_str()) { return Err(e); } } // these do not prove nothing was sent; never send twice
     Ok(mark_of(a.as_ref()))
 }
-/// Some(true): it started on the text. Some(false): it sits at its prompt exactly as before. None: herdr cannot say.
+/// Some(true): it started on the text. Some(false): it sits at its prompt exactly as before. None: Tern cannot say.
 pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool> {
     let a = a?;
     if mark.b("busy") { return None; }
-    if mark.b("term") && a.b("terminal_id") && a.at("terminal_id") != mark.at("term") { return None; } // herdr restarted
+    if mark.b("term") && a.b("terminal_id") && a.at("terminal_id") != mark.at("term") { return None; } // Tern restarted
     if said == Some(true) || working(a) { return Some(true); }
     Some(a.at("state_change_seq") != mark.at("seq") || a.at("completion_seq") != mark.at("comp"))
 }
@@ -151,7 +151,7 @@ pub fn note_sent(id: &str, mark: Option<Value>, text: &str, first: bool) {
 /// Task id -> when its saved conversation was last read for a text typed into a running turn.
 static LOOKED: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
 pub const NOT_STARTED: &str = "Not started: its instructions sit unsent in its box";
-/// Called on every pass with the agent as herdr shows it now. Never waits: one look, at most one enter.
+/// Called on every pass with the agent as Tern shows it now. Never waits: one look, at most one enter.
 pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
     let Some(t) = get(id) else { return };
     let m = t.at("sent").clone();
@@ -177,7 +177,7 @@ pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
     }
     match took(&m, Some(a), None) {
         Some(false) => {}
-        // Only herdr's counters moved: a light mark is kept to confirm it (submit/unconfirmed.rs).
+        // Only Tern's counters moved: a light mark is kept to confirm it (submit/unconfirmed.rs).
         Some(true) if unconfirmed::only_moved(&m, a) => { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } unconfirmed::taken(c, a); Ok(Change::Write) }); return; }
         _ => return clear(),
     }

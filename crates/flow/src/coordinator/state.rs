@@ -1,4 +1,4 @@
-//! A coordinator's saved state (one file per herdr session and coordinator) and the folder it chats in.
+//! A coordinator's saved state (one file per Tern session and coordinator) and the folder it chats in.
 use super::co::{session_name, Co, Level};
 use crate::err::Res;
 use crate::json::*;
@@ -36,7 +36,7 @@ pub fn home(co: impl Into<Co>) -> PathBuf {
         Level::Project(_) => co.root().unwrap_or_else(|| dir_of(&co).join("chat")),
     }
 }
-/// Every coordinator of this herdr session: the top-level one, and each project's that was ever talked to.
+/// Every coordinator of this Tern session: the top-level one, and each project's that was ever talked to.
 pub fn all(socket: &str) -> Vec<Co> {
     let mut out = vec![Co::top(socket)];
     let projects = dir_of(Co::top(socket)).join("projects");

@@ -17,7 +17,7 @@ static LOOKED: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::de
 static COUNTED_AT: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
 /// A clock that went back is a new start.
 fn within(last: Option<i64>, now: i64, span: i64) -> bool { matches!(last, Some(l) if now >= l && now - l < span) }
-/// `rows`: the board's list as this herdr session shows it (flow/live.rs). `carry_on`: what continues a task.
+/// `rows`: the board's list as this Tern session shows it (flow/live.rs). `carry_on`: what continues a task.
 pub fn limits_tick(rows: &[Obj], now: i64, carry_on: Option<&dyn Fn(&str)>) {
     for r in rows {
         let live = r.at("live");

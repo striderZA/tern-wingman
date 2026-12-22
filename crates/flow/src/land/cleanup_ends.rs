@@ -8,13 +8,13 @@ use crate::json::*;
 use crate::leftovers::ends::{end_started, found_where, sort, worktree, Ended, Sorted};
 use crate::leftovers::procs::in_folder;
 
-/// The program herdr sees in the task's pane, if any.
+/// The program Tern sees in the task's pane, if any.
 fn agent_of(api: &Tern, t: &Obj) -> Option<String> { t.at("link").so("pane").and_then(|p| api.agent_get(p).ok().flatten()).map(|a| a.t("agent")) }
 
 /// End what the task left running from its folders, before its worktree goes: what was ended, and what still runs.
 pub fn before_removal(t: &Obj) -> Ended {
     let api = crate::flow::task::h(t);
-    let (mut out, s) = end_started(t, &api, agent_of(&api, t).as_deref());
+    let (mut out, s) = end_started(t, &api, agent_of(&api, t).as_deref(), true);
     out.left.extend(s.theirs.iter().map(|p| format!("{}, from another of its panes", found_where(*p))));
     out
 }
@@ -27,7 +27,7 @@ pub fn before_archive(t: &Obj) -> Option<Sorted> {
     Some(sort(t, &api, agent_of(&api, t).as_deref().unwrap_or(""), &[wt]))
 }
 /// What still runs from it, in words, once its space is `closed` (or not): what ran in none of its panes, and what ran
-/// in them beside their shells and its agent if it outlives its space by a moment. Nothing where herdr did not say.
+/// in them beside their shells and its agent if it outlives its space by a moment. Nothing where Tern did not say.
 pub fn still_running(t: &Obj, before: Option<Sorted>, closed: bool) -> Vec<String> {
     let (Some(s), Some(wt)) = (before, worktree(t)) else { return vec![] };
     if s.unsaid.is_some() { return vec![]; }

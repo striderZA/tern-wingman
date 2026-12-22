@@ -154,7 +154,7 @@ pub fn folder_for(reference: &str, fallback: &Path) -> Res<PathBuf> {
     crate::fail!("No repo or folder \"{want}\". Known repos: {}. A full path works too.", if names.is_empty() { "none yet".into() } else { names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ") })
 }
 /// `git <args>` with its status, output and error output, whatever it ended with; never asks for a password. Stopped
-/// at `timeout_ms`, it says so in git's own name (`git push did not end within 2m`), never as herdr's.
+/// at `timeout_ms`, it says so in git's own name (`git push did not end within 2m`), never as Tern's.
 pub fn git_full(cwd: &Path, args: &[&str], timeout_ms: u64) -> (i32, String, String) {
     let child = Command::new("git").args(args).current_dir(cwd).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let late = |e: crate::proc::ProcError| if e.code == "timeout" { stopped(&format!("git {}", args.first().unwrap_or(&"")), timeout_ms) } else { e.message };

@@ -1,0 +1,116 @@
+//! One housekeeping pass per Tern session at a time (#257): a pass that comes while another is under way (a slow Tern,
+//! a runner ending) does nothing itself, a forced one is still done by the pass under way at its end, and a clean-up
+//! still running is not started again, however long the pass took.
+use crate::common;
+use common::*;
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use tw_flow::housekeeping::{housekeeping, Force};
+use tw_flow::json::*;
+use tw_flow::store::tasks::{update, Change};
+
+/// The fake plugin, with something that happens in the middle of the next pass (at its first call to the plugin: another
+/// pass, the clock moving on), and a count of the pane looks the passes make.
+struct Slow { during: RefCell<Option<Box<dyn FnOnce()>>>, looks: Cell<usize> }
+fn slow(w: &World) -> Rc<Slow> {
+    let s = Rc::new(Slow { during: RefCell::new(None), looks: Cell::new(0) });
+    let (s2, peer) = (s.clone(), w.peer.clone());
+    common::peer::looked(&peer, None, Some(Box::new(move |op, _| {
+        let f = s2.during.borrow_mut().take();
+        if let Some(f) = f { f(); }
+        if op == "pane.get" { s2.looks.set(s2.looks.get() + 1); }
+        None
+    })));
+    s
+}
+/// No pass is held back by the time between passes: each one here would run.
+fn no_stamps() { let _ = std::fs::remove_dir_all(tw_flow::store::files::data_dir().join("stamps")); }
+fn jobs(name: &str) -> usize { tw_flow::runner::JOBS.with(|j| j.borrow().iter().filter(|(job, _, _)| job == name).count()) }
+fn clear_jobs() { tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear()); }
+
+#[test]
+fn a_pass_that_comes_while_one_is_under_way_does_nothing_itself() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let _id = to_approval(&w, "Waits");
+    clear_jobs();
+    let s = slow(&w);
+    no_stamps();
+    let (s2, socket) = (s.clone(), w.socket.clone());
+    *s.during.borrow_mut() = Some(Box::new(move || {
+        no_stamps();
+        let before = s2.looks.get();
+        housekeeping(&socket, Force::No); // a hook run, while Tern is slow to answer the pass under way
+        assert_eq!(s2.looks.get(), before, "the second pass asked Tern nothing");
+    }));
+    housekeeping(&w.socket, Force::No);
+    assert_eq!(s.looks.get(), 1, "one pass looked at the task, once");
+    // and with the one under way over, the next pass runs as before
+    no_stamps();
+    housekeeping(&w.socket, Force::No);
+    assert_eq!(s.looks.get(), 2);
+}
+
+#[test]
+fn a_forced_pass_that_found_one_under_way_is_done_by_that_one_at_its_end() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    let _id = to_approval(&w, "Waits");
+    clear_jobs();
+    let s = slow(&w);
+    no_stamps();
+    assert!(tw_flow::store::marks::due("prpoll", 120000)); // the pass under way finds the pull requests polled just now
+    let (s2, socket) = (s.clone(), w.socket.clone());
+    *s.during.borrow_mut() = Some(Box::new(move || {
+        housekeeping(&socket, Force::Pr); // a pull request poll asked for, while the pass under way is slow
+        assert_eq!(s2.looks.get(), 0, "not done meanwhile");
+        assert_eq!(jobs("prpoll"), 0);
+    }));
+    housekeeping(&w.socket, Force::No);
+    assert_eq!(jobs("prpoll"), 1, "the poll asked for is not lost");
+    assert_eq!(s.looks.get(), 2, "the pass under way ran once more, after its own");
+    // a runner that ends while nothing is under way runs its own pass, at once
+    clear_jobs();
+    housekeeping(&w.socket, Force::Pr);
+    assert_eq!((jobs("prpoll"), s.looks.get()), (1, 3));
+    clear_jobs();
+    housekeeping(&w.socket, Force::Yes);
+    assert_eq!((jobs("prpoll"), s.looks.get()), (0, 4), "nothing more is owed");
+}
+
+#[test]
+fn a_clean_up_still_running_is_not_started_again_however_long_the_pass_took() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "h.txt": "x\n" }, "commit": "h", "note": "Did it." }] }));
+    let id = w.add("In use");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    // a command of yours in a split pane: the space is in use, so its clean-up is put off and tried again later
+    let mine = tw_flow::tern::api::Tern::new(None).pane_split(t.at("link").s("pane"), t.s("worktree"), "right", &[]).unwrap().at("pane").t("pane_id");
+    w.patch(|s| { for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == mine { p["busy"] = json!(true); } } });
+    tw_flow::actions::finish_line::approve(&id, None, false).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
+    assert!(t.b("tidy"), "put off: {}", t.at("kept"));
+    clear_jobs();
+    tw_flow::clock::set(Some(tw_flow::clock::now()));
+    no_stamps();
+    // a clean-up of the task still runs (its runner's marker is set), longer than the half minute between tries: the
+    // passes that come meanwhile do not start another
+    // The runner is another process of the board's: a marker of this process is the caller's own, never a runner in the way.
+    let mut runner = crate::common::sleeper(600).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let pid = runner.id() as i64;
+    let start = tw_flow::store::files::proc_start(pid);
+    update(&id, |t| { t.put("runner", json!({ "pid": pid, "start": start, "started": tw_flow::clock::now(), "job": "cleanup" })); Ok(Change::Write) }).unwrap();
+    tw_flow::clock::advance(60000);
+    housekeeping(&w.socket, Force::Yes);
+    housekeeping(&w.socket, Force::Yes);
+    assert_eq!(jobs("cleanup"), 0, "the clean-up that runs is not started a second time");
+    // it ended, the space still in use: the next try, half a minute on, starts one
+    let _ = runner.kill(); let _ = runner.wait();
+    update(&id, |t| { t.put("runner", Value::Null); Ok(Change::Write) }).unwrap();
+    tw_flow::clock::advance(31000);
+    housekeeping(&w.socket, Force::Yes);
+    housekeeping(&w.socket, Force::Yes);
+    assert_eq!(jobs("cleanup"), 1, "one at a time");
+}

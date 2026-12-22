@@ -1,6 +1,6 @@
 //! An agent that stopped to wait for the human: the end of that turn is not a finish, so no check, no review, no push
 //! and no merge follow it. The agent says that it waits with `report --state blocked`, in the turn it then ends. That end
-//! reaches the board twice, in no fixed order (herdr sees the pane at rest; the agent's own turn-end report starts the
+//! reaches the board twice, in no fixed order (Tern sees the pane at rest; the agent's own turn-end report starts the
 //! finish line), so the turn is known by what it is: it began before the agent said that it waits, and ended after.
 use crate::agents::installed::read_turn_of;
 use crate::agents::read_turn::Turn;

@@ -60,5 +60,5 @@ pub fn retry_lost(t: &Task) -> bool {
 fn cut_start() -> Value {
     json!({ "stage": "start", "title": "The start was cut off", "agentCanFix": false, "auth": false,
         "detail": "The job that starts this task (its worktree, its space and its agent) ended before it was done, twice, with nothing said: it was ended from outside. Most often that is the command that delegated the task, run from a script or a service that ends everything it started when it ends itself (a systemd oneshot).",
-        "next": format!("Delegate again ({}). From a script or a service: while herdr runs on this machine, its keeper does, and the start is handed to it, so it no longer ends with the command.", key_name("delegate")) })
+        "next": format!("Delegate again ({}). From a script or a service: while Tern runs on this machine, its keeper does, and the start is handed to it, so it no longer ends with the command.", key_name("delegate")) })
 }

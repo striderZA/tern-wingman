@@ -42,7 +42,7 @@ const WHERE: &[&str] = &["repo", "task", "automation", "main-coordinator", "proj
 const AUTO_ADD: &[&str] = &["prompt", "desc", "schedule", "when", "every-repo", "if", "repo", "research", "chat"];
 const AUTO_CHANGE: &[&str] = &["name", "prompt", "schedule", "when", "every-repo", "if", "research", "chat"];
 /// One command per line, beside the commands it belongs with, never at the end. A command with subcommands names
-/// what each takes instead (`automations add`), and the command's own for one that is not named. The entries herdr,
+/// what each takes instead (`automations add`), and the command's own for one that is not named. The entries Tern,
 /// an agent's hook and the board itself run are here too: no command lets a flag through unread.
 fn takes(cmd: &str, sub: &str) -> Option<Takes> {
     Some(match cmd {

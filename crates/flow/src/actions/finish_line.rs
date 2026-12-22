@@ -230,7 +230,7 @@ pub fn retry(id: &str) -> Res<Said> {
     spawn_runner("pipeline", &cid, &[]);
     Ok(say(t, format!("{cid}: trying again")))
 }
-/// The herdr action "approve the task in the focused pane" has no screen to ask on: it leaves the request here and
+/// The Tern action "approve the task in the focused pane" has no screen to ask on: it leaves the request here and
 /// opens the board, which asks "Merge?" before anything is merged. `to`: the pane of the board that was shown for it.
 fn approve_file() -> std::path::PathBuf { data_dir().join("approve-request.json") }
 pub fn ask_approve(id: &str, socket: &str, to: &str) -> Res<()> {
@@ -269,6 +269,12 @@ pub fn details(id: &str) -> Res<Value> {
         "limits": limits_detail(&t, now()),
     }));
     // Waiting in the queue: its place, and in words ("waiting for a free slot, Q#2", "waiting for disk space, Q#1").
+    // Queued: the same words its row says, with its place among the queued tasks (shown/queue.rs).
+    if t.s("stage") == "queued" {
+        let mut all: Vec<Obj> = crate::store::tasks::shared(crate::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(|x| (**x).clone()).collect();
+        crate::shown::queue::number(&mut all);
+        if let Some(r) = all.iter().find(|r| r.s("id") == t.s("id")) { out.put("queue", json!({ "words": crate::shown::queue::words(r) })); }
+    }
     // A merge that waits for GitHub's checks: which ones, each once (the row says only how far they are).
     if t.b("checksWait") { let w = t.at("checksWait"); out.put("checksWaitingFor", json!(crate::land::checks::unique(strings(w.at("names")).into_iter().chain(strings(w.at("flows")))))); }
     // What it waits for, or waited for (after.rs): each task as it stands now, and what was handed over when it started.

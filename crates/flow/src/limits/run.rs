@@ -28,7 +28,7 @@ pub fn time_say(span: i64) -> String {
     if h > 0 { format!("{h}h{}", if m > 0 { format!("{m}m") } else { String::new() }) }
     else if m >= 10 || (m > 0 && x == 0) { format!("{m}m") } else if m > 0 { format!("{m}m{x}s") } else { format!("{s}s") }
 }
-/// The line the row and herdr's sidebar say.
+/// The line the row and Tern's sidebar say.
 pub fn stop_line(what: &str, limit: &str) -> String { if what == "time" { format!("stopped at its {limit} limit") } else { format!("stopped at {limit} tokens") } }
 /// What was used when it stopped: "after 2h1m", "with 2.1m tokens used".
 pub fn used_say(ls: &Value) -> String { if ls.s("what") == "time" { format!("after {}", time_say(ls.i("used"))) } else { format!("with {} tokens used", tokens_say(ls.f("used"))) } }

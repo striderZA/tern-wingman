@@ -12,8 +12,8 @@ use std::path::PathBuf;
 const HEAD: usize = 200;
 /// How many of the newest are looked at.
 const KEEP: usize = 300;
-/// How much later than the conversation has it the board may have noted a text it typed (it notes once herdr has
-/// taken it, which can wait for herdr).
+/// How much later than the conversation has it the board may have noted a text it typed (it notes once Tern has
+/// taken it, which can wait for Tern).
 const LATE_MS: i64 = 120_000;
 /// How much earlier than the conversation has it the board may have typed a text (a program that keeps what is typed
 /// while it works writes it down when it takes it). An older text with the same words was somebody else's.

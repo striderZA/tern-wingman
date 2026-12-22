@@ -16,8 +16,8 @@ use std::path::PathBuf;
 
 const HOUR_MS: i64 = 3_600_000;
 pub fn ended(t: &Task) -> bool { t.s("stage") == "done" || t.b("archivedAt") }
-/// Where a task's agent is: gone (no pane, its herdr session not running, so its panes went with it, or herdr says
-/// none is there), still open and at rest (with the pid of its pane's shell), or at work. What herdr cannot say is
+/// Where a task's agent is: gone (no pane, its Tern session not running, so its panes went with it, or Tern says
+/// none is there), still open and at rest (with the pid of its pane's shell), or at work. What Tern cannot say is
 /// at work.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Agent { Gone, Open(Option<i32>), Busy }
@@ -50,7 +50,7 @@ pub fn sweep_with(dry: bool) -> Value {
         let mut add = |what: &str, p: &std::path::Path, n: u64| { if n > 0 { went.push(json!({ "what": what, "path": p.display().to_string(), "bytes": n })); } };
         for t in &tasks {
             let there: Vec<PathBuf> = super::places_of(t).into_iter().filter(|p| p.is_dir()).collect();
-            if (there.is_empty() && !std::path::Path::new(t.s("worktree")).is_dir()) || !at_rest(t) { continue; } // herdr is asked only where there is something
+            if (there.is_empty() && !std::path::Path::new(t.s("worktree")).is_dir()) || !at_rest(t) { continue; } // Tern is asked only where there is something
             let shell = match agent_now(t) {
                 Agent::Gone => { for p in there { let n = remove(&p); add("temporary files of an ended task", &p, n); } None }
                 // Open at rest (`workspace.cleanup` off): all but its program's own folders, once nobody talked to it for an hour.
