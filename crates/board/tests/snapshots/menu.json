@@ -1,0 +1,1259 @@
+{
+  "main": {
+    "k": "col",
+    "p": {
+      "key": "page",
+      "gap": "md"
+    },
+    "c": [
+      {
+        "k": "row",
+        "p": {
+          "key": "head",
+          "justify": "between",
+          "align": "center",
+          "gap": "sm",
+          "wrap": true
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "Wingman",
+                  "s": "title"
+                },
+                {
+                  "t": "  "
+                },
+                {
+                  "t": "repo · 1 working · 2 waiting for you",
+                  "s": "muted"
+                }
+              ],
+              "key": "title"
+            }
+          },
+          {
+            "k": "row",
+            "p": {
+              "key": "end",
+              "gap": "sm",
+              "align": "center",
+              "wrap": true
+            },
+            "c": [
+              {
+                "k": "button",
+                "p": {
+                  "text": "Archive",
+                  "key": "k:archiveView",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:archiveView"
+                  },
+                  "keys": [
+                    "alt+a"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "By repo",
+                  "key": "k:byRepo",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:byRepo"
+                  },
+                  "keys": [
+                    "alt+s"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "All done",
+                  "key": "k:allDone",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:allDone"
+                  },
+                  "keys": [
+                    "alt+d"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "?",
+                  "key": "k:menu",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:menu"
+                  }
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "Delegate",
+                  "key": "k:delegate",
+                  "variant": "primary",
+                  "actions": {
+                    "click": "k:delegate"
+                  },
+                  "keys": [
+                    "ctrl+s"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "k": "stats",
+        "p": {
+          "items": [
+            {
+              "label": "Needs you",
+              "value": "1",
+              "tone": "error"
+            },
+            {
+              "label": "Ready",
+              "value": "1",
+              "tone": "success"
+            },
+            {
+              "label": "Working",
+              "value": "1",
+              "tone": "warning"
+            },
+            {
+              "label": "To do",
+              "value": "1"
+            }
+          ],
+          "key": "stats"
+        }
+      },
+      {
+        "k": "tabs",
+        "p": {
+          "key": "tabs",
+          "active": "show:0",
+          "items": [
+            {
+              "id": "show:0",
+              "label": "All 5"
+            },
+            {
+              "id": "show:1",
+              "label": "Needs you 1"
+            },
+            {
+              "id": "show:2",
+              "label": "Working 1"
+            },
+            {
+              "id": "show:3",
+              "label": "Ready 1"
+            },
+            {
+              "id": "show:4",
+              "label": "To do 1"
+            },
+            {
+              "id": "show:5",
+              "label": "Done 1"
+            },
+            {
+              "id": "show:6",
+              "label": "Automations 0"
+            },
+            {
+              "id": "show:7",
+              "label": "Pinned 0"
+            }
+          ]
+        }
+      },
+      {
+        "k": "row",
+        "p": {
+          "key": "body",
+          "align": "stretch",
+          "gap": "lg",
+          "wrap": true
+        },
+        "c": [
+          {
+            "k": "col",
+            "p": {
+              "key": "list",
+              "gap": "sm",
+              "grow": 1.0,
+              "min": {
+                "w": "46ch"
+              }
+            },
+            "c": [
+              {
+                "k": "table",
+                "p": {
+                  "key": "table",
+                  "selectable": true,
+                  "empty": "No tasks yet. Type one below and press enter.",
+                  "cols": [
+                    {
+                      "id": "n",
+                      "head": "#",
+                      "priority": 2.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "task",
+                      "head": "Task",
+                      "priority": 9.0,
+                      "grow": 2.0
+                    },
+                    {
+                      "id": "says",
+                      "head": "What it says",
+                      "priority": 3.0,
+                      "grow": 3.0
+                    },
+                    {
+                      "id": "stage",
+                      "head": "Stage",
+                      "priority": 8.0
+                    },
+                    {
+                      "id": "done",
+                      "head": "Progress",
+                      "priority": 4.0
+                    },
+                    {
+                      "id": "rev",
+                      "head": "R",
+                      "priority": 1.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "pr",
+                      "head": "PR",
+                      "priority": 1.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "age",
+                      "head": "Age",
+                      "align": "end",
+                      "priority": 5.0,
+                      "mono": true
+                    }
+                  ],
+                  "selected": "repo/2",
+                  "rows": [
+                    {
+                      "id": "head:machine",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ this-pc",
+                              "s": "strong"
+                            },
+                            {
+                              "t": ""
+                            }
+                          ],
+                          "tone": "muted"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "head:status\tneeds you",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ needs you",
+                              "s": "strong"
+                            },
+                            {
+                              "t": "  1",
+                              "s": "muted"
+                            }
+                          ],
+                          "tone": "error"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "repo/1",
+                      "cells": {
+                        "age": "4m ago",
+                        "done": "",
+                        "n": "#1",
+                        "pr": "",
+                        "rev": "",
+                        "says": [
+                          {
+                            "t": "Which colour should the header be?",
+                            "s": "muted"
+                          }
+                        ],
+                        "stage": {
+                          "badge": {
+                            "text": "asks you",
+                            "tone": "error",
+                            "title": "?"
+                          }
+                        },
+                        "task": {
+                          "text": "Ask which colour",
+                          "dot": "error",
+                          "title": "?"
+                        }
+                      },
+                      "menu": [
+                        "Stop",
+                        "Pin",
+                        "Archive",
+                        "Whole task",
+                        "Settings"
+                      ]
+                    },
+                    {
+                      "id": "head:status\tready to approve",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ ready to approve",
+                              "s": "strong"
+                            },
+                            {
+                              "t": "  1",
+                              "s": "muted"
+                            }
+                          ],
+                          "tone": "success"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "repo/2",
+                      "cells": {
+                        "age": "2m ago",
+                        "done": "",
+                        "n": "#2",
+                        "pr": "PR#18",
+                        "rev": "",
+                        "says": [
+                          {
+                            "t": "",
+                            "s": "muted"
+                          }
+                        ],
+                        "stage": {
+                          "badge": {
+                            "text": "ready to approve",
+                            "tone": "success",
+                            "title": "◆"
+                          }
+                        },
+                        "task": {
+                          "text": "Fix the login",
+                          "dot": "success",
+                          "title": "◆"
+                        }
+                      },
+                      "menu": [
+                        "Approve",
+                        "Stop",
+                        "Pin",
+                        "Archive",
+                        "Whole task",
+                        "Settings"
+                      ]
+                    },
+                    {
+                      "id": "head:status\tworking",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ working",
+                              "s": "strong"
+                            },
+                            {
+                              "t": "  1",
+                              "s": "muted"
+                            }
+                          ],
+                          "tone": "warning"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "repo/3",
+                      "cells": {
+                        "age": "10m",
+                        "done": {
+                          "meter": {
+                            "value": 0.4,
+                            "tone": "warning",
+                            "title": "40% · 12m left"
+                          }
+                        },
+                        "n": "#3",
+                        "pr": "",
+                        "rev": "",
+                        "says": [
+                          {
+                            "t": "Running the tests",
+                            "s": "muted"
+                          }
+                        ],
+                        "stage": {
+                          "badge": {
+                            "text": "working",
+                            "tone": "warning",
+                            "title": "◐"
+                          }
+                        },
+                        "task": {
+                          "text": "Tidy the docs",
+                          "dot": "warning",
+                          "title": "◐"
+                        }
+                      },
+                      "menu": [
+                        "Stop",
+                        "Pin",
+                        "Archive",
+                        "Whole task",
+                        "Settings"
+                      ]
+                    },
+                    {
+                      "id": "head:status\tto do",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ to do",
+                              "s": "strong"
+                            },
+                            {
+                              "t": "  1",
+                              "s": "muted"
+                            }
+                          ],
+                          "tone": "muted"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "repo/4",
+                      "cells": {
+                        "age": "1h ago",
+                        "done": "",
+                        "n": "#4",
+                        "pr": "",
+                        "rev": "",
+                        "says": [
+                          {
+                            "t": "",
+                            "s": "muted"
+                          }
+                        ],
+                        "stage": {
+                          "badge": {
+                            "text": "to do",
+                            "tone": "muted",
+                            "title": "○"
+                          }
+                        },
+                        "task": {
+                          "text": "Rename the hint line",
+                          "dot": "muted",
+                          "title": "○"
+                        }
+                      },
+                      "menu": [
+                        "Put an agent on it",
+                        "Remove",
+                        "Pin",
+                        "Archive",
+                        "Whole task",
+                        "Settings"
+                      ]
+                    },
+                    {
+                      "id": "head:status\tdone",
+                      "cells": {
+                        "task": {
+                          "text": [
+                            {
+                              "t": "▾ done",
+                              "s": "strong"
+                            },
+                            {
+                              "t": ""
+                            }
+                          ],
+                          "tone": "muted"
+                        }
+                      },
+                      "title": "Enter or a click folds it"
+                    },
+                    {
+                      "id": "note:10",
+                      "cells": {
+                        "task": [
+                          {
+                            "t": "↓ 1 done (alt+d shows them)",
+                            "s": "muted"
+                          }
+                        ]
+                      },
+                      "title": "Click to show them"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "k": "card",
+            "p": {
+              "key": "detail",
+              "tone": "success",
+              "head": "#2  Fix the login",
+              "meta": "ready to approve",
+              "min": {
+                "w": "44ch"
+              },
+              "max": {
+                "w": "56ch"
+              }
+            },
+            "c": [
+              {
+                "k": "button",
+                "p": {
+                  "text": "Approve",
+                  "key": "end",
+                  "variant": "primary",
+                  "actions": {
+                    "click": "k:yes"
+                  },
+                  "keys": [
+                    "ctrl+l"
+                  ]
+                }
+              },
+              {
+                "k": "kv",
+                "p": {
+                  "key": "kv",
+                  "items": [
+                    {
+                      "k": "State",
+                      "v": [
+                        {
+                          "t": "◆ ready to approve · 2m ago"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "On it",
+                      "v": [
+                        {
+                          "t": "omp"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "Change",
+                      "v": [
+                        {
+                          "t": "PR#18 · 3 files, +40 −2"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "k": "row",
+                "p": {
+                  "key": "bar",
+                  "gap": "sm",
+                  "wrap": true
+                },
+                "c": [
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Stop",
+                      "key": "k:stop",
+                      "variant": "danger",
+                      "actions": {
+                        "click": "k:stop"
+                      },
+                      "keys": [
+                        "ctrl+x"
+                      ]
+                    }
+                  },
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Pin",
+                      "key": "k:pin",
+                      "variant": "quiet",
+                      "actions": {
+                        "click": "k:pin"
+                      },
+                      "keys": [
+                        "ctrl+p"
+                      ]
+                    }
+                  },
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Archive",
+                      "key": "k:archive",
+                      "variant": "quiet",
+                      "actions": {
+                        "click": "k:archive"
+                      },
+                      "keys": [
+                        "ctrl+a"
+                      ]
+                    }
+                  },
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Whole task",
+                      "key": "k:panel",
+                      "variant": "quiet",
+                      "actions": {
+                        "click": "k:panel"
+                      },
+                      "keys": [
+                        "alt+t"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "dock": {
+    "k": "col",
+    "p": {
+      "key": "dock",
+      "gap": "sm"
+    },
+    "c": [
+      {
+        "k": "editor",
+        "p": {
+          "key": "draft",
+          "text": "",
+          "cursor": 0,
+          "placeholder": "New task… (enter adds it, ctrl+s adds it and puts an agent on it)",
+          "maxLines": 8
+        }
+      },
+      {
+        "k": "row",
+        "p": {
+          "key": "legend",
+          "justify": "between",
+          "align": "center",
+          "gap": "md"
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "↑ ↓",
+                  "s": "key"
+                },
+                {
+                  "t": " pick a key   ",
+                  "s": "muted"
+                },
+                {
+                  "t": "enter",
+                  "s": "key"
+                },
+                {
+                  "t": " press it   ",
+                  "s": "muted"
+                },
+                {
+                  "t": "esc",
+                  "s": "key"
+                },
+                {
+                  "t": " close the menu   ",
+                  "s": "muted"
+                }
+              ],
+              "key": "keys"
+            }
+          },
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "",
+                  "s": "muted"
+                }
+              ],
+              "key": "note"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "layer": {
+    "k": "col",
+    "p": {
+      "key": "layer"
+    },
+    "c": [
+      {
+        "k": "overlay",
+        "p": {
+          "key": "menu",
+          "head": "Menu for #2 \"Fix the login\"",
+          "modal": true,
+          "size": "lg",
+          "actions": {
+            "outside": "k:back"
+          }
+        },
+        "c": [
+          {
+            "k": "table",
+            "p": {
+              "key": "table",
+              "selectable": true,
+              "cols": [
+                {
+                  "id": "key",
+                  "head": "Key",
+                  "priority": 9.0,
+                  "mono": true
+                },
+                {
+                  "id": "does",
+                  "head": "Does",
+                  "priority": 9.0,
+                  "grow": 1.0
+                }
+              ],
+              "rows": [
+                {
+                  "id": "g:plain",
+                  "cells": {
+                    "key": [
+                      {
+                        "t": "plain keys",
+                        "s": "strong"
+                      }
+                    ]
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:up",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "move between tasks and headings",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "↑ ↓"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:fold",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "fold the heading; on a task's row, go to its heading",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "← →"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:pageUp",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "a page of tasks up or down (in the whole task: a page of its text)",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "pgup pgdn"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:filter",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "the next filter on top: all, coordinators, needs you, working, ready, to do, done, automations, pinned",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "tab"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:enter",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "send what is typed; else fold or unfold a heading",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "enter"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:talk",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "talk to this row's agent, and back to the top row's coordinator",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "space"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:back",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "back, one step at a time (as a popup, the board closes on the last one)",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "esc"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:menu",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "this menu",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "?"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:sayYes",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "answer a question: y yes, n or esc no (enter never confirms)",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "y  n"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "p:skill",
+                  "cells": {
+                    "does": [
+                      {
+                        "t": "typed first: pick a skill of whom you talk to",
+                        "s": "muted"
+                      }
+                    ],
+                    "key": "/"
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "g:ctrl",
+                  "cells": {
+                    "key": [
+                      {
+                        "t": "ctrl: does something",
+                        "s": "strong"
+                      }
+                    ]
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "m:0",
+                  "cells": {
+                    "does": "yes: approve the merge, say yes, retry, take it as it is",
+                    "key": "ctrl+l"
+                  }
+                },
+                {
+                  "id": "m:1",
+                  "cells": {
+                    "does": "send it back: tell the agent to fix it, or to continue",
+                    "key": "ctrl+r"
+                  }
+                },
+                {
+                  "id": "m:2",
+                  "cells": {
+                    "does": "put an agent on this task",
+                    "key": "ctrl+s"
+                  }
+                },
+                {
+                  "id": "m:3",
+                  "cells": {
+                    "does": "remove this task",
+                    "key": "ctrl+x"
+                  }
+                },
+                {
+                  "id": "m:4",
+                  "cells": {
+                    "does": "archive this task",
+                    "key": "ctrl+a"
+                  }
+                },
+                {
+                  "id": "m:5",
+                  "cells": {
+                    "does": "pin this task: a mark on its row, and under Pinned",
+                    "key": "ctrl+p"
+                  }
+                },
+                {
+                  "id": "m:6",
+                  "cells": {
+                    "does": "open its pull request in the browser",
+                    "key": "ctrl+d"
+                  }
+                },
+                {
+                  "id": "m:7",
+                  "cells": {
+                    "does": "this task's settings: see and change each one",
+                    "key": "ctrl+e"
+                  }
+                },
+                {
+                  "id": "m:8",
+                  "cells": {
+                    "does": "your own settings: what every task starts from",
+                    "key": ""
+                  }
+                },
+                {
+                  "id": "m:9",
+                  "cells": {
+                    "does": "undo",
+                    "key": "ctrl+z"
+                  }
+                },
+                {
+                  "id": "m:10",
+                  "cells": {
+                    "does": "find: show only the tasks that match",
+                    "key": "ctrl+f"
+                  }
+                },
+                {
+                  "id": "m:11",
+                  "cells": {
+                    "does": "twice: close the board",
+                    "key": "ctrl+c"
+                  }
+                },
+                {
+                  "id": "g:alt",
+                  "cells": {
+                    "key": [
+                      {
+                        "t": "alt: only shows or hides",
+                        "s": "strong"
+                      }
+                    ]
+                  },
+                  "disabled": true
+                },
+                {
+                  "id": "m:12",
+                  "cells": {
+                    "does": "hide the chat's latest message",
+                    "key": "alt+c"
+                  }
+                },
+                {
+                  "id": "m:13",
+                  "cells": {
+                    "does": "scroll the chat's message up",
+                    "key": "alt+k"
+                  }
+                },
+                {
+                  "id": "m:14",
+                  "cells": {
+                    "does": "scroll the chat's message down",
+                    "key": "alt+j"
+                  }
+                },
+                {
+                  "id": "m:15",
+                  "cells": {
+                    "does": "hide the side panel: this task, beside the list",
+                    "key": "alt+p"
+                  }
+                },
+                {
+                  "id": "m:16",
+                  "cells": {
+                    "does": "show the whole task, full screen",
+                    "key": "alt+t"
+                  }
+                },
+                {
+                  "id": "m:17",
+                  "cells": {
+                    "does": "show the archive",
+                    "key": "alt+a"
+                  }
+                },
+                {
+                  "id": "m:18",
+                  "cells": {
+                    "does": "group by repo: see which repo each task is in",
+                    "key": "alt+s"
+                  }
+                },
+                {
+                  "id": "m:19",
+                  "cells": {
+                    "does": "show all done",
+                    "key": "alt+d"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "On a row",
+                  "s": "strong"
+                }
+              ],
+              "key": "marks-head"
+            }
+          },
+          {
+            "k": "kv",
+            "p": {
+              "key": "marks",
+              "items": [
+                {
+                  "k": "◐",
+                  "v": [
+                    {
+                      "t": "an agent works"
+                    }
+                  ]
+                },
+                {
+                  "k": "◑",
+                  "v": [
+                    {
+                      "t": "its reviewer works"
+                    }
+                  ]
+                },
+                {
+                  "k": "◇",
+                  "v": [
+                    {
+                      "t": "the board's own step: it checks, waits for GitHub, merges"
+                    }
+                  ]
+                },
+                {
+                  "k": "◷",
+                  "v": [
+                    {
+                      "t": "queued: it waits for a free slot or for other tasks"
+                    }
+                  ]
+                },
+                {
+                  "k": "◆",
+                  "v": [
+                    {
+                      "t": "ready to approve"
+                    }
+                  ]
+                },
+                {
+                  "k": "✓",
+                  "v": [
+                    {
+                      "t": "done"
+                    }
+                  ]
+                },
+                {
+                  "k": "○",
+                  "v": [
+                    {
+                      "t": "to do"
+                    }
+                  ]
+                },
+                {
+                  "k": "?",
+                  "v": [
+                    {
+                      "t": "asks you"
+                    }
+                  ]
+                },
+                {
+                  "k": "!",
+                  "v": [
+                    {
+                      "t": "asks for your OK"
+                    }
+                  ]
+                },
+                {
+                  "k": "@",
+                  "v": [
+                    {
+                      "t": "needs a login"
+                    }
+                  ]
+                },
+                {
+                  "k": "✗",
+                  "v": [
+                    {
+                      "t": "went wrong"
+                    }
+                  ]
+                },
+                {
+                  "k": "R#2",
+                  "v": [
+                    {
+                      "t": "the review it is on or last had"
+                    }
+                  ]
+                },
+                {
+                  "k": "PR#16",
+                  "v": [
+                    {
+                      "t": "its pull request: green when its checks pass, red when they fail"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "k": "row",
+            "p": {
+              "key": "end",
+              "gap": "sm"
+            },
+            "c": [
+              {
+                "k": "button",
+                "p": {
+                  "text": "Press it",
+                  "key": "k:enter",
+                  "variant": "primary",
+                  "actions": {
+                    "click": "k:enter"
+                  },
+                  "keys": [
+                    "enter"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "Close",
+                  "key": "k:back",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:back"
+                  },
+                  "keys": [
+                    "esc"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

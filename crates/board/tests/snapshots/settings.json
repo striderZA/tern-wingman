@@ -1,0 +1,293 @@
+{
+  "main": {
+    "k": "col",
+    "p": {
+      "key": "page",
+      "gap": "md"
+    },
+    "c": [
+      {
+        "k": "row",
+        "p": {
+          "key": "head",
+          "justify": "between",
+          "align": "center"
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "Settings · #3 \"Tidy the docs\"",
+                  "s": "title"
+                }
+              ],
+              "key": "title"
+            }
+          },
+          {
+            "k": "row",
+            "p": {
+              "key": "end",
+              "gap": "sm"
+            },
+            "c": [
+              {
+                "k": "button",
+                "p": {
+                  "text": "Put back",
+                  "key": "k:putBack",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:putBack"
+                  },
+                  "keys": [
+                    "ctrl+u"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "Back",
+                  "key": "back",
+                  "variant": "primary",
+                  "actions": {
+                    "click": "back"
+                  },
+                  "keys": [
+                    "esc"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "k": "text",
+        "p": {
+          "spans": [
+            {
+              "t": "worker.agent: type a value, then enter",
+              "s": "muted"
+            }
+          ],
+          "key": "line"
+        }
+      },
+      {
+        "k": "col",
+        "p": {
+          "key": "list",
+          "grow": 1.0,
+          "basis": 0.0
+        },
+        "c": [
+          {
+            "k": "table",
+            "p": {
+              "key": "table",
+              "selectable": true,
+              "empty": "Reading the settings…",
+              "cols": [
+                {
+                  "id": "name",
+                  "head": "Setting",
+                  "priority": 9.0,
+                  "grow": 2.0
+                },
+                {
+                  "id": "value",
+                  "head": "Value",
+                  "priority": 8.0,
+                  "grow": 3.0
+                },
+                {
+                  "id": "kind",
+                  "head": "Changes by",
+                  "priority": 3.0
+                },
+                {
+                  "id": "from",
+                  "head": "",
+                  "priority": 5.0
+                }
+              ],
+              "rows": [
+                {
+                  "id": "set:0",
+                  "cells": {
+                    "from": {
+                      "badge": {
+                        "text": "built in",
+                        "tone": "muted"
+                      }
+                    },
+                    "kind": [
+                      {
+                        "t": "typed · worker.agent",
+                        "s": "muted"
+                      }
+                    ],
+                    "name": [
+                      {
+                        "t": "Agent's program"
+                      }
+                    ],
+                    "value": [
+                      {
+                        "t": "omp",
+                        "s": "mono"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "set:1",
+                  "cells": {
+                    "from": {
+                      "badge": {
+                        "text": "set here",
+                        "tone": "accent"
+                      }
+                    },
+                    "kind": [
+                      {
+                        "t": "typed · review.rounds",
+                        "s": "muted"
+                      }
+                    ],
+                    "name": [
+                      {
+                        "t": "* Rounds by itself"
+                      }
+                    ],
+                    "value": [
+                      {
+                        "t": "5",
+                        "s": "mono"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "set:2",
+                  "cells": {
+                    "from": {
+                      "badge": {
+                        "text": "built in",
+                        "tone": "muted"
+                      }
+                    },
+                    "kind": [
+                      {
+                        "t": "choice · merge.by",
+                        "s": "muted"
+                      }
+                    ],
+                    "name": [
+                      {
+                        "t": "Merged by"
+                      }
+                    ],
+                    "value": [
+                      {
+                        "t": "you",
+                        "s": "mono"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "selected": "set:0"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "dock": {
+    "k": "col",
+    "p": {
+      "key": "dock",
+      "gap": "sm"
+    },
+    "c": [
+      {
+        "k": "editor",
+        "p": {
+          "key": "draft",
+          "text": "",
+          "cursor": 0,
+          "placeholder": "Pick a row, then enter to change it",
+          "maxLines": 8
+        }
+      },
+      {
+        "k": "row",
+        "p": {
+          "key": "legend",
+          "justify": "between",
+          "align": "center",
+          "gap": "md"
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "↑ ↓",
+                  "s": "key"
+                },
+                {
+                  "t": " move   ",
+                  "s": "muted"
+                },
+                {
+                  "t": "enter",
+                  "s": "key"
+                },
+                {
+                  "t": " change   ",
+                  "s": "muted"
+                },
+                {
+                  "t": "ctrl+u",
+                  "s": "key"
+                },
+                {
+                  "t": " put back   ",
+                  "s": "muted"
+                },
+                {
+                  "t": "esc",
+                  "s": "key"
+                },
+                {
+                  "t": " back   ",
+                  "s": "muted"
+                }
+              ],
+              "key": "keys"
+            }
+          },
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "",
+                  "s": "muted"
+                }
+              ],
+              "key": "note"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

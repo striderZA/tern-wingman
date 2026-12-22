@@ -650,6 +650,7 @@ dependencies = [
  "tern-sdk",
  "tw-core",
  "tw-flow",
+ "unicode-segmentation",
 ]
 
 [[package]]

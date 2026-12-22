@@ -1,0 +1,89 @@
+{
+  "k": "col",
+  "p": {
+    "key": "dock",
+    "gap": "sm"
+  },
+  "c": [
+    {
+      "k": "editor",
+      "p": {
+        "key": "draft",
+        "text": "look at [Image 1] now",
+        "cursor": 21,
+        "placeholder": "New task… (enter adds it, ctrl+s adds it and puts an agent on it)",
+        "maxLines": 8,
+        "decor": [
+          {
+            "from": 8,
+            "to": 17,
+            "s": "accent strong"
+          }
+        ]
+      }
+    },
+    {
+      "k": "row",
+      "p": {
+        "key": "legend",
+        "justify": "between",
+        "align": "center",
+        "gap": "md"
+      },
+      "c": [
+        {
+          "k": "text",
+          "p": {
+            "spans": [
+              {
+                "t": "enter",
+                "s": "key"
+              },
+              {
+                "t": " add it as a task   ",
+                "s": "muted"
+              },
+              {
+                "t": "ctrl+s",
+                "s": "key"
+              },
+              {
+                "t": " add it and put an agent on it   ",
+                "s": "muted"
+              },
+              {
+                "t": "shift+enter",
+                "s": "key"
+              },
+              {
+                "t": " new line   ",
+                "s": "muted"
+              },
+              {
+                "t": "esc",
+                "s": "key"
+              },
+              {
+                "t": " put away   ",
+                "s": "muted"
+              }
+            ],
+            "key": "keys"
+          }
+        },
+        {
+          "k": "text",
+          "p": {
+            "spans": [
+              {
+                "t": "",
+                "s": "muted"
+              }
+            ],
+            "key": "note"
+          }
+        }
+      ]
+    }
+  ]
+}
