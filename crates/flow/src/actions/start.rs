@@ -23,6 +23,7 @@ const FRESH: &[&str] = &[
     "cleaned",
     "worktree",
     "branch",
+    "ownBranch",
     "from",
     "fromNamed",
     "baseSha",
