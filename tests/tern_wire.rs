@@ -120,6 +120,21 @@ fn two_board_blocks_keep_their_own_state_and_a_closed_one_is_forgotten() {
     assert_eq!(h.join().unwrap(), 0);
 }
 #[test]
+fn closing_a_board_asks_for_its_own_pane_even_when_another_board_opened_later() {
+    let w = world();
+    let (mut p, h) = start(opts(false));
+    hello(&mut p);
+    let root = w.root.display().to_string();
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "7" }));
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "8" }));
+    while p.next(500).is_some() {}
+    for _ in 0..2 { p.send(json!({ "t": "key", "key": { "name": "c", "text": null, "ctrl": true, "alt": false, "shift": false, "meta": false }, "window": "", "pane": "7" })); }
+    let req = p.until("req", 5000).expect("the board asks its pane to close");
+    assert_eq!((req.s("op"), req.at("params").s("pane")), ("block.exit", "7"));
+    p.close();
+    h.join().unwrap();
+}
+#[test]
 fn requests_wait_for_their_own_answer_whatever_the_order() {
     let _w = world();
     let h = host(|op, _| { if op == "slow" { std::thread::sleep(std::time::Duration::from_millis(200)); } Ok(json!({ "op": op })) });
