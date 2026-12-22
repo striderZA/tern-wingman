@@ -92,6 +92,34 @@ fn a_task_typed_in_the_dock_appears_in_the_table() {
     assert_eq!(h.join().unwrap(), 0);
 }
 #[test]
+fn two_board_blocks_keep_their_own_state_and_a_closed_one_is_forgotten() {
+    let w = world();
+    let (mut p, h) = start(opts(false));
+    hello(&mut p);
+    let root = w.root.display().to_string();
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "7" }));
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "8" }));
+    let key_to = |p: &Wire, pane: &str, name: &str, text: Option<&str>| p.send(json!({ "t": "key", "key": { "name": name, "text": text, "ctrl": false, "alt": false, "shift": false, "meta": false }, "window": "", "pane": pane }));
+    for c in "Only in eight".chars() { key_to(&p, "8", &c.to_string(), Some(&c.to_string())); }
+    key_to(&p, "8", "enter", None);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut in8 = false;
+    while !in8 && std::time::Instant::now() < until {
+        let Some(v) = p.until("view", 2000) else { continue };
+        if v.s("pane") == "8" { in8 |= v.at("view").to_string().contains("\"Only in eight\""); }
+    }
+    assert!(in8, "the task is a row of board 8");
+    // Board 8's keys were never board 7's draft; once 7 is closed, nothing of it is sent.
+    while p.next(500).is_some() {}
+    p.send(json!({ "t": "close", "pane": "7" }));
+    key_to(&p, "7", "y", Some("y"));
+    let mut later = false;
+    while let Some(v) = p.next(600) { if v.s("t") == "view" && v.s("pane") == "7" { later = true; } }
+    assert!(!later, "a closed board's keys are dropped and it gets no more views");
+    p.close();
+    assert_eq!(h.join().unwrap(), 0);
+}
+#[test]
 fn requests_wait_for_their_own_answer_whatever_the_order() {
     let _w = world();
     let h = host(|op, _| { if op == "slow" { std::thread::sleep(std::time::Duration::from_millis(200)); } Ok(json!({ "op": op })) });
