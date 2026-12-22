@@ -93,3 +93,26 @@ pub fn as_row(t: &Obj) -> Obj {
     r.put("at", at);
     r
 }
+
+/// A task as the board reads it: what `state::show` says of it (state, kind, the words of its row), written on it. An
+/// agent's turn is read from the Tern layer's agent record (`live_of`); no other stage needs the agent.
+pub fn read(t: &Obj, now: i64) -> Obj {
+    let live = if t.s("stage") == "working" && crate::flow::task::is_agent_task(t) { crate::flow::task::live_of(t) } else { Value::Null };
+    let s = crate::state::show(t, &live, now);
+    let mut r = t.clone();
+    r.put("state", s.state);
+    r.put("kind", s.kind.map(Value::from).unwrap_or(Value::Null));
+    r.put("note", s.msg);
+    r.put("shownApp", s.app);
+    r.put("progress", s.progress.map(Value::from).unwrap_or(Value::Null));
+    r.put("eta", s.eta.map(Value::from).unwrap_or(Value::Null));
+    r.put("plain", s.plain);
+    r
+}
+/// Every task of this machine as a row of the screen (`read`, then `as_row`).
+pub fn rows(include_archived: bool) -> Vec<Obj> {
+    let now = crate::clock::now();
+    let mut rows: Vec<Obj> = crate::store::tasks::list(crate::store::tasks::ListOpts { include_archived, ..Default::default() }).iter().map(|t| as_row(&read(t, now))).collect();
+    super::queue::number(&mut rows);
+    rows
+}

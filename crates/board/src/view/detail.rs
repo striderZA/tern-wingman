@@ -142,5 +142,22 @@ pub fn heading_card(s: &State) -> Option<Node<()>> {
     let h = crate::board::update::heads::selected(s)?;
     let crate::board::state::Row::Head { name, machine, .. } = h else { return None };
     let title = if *machine { crate::board::update::heads::label(s) } else { crate::shown::words::repo_label(name) };
-    Some(ui::card().key("detail").head(title).meta("heading").child(ui::text(muted(format!("{} folds and unfolds it. {} puts you in its settings.", key_name("enter"), key_name("settings")))).key("body")).into())
+    let mut c = ui::card().key("detail").head(title).meta("heading").child(ui::text(muted(format!("{} folds and unfolds it. {} puts you in its settings.", key_name("enter"), key_name("settings")))).key("body"));
+    // A heading with a coordinator (the machine's top row, a repo's heading): how it stands and what it last said.
+    if let Some(to) = crate::board::update::heads::coordinator_of(s) { c = c.child(coordinator(s, &to)); }
+    Some(c.into())
+}
+/// A coordinator as a card part: its state, its program, what it asks you or last said, and the keys that talk to it.
+fn coordinator(s: &State, to: &str) -> Node<()> {
+    let line = s.data.coords.iter().find(|c| c.to == to).cloned().unwrap_or_else(|| crate::board::data::CoLine { to: to.into(), name: if to.is_empty() { crate::status_words::COORDINATOR.into() } else { format!("{} coordinator", to.strip_prefix("project:").unwrap_or(to)) }, state: "none".into(), ..Default::default() });
+    let mut kv = ui::kv().key("coordinator").item("Coordinator", ui::span(line.name.clone()));
+    kv = kv.item("State", ui::span(crate::status_words::coordinator_stands(&line.state, &line.error)));
+    if !line.kind.is_empty() { kv = kv.item("Program", ui::span(line.kind.clone())); }
+    if line.queue > 0 { kv = kv.item("Waiting", ui::span(format!("{} message{} not typed in yet", line.queue, if line.queue == 1 { "" } else { "s" }))); }
+    if !line.error.is_empty() { kv = kv.item("Error", ui::span(line.error.clone()).style("error")); }
+    let said = if !line.asks.is_empty() { line.asks.clone() } else { line.said.clone() };
+    let mut col = ui::col().key("coordinator-part").gap("xs").child(kv);
+    if !said.trim().is_empty() { col = col.child(ui::md(said).key("coordinator-said")); }
+    col = col.child(ui::text(muted(format!("{} talks to it, {} goes into it, {} hides its message.", key_name("talk"), key_name("open"), key_name("chatMessage")))).key("coordinator-keys"));
+    col.into()
 }

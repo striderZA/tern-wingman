@@ -31,8 +31,23 @@ pub fn transcript(kind: &str, session: &str, cwd: &Path) -> Option<PathBuf> {
     let want = format!("_{session}.jsonl");
     find_file(&super::skills::omp::agent_dir(&crate::store::files::user_home(), cwd).join("sessions"), &|n| n.ends_with(&want), 1).into_iter().next()
 }
-/// omp names its conversations by the id it is given, and the hook tells which one ended: none is searched for.
-pub fn latest_session(_kind: &str, _cwd: &Path, _since: i64, _was: Option<&Path>) -> Option<String> { None }
+/// The conversation an omp in this folder is in now: the newest saved one that began or changed since `since`, whose own
+/// header names the folder. That is how the board follows a coordinator's `/new` (omp opens a new file; the id it was given
+/// is the old one). Side files (`__advisor.jsonl`) are not conversations.
+pub fn latest_session(kind: &str, cwd: &Path, since: i64, _was: Option<&Path>) -> Option<String> {
+    if kind != "omp" { return None; }
+    let same = |a: &str, b: &str| a.replace('/', "\\").trim_end_matches('\\').eq_ignore_ascii_case(b.replace('/', "\\").trim_end_matches('\\'));
+    let is_chat = |n: &str| n.strip_suffix(".jsonl").and_then(|x| x.rsplit_once('_')).is_some_and(|(t, id)| !t.is_empty() && id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+    let want = cwd.display().to_string();
+    for f in find_file(&super::skills::omp::agent_dir(&crate::store::files::user_home(), cwd).join("sessions"), &is_chat, 1) {
+        let at = std::fs::metadata(&f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+        if at.map(|m| m < since).unwrap_or(true) { break; }
+        let head = super::read_turn::head_of(&f, 4096);
+        let Some(h) = head.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).find(|v| v["type"] == "session") else { continue };
+        if h["cwd"].as_str().is_some_and(|c| same(c, &want)) { return h["id"].as_str().map(String::from); }
+    }
+    None
+}
 pub fn find_session(kind: &str, cwd: &Path, since: i64, needle: &str) -> Option<String> { find_session_but(kind, cwd, since, needle, "") }
 pub fn find_session_but(_kind: &str, _cwd: &Path, _since: i64, _needle: &str, _but: &str) -> Option<String> { None }
 pub fn resume_args(kind: &str, id: &str) -> Vec<String> { super::kinds::kind(kind).map(|a| fill(a.resume, id)).unwrap_or_default() }

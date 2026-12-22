@@ -1,7 +1,8 @@
 //! The `tern-wingman` program. Only what the Tern plugin and a task's agent run lives here: `serve` (the plugin's
 //! child: the board, the keeper and the way to Tern), `exec` (a launcher left from the first design; the board's tabs now start omp itself), `turn-ended`
 //! (the agent's turn-end report), `run` (a detached job of the flow) and `plugin write` (the plugin package, for
-//! `tern plugin link`). Every other command of the board is a later step.
+//! `tern plugin link`). Every other command is the CLI (src/cli).
+use tern_wingman::cli;
 use std::io::Write;
 use tw_board::serve::{run, Opts};
 
@@ -33,8 +34,9 @@ fn main() {
         Some("turn-ended") => { tw_flow::turn::turn_ended(&flag(&a, "--id"), &flag(&a, "--role"), &flag(&a, "--token"), flag(&a, "--round").parse().unwrap_or(0), &a[1..]); 0 }
         Some("run") if a.len() >= 3 => tw_flow::jobs::run_job(&a[1], &a[2], &a[3..]),
         Some("plugin") if a.get(1).map(String::as_str) == Some("write") && a.len() == 3 => match write_plugin(&a[2]) { Ok(()) => 0, Err(e) => { eprintln!("tern-wingman: {e}"); 1 } },
-        Some("--version") | Some("version") => { println!("tern-wingman {}", tw_core::store::files::VERSION); 0 }
-        _ => { eprintln!("usage: tern-wingman serve | exec <name> | turn-ended --id I --role R --token T | run <job> <id> | plugin write <dir>"); 2 }
+        Some("--version") => { println!("tern-wingman {}", tw_core::store::files::VERSION); 0 }
+        Some(_) => cli::main(a),
+        None => { print!("{}", cli::help::HELP); 2 }
     };
     let _ = std::io::stdout().flush();
     std::process::exit(code);

@@ -6,6 +6,7 @@ pub mod actions;
 pub mod after;
 pub mod attempts;
 pub mod automations;
+pub mod coordinator;
 pub mod delegate;
 pub mod exec;
 pub mod finish;

@@ -1,0 +1,191 @@
+//! The commands on tasks and settings: each returns what --json prints and what a person reads.
+use super::flags::{pick_choices, Args};
+use super::{caller, context_folder};
+use tw_flow::actions::{archive, archive_done, archive_project, filing, finish_line, settings::{settings_command, Where}, start, talk};
+use tw_flow::board::keys::key_name;
+use tw_flow::err::Res;
+fn board(include_archived: bool) -> Vec<Obj> { tw_flow::shown::states::rows(include_archived) }
+use tw_flow::tern::cli::current_session as current_socket;
+use tw_flow::json::*;
+use tw_flow::research::is_research;
+use tw_flow::shown::queue::{queued, tag as queue_tag, words as queue_words};
+use tw_flow::store::{keys::{repo_keys, tag_of}, reviews::{current_review, review_round}, tasks::find, titles::title_note};
+
+/// One task of `list`: named by its key (`HSW-134`), in a column of its own.
+fn line(t: &Obj, keys: &tw_flow::store::keys::Keys) -> String {
+    format!("{:<9} {:<8}{}{}  {}{}{}{}", tw_flow::store::keys::say_id(t.s("id"), keys), t.t("state"), if t.b("kind") { format!(" {}", t.s("kind")) } else { String::new() }, if t.b("shownApp") { format!(" [{}]", t.s("shownApp")) } else { String::new() },
+        t.s("title"), if t.b("chatOnly") { " [chat]" } else if t.b("research") { " [research]" } else { "" }, if queued(t) { format!("  · {}", queue_words(t)) } else if !tw_flow::after::todo_line(t).is_empty() { format!("  · {}", tw_flow::after::todo_line(t)) } else if t.b("note") { format!("  · {}", t.s("note")) } else { String::new() }, if t.b("archivedAt") { "  (archived)" } else { "" })
+}
+fn brief(t: &Obj) -> Value {
+    let mut o = obj(json!({ "id": t.at("id"), "state": t.at("state"), "kind": t.at("kind"), "app": t.at("shownApp"), "title": t.at("title"), "msg": t.at("note"), "stage": t.at("stage"), "progress": t.at("progress"), "eta": t.at("eta") }));
+    if t.b("pr") { o.put("pr", t.at("pr").clone()); }
+    if t.b("research") { o.put("research", t.at("research").clone()); }
+    if t.b("chatOnly") { o.put("chat", true); }
+    if !queue_tag(t).is_empty() { o.put("queue", t.i("queuePlace")); } // its place in the queue for a free slot: 1 gets the next
+    if t.b("archivedAt") { o.put("archivedAt", t.at("archivedAt").clone()); }
+    if let Some(rv) = current_review(t) { o.put("review", rv.clone()); }
+    if review_round(t) > 0 { o.put("reviewRound", review_round(t)); }
+    o.retain(|k, v| !v.is_null() && !(k == "app" && *v == json!("")));
+    Value::Object(o)
+}
+fn shown_of(id: &str) -> Value { board(true).into_iter().find(|t| t.s("id") == id).map(|t| brief(&t)).unwrap_or(Value::Null) }
+
+pub fn command(cmd: &str, a: &Args) -> Res<(Value, String)> {
+    let (pos, flags) = (&a.pos, &a.flags);
+    let need = |n: usize, what: &str| -> Res<String> { match pos.get(n).filter(|s| !s.is_empty()) { Some(s) => Ok(s.clone()), None => tw_flow::fail!("{cmd} needs {what}. Try: tern-wingman help") } };
+    let rest = |n: usize| pos.iter().skip(n).cloned().collect::<Vec<_>>().join(" ");
+    let flag = |k: &str| flags.get(k).filter(|v| !matches!(v, Value::Bool(_))).map(text);
+    let here = context_folder();
+    let said = |r: finish_line_said::Said| (shown_of(r.task.s("id")), r.msg);
+    let me = caller();
+    let out = match cmd {
+        "add" | "new" => {
+            need(1, "a title")?;
+            let (settings, research) = pick_choices(flags); // the task's own from the start, an agent on it or not
+            let from = me.as_ref().map(|c| c.0.t("id")).unwrap_or_default();
+            // What it is to wait for is checked before it is added: a refused --after adds nothing.
+            let after = flag("after").map(|r| tw_flow::after::checked(None, &tw_flow::after::refs_of(&r))).transpose()?;
+            let opts = filing::AddOpts { description: flag("desc").or_else(|| flag("description")).unwrap_or_default(), repo: flag("repo").unwrap_or_default(), research, settings, from };
+            let t = filing::add(&here, &rest(1), opts)?;
+            // Added by the Coordinator from a message the human sent with the start key: delegated here, flag or no flag.
+            let mut tab = false;
+            if !flags.b("delegate") { tab = tw_flow::coordinator::requests::tab_turn(); }
+            let after = after.filter(|d| !d.is_empty());
+            if let Some(d) = &after { tw_flow::store::tasks::set(t.s("id"), json!({ "after": d }))?; }
+            let on = if flags.b("delegate") || tab {
+                let d = start::delegate(t.s("id"), vec![])?;
+                let how = tw_flow::after::waiting_words(&d).map(|w| format!(", it {w}")).unwrap_or_else(|| ", an agent is on it".into());
+                format!("{how}{}", if tab { format!(" (the message was sent with {})", key_name("delegate")) } else { String::new() })
+            } else if let Some(d) = &after { format!(", it will wait for {} to be done once it is delegated", tw_flow::after::names(d)) } else { String::new() };
+            (shown_of(t.s("id")), format!("{}: added{}{on}{}", t.s("id"), if tw_flow::chat_only::is_chat(&t) { " as chat only" } else if is_research(&t) { " as research only" } else { "" }, title_note(&rest(1))))
+        }
+        "list" | "ls" if flags.b("pinned") => { let keys = repo_keys(); super::pins::list(board(true), &|t| line(t, &keys), &brief) }
+        "list" | "ls" => {
+            let q = flag("query").unwrap_or_default().trim().to_lowercase(); // a task is found by its number and its tag too: 134, #134, hsw-134
+            let keys = repo_keys();
+            let all: Vec<Obj> = board(true).into_iter().filter(|t| if flags.b("archived") { t.b("archivedAt") } else { flags.b("all") || !q.is_empty() || !t.b("archivedAt") })
+                .filter(|t| q.is_empty() || format!("{} #{} {} {} {} {} {} {}", tag_of(t.s("id"), &keys), t.t("n"), t.s("id"), t.s("title"), t.s("note"), t.t("state"), t.s("shownApp"), t.s("description")).to_lowercase().contains(&q)).collect();
+            let (v, text) = (Value::Array(all.iter().map(brief).collect()), if all.is_empty() { "No tasks.".into() } else { all.iter().map(|t| line(t, &keys)).collect::<Vec<_>>().join("\n") });
+            (v, text)
+        }
+        // Suggested tasks were taken out of the board. An agent started before that is told so in a plain sentence.
+        "suggest" | "suggestions" | "accept" | "dismiss" => tw_flow::fail!("There is no \"{cmd}\" command any more: suggested tasks were removed from the board. Mention work you came across outside your task in a short \"Also noticed\" list in your closing note or your report, and carry on with your own task."),
+        "report" => {
+            let who = me.clone();
+            let me = who.clone().filter(|c| c.1 == "agent").map(|c| c.0);
+            if pos.get(1).is_none() && flags.b("title") && me.is_none() {
+                let title = flag("title").unwrap_or_default();
+                let t = filing::add(&here, &title, filing::AddOpts { description: flag("msg").or_else(|| flag("desc")).unwrap_or_default(), repo: flag("repo").unwrap_or_default(), ..Default::default() })?;
+                return Ok((shown_of(t.s("id")), format!("{}: added{}", t.s("id"), title_note(&title))));
+            }
+            let id = pos.get(1).cloned().or_else(|| me.as_ref().map(|m| m.t("id"))).ok_or_else(|| tw_flow::err::Error::from("report needs an id, or --title to add a new task."))?;
+            let target = find(&id)?;
+            // Run from the task's own agent's or reviewer's pane: it may not mark its own task done (filing.rs).
+            let own = who.filter(|c| c.0.s("id") == target.s("id")).map(|c| c.1).unwrap_or("");
+            let mine = own == "agent";
+            let t = filing::report(target.s("id"), filing::Report { state: flag("state").unwrap_or_default(), kind: flag("kind").unwrap_or_default(), msg: flag("msg").unwrap_or_default(), title: flag("title").unwrap_or_default(), progress: flags.get("progress").cloned(), eta: flags.get("eta").cloned(), own })?;
+            let what = [flag("title").map(|_| "title".to_string()), flag("state")].into_iter().flatten().collect::<Vec<_>>().join(", ");
+            let text = if mine && flag("state").as_deref() == Some("blocked") { "Reported: you are waiting, not finished, so no check and no review follow this stop. Stop now; the human's answer arrives as your next message.".to_string() }
+                else { format!("{}: updated{}{}", t.s("id"), if what.is_empty() { String::new() } else { format!(" ({what})") }, flag("title").map(|x| title_note(&x)).unwrap_or_default()) };
+            (shown_of(t.s("id")), text)
+        }
+        "describe" => { let t = filing::describe(&need(1, "an id")?, &rest(2))?; (shown_of(t.s("id")), format!("{}: updated (description)", t.s("id"))) }
+        "rename" => { let t = filing::rename(&need(1, "an id")?, &rest(2))?; (shown_of(t.s("id")), format!("{}: updated (title)", t.s("id"))) }
+        "delegate" => {
+            let (mut settings, research) = pick_choices(flags);
+            if let Some(r) = research { settings.push(("research.only".into(), json!(r))); }
+            let wait = tw_flow::after::Wait { after: flag("after").map(|r| tw_flow::after::refs_of(&r)), now: flags.b("now") };
+            let t = start::delegate_with(&need(1, "an id")?, settings, wait)?;
+            let how = if let Some(w) = tw_flow::after::waiting_words(&t) { format!("delegated, it {w}") }
+                else if t.s("stage") == "attempts" { format!("started, {} attempts at once ({})", t.arr("attempts").len(), t.arr("attempts").iter().map(|x| format!("{} {}", x.s("letter"), x.s("agent"))).collect::<Vec<_>>().join(", ")) }
+                else if t.s("stage") == "queued" { format!("started, {}", queue_words(&t)) } else { "started, an agent is on it".into() };
+            (shown_of(t.s("id")), format!("{}: {how}", t.s("id")))
+        }
+        "after" => {
+            let refs = if flags.b("clear") { Some(vec![]) } else if pos.len() > 2 { Some(tw_flow::after::refs_of(&rest(2))) } else { None };
+            let (t, msg) = tw_flow::after::change::change(&need(1, "an id")?, refs)?;
+            (shown_of(t.s("id")), msg)
+        }
+        "tell" => { let id = need(1, "an id")?; need(2, "the text")?; said(talk::reply(&id, &rest(2), talk::asker())?) }
+        "stop" => { let s = talk::stop(&need(1, "an id")?)?; (shown_of(s.task.s("id")), talk::stopped(&format!("{}: stopped", s.task.s("id")), &s.msg)) }
+        "start" => { let t = filing::start_human(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: in progress", t.s("id"))) }
+        "pick" => said(tw_flow::attempts::settle::pick(&need(1, "an id")?, &pos.get(2).cloned().unwrap_or_default())?),
+        "approve" => said(finish_line::approve(&need(1, "an id")?, None, flags.at("anyway") == &json!(true))?),
+        "review" => said(finish_line::send_review(&need(1, "an id")?)?),
+        "retry" => said(finish_line::send_error_noted(&need(1, "an id")?, &rest(2))?),
+        "fix" => said(finish_line::send_failure(&need(1, "an id")?)?),
+        "finish" => said(finish_line::finish_anyway(&need(1, "an id")?)?),
+        "details" => { let d = tidy(finish_line::details(&need(1, "an id")?)?); let s = serde_json::to_string_pretty(&d).unwrap_or_default(); (d, s) }
+        // A task or a project (cli/pins.rs).
+        "pin" | "unpin" => super::pins::command(cmd, pos, flags, &shown_of)?,
+        // A round of work is over: every done task of a repo (or of every repo) in one go.
+        "archive" if flags.b("done") => {
+            if pos.len() > 1 { tw_flow::fail!("archive --done takes no id: it archives every done task (of --repo NAME). Try: tern-wingman help"); }
+            if flags.has("repo") && flag("repo").is_none() { tw_flow::fail!("--repo needs a repo's name: tern-wingman archive --done --repo NAME"); }
+            let r = archive_done::archive_done(flag("repo").as_deref())?;
+            (r.json(), r.said)
+        }
+        // A whole project, with its tasks: put away, and brought back as it was.
+        "archive" | "restore" | "unarchive" if flags.has("repo") => {
+            if pos.len() > 1 { tw_flow::fail!("{cmd} --repo NAME takes no id: it {cmd}s the whole project. Try: tern-wingman help"); }
+            let Some(repo) = flag("repo") else { tw_flow::fail!("--repo needs a repo's name: tern-wingman {cmd} --repo NAME") };
+            let (said, ids) = if cmd == "archive" { archive_project::archive_project(&repo)? } else { archive_project::restore_project(&repo)? };
+            let mut out = obj(json!({ "repo": repo })); out.put(if cmd == "archive" { "archived" } else { "restored" }, ids);
+            (Value::Object(out), said)
+        }
+        "archive" => { let t = archive::archive(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: archived", t.s("id"))) }
+        "restore" | "unarchive" => { let t = archive::restore(&need(1, "an id")?)?; (shown_of(t.s("id")), format!("{}: restored", t.s("id"))) }
+        "clear" => {
+            let (id, kept, ends) = archive::clear(&need(1, "an id")?)?;
+            let text = if kept.is_empty() { format!("{id}: removed") } else { format!("{id}: removed. Kept, so no work is lost: {}", kept.join(", ")) };
+            (json!({ "id": id, "kept": kept, "stillRunning": ends.left }), tw_flow::leftovers::then_say(&text, &ends.said()))
+        }
+        "set" | "unset" | "show" => {
+            let coord = if flags.b("main-coordinator") { Some("main".to_string()) } else { flag("project-coordinator").map(|r| format!("project:{r}")) };
+            if flags.has("project-coordinator") && coord.is_none() { tw_flow::fail!("--project-coordinator needs a repo's name: tern-wingman {cmd} <name> --project-coordinator <repo>"); }
+            let w = Where { task: flag("task"), repo: flag("repo"), automation: flag("automation"), coord };
+            settings_command(cmd, pos, &w, if pos.len() > 2 { Some(json!(rest(2))) } else { None })?
+        }
+        "models" => tw_flow::agents::models::say::models_command(&pos.get(1).cloned().unwrap_or_default())?,
+        "automations" | "automation" => tw_flow::automations::command::automations_command(&pos[1..], flags, &here)?,
+        "coordinator" => coordinator(a, &here, me.as_ref())?,
+        "sweep" => { let r = tw_flow::leftovers::sweep::sweep_with(flags.b("dry")); let s = tw_flow::leftovers::sweep::say(&r); (r, s) }
+        "reopen" => { let (pane, has, t) = tw_flow::delegate::jobs::reopen(&need(1, "an id")?, true)?; (json!({ "pane": pane.at("pane_id"), "hasAgent": has }), format!("{}: its space is open{}", t.s("id"), if has { "" } else { ", no agent in it" })) }
+        "housekeep" => { tw_flow::housekeeping::housekeeping(&current_socket(), if flags.b("pr") { tw_flow::housekeeping::Force::Pr } else { tw_flow::housekeeping::Force::Yes }); (json!({ "ok": true }), "ok".into()) }
+        _ => tw_flow::fail!("Unknown command \"{cmd}\". Try: tern-wingman help"),
+    };
+    Ok(out)
+}
+mod finish_line_said { pub use tw_flow::actions::shared::Said; }
+fn coordinator(a: &Args, here: &std::path::Path, me: Option<&(Obj, &str)>) -> Res<(Value, String)> {
+    use tw_flow::coordinator::{look, requests as r, state, who};
+    let flag = |k: &str| a.flags.get(k).map(text).unwrap_or_default();
+    // Which one: the top-level Coordinator, or a repo's (--project <repo>).
+    let socket = if a.flags.b("project") { let repo = flag("project"); tw_flow::coordinator::co::Co::project(&current_socket(), &tw_flow::store::repos::known_repos().keys().find(|k| k.to_lowercase() == repo.to_lowercase()).cloned().unwrap_or(repo)).key() } else { current_socket() };
+    let name = tw_flow::coordinator::co::Co::from(&socket).name();
+    let what = a.pos.get(1).map(|s| s.as_str()).unwrap_or("status");
+    let rest = a.pos.iter().skip(2).cloned().collect::<Vec<_>>().join(" ");
+    match what {
+        "where" => return Ok((json!({ "where": state::get(&socket).map(|c| c.at("where").clone()).unwrap_or(json!([])) }), r::where_text(&socket))),
+        // From a task's agent or reviewer: the turn it starts is marked with who sent it.
+        "tell" => { if rest.is_empty() { tw_flow::fail!("coordinator needs the text. Try: tern-wingman help"); } r::send_as(here, &rest, a.flags.b("delegate"), "", &socket, me.map(|(t, role)| json!({ "task": t.s("id"), "role": role })).unwrap_or(Value::Null))?; }
+        "open" | "focus" => { look::go_in(&socket, 30000)?; }
+        "restart" => { r::restart(&socket)?; }
+        "new" | "fresh" => { r::fresh(who::pick_of(&flag("agent"), &flag("effort"))?, &socket)?; }
+        "stop" => { r::stop(&socket)?; }
+        "status" => {}
+        _ => tw_flow::fail!("coordinator takes: tell <text>, open, where, restart, new, stop. Try: tern-wingman help"),
+    }
+    let s = look::summary(&socket);
+    let text = match what {
+        "tell" => format!("sent to the {name}"),
+        "open" | "focus" => format!("went into the {name}"),
+        "restart" => format!("the {name} is restarting, in the same conversation"),
+        "new" | "fresh" => format!("a new {name} is starting"),
+        "stop" => format!("the {name} is stopped; the next message starts it again"),
+        _ => format!("{name}: {} · {}{} · default: {}{}{}", s.s("state"),
+            [s.t("agent"), if s.b("model") { s.t("model") } else { "default model".into() }, if s.b("effort") { s.t("effort") } else { "default effort".into() }].join(" · "),
+            if s.b("oneOff") { " (for this one only)" } else { "" }, s.s("default"), if s.b("error") { format!("\n{}", s.s("error")) } else { String::new() }, if s.b("said") { format!("\n\n{}", s.s("said")) } else { String::new() }),
+    };
+    Ok((s, text))
+}

@@ -3,6 +3,8 @@
 mod common;
 mod agent_helpers;
 mod agent_omp;
+mod coordinator;
+mod talk_omp;
 mod tern_ops;
 mod tern_ownership;
 mod tern_wire;

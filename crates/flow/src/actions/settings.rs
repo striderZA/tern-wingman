@@ -15,11 +15,11 @@ pub struct Where { pub task: Option<String>, pub repo: Option<String>, pub autom
 pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Value>) -> Res<(Value, String)> {
     if [&w.task, &w.repo, &w.automation, &w.coord].iter().filter(|x| x.is_some()).count() > 1 { crate::fail!("{cmd} takes one of --task, --repo and --automation{}, not several.", if w.coord.is_some() { " (or a coordinator's flag)" } else { "" }); }
     if let Some(a) = &w.automation { return crate::automations::command::settings_for(cmd, pos, a, value); }
-    if w.coord.is_some() { crate::fail!("Coordinator settings are not on Tern yet: set the task or the repo instead."); }
+    let co = match &w.coord { Some(k) => Some(coordinator_of(k)?), None => None };
     let id = if cmd == "show" { w.task.clone().or_else(|| pos.get(1).cloned()) } else { w.task.clone() };
     let task = match &id { Some(id) => Some(find(id)?), None => None };
-    let scope = match (&task, &w.repo) { (Some(t), _) => Scope::task(t), (None, Some(r)) => Scope::repo(r), _ => Scope::you() };
-    let place = match (&task, &w.repo) { (Some(t), _) => format!(" for {}", t.s("id")), (None, Some(r)) => format!(" for {r}"), _ => String::new() };
+    let scope = match (&task, &w.repo, &co) { (Some(t), _, _) => Scope::task(t), (None, Some(r), _) => Scope::repo(r), (None, None, Some(c)) => Scope::coord(crate::store::settings::coord::Coord::of(&c.settings_key())), _ => Scope::you() };
+    let place = match (&task, &w.repo, &co) { (Some(t), _, _) => format!(" for {}", t.s("id")), (None, Some(r), _) => format!(" for {r}"), (None, None, Some(c)) => format!(" for the {}", c.name()), _ => String::new() };
     if cmd == "show" {
         if !scope.repo.is_empty() && !known_repos().contains_key(&scope.repo) {
             let names: Vec<String> = known_repos().keys().cloned().collect();
@@ -56,4 +56,12 @@ pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Valu
     let mut j = obj(json!({ "name": r.name, "value": r.value, "from": r.from }));
     if !note.is_empty() { j.put("note", note); }
     Ok((Value::Object(j), text))
+}
+/// The coordinator a settings command names, by its key: a project coordinator's repo must be one the board knows.
+fn coordinator_of(key: &str) -> Res<crate::coordinator::co::Co> {
+    let session = crate::tern::cli::current_session();
+    let Some(repo) = key.strip_prefix("project:") else { return Ok(crate::coordinator::co::Co::top(&session)) };
+    let repos = known_repos();
+    let Some(name) = repos.keys().find(|k| k.eq_ignore_ascii_case(repo)) else { crate::fail!("No repo \"{repo}\" on the board, so it has no project coordinator. Known: {}.", if repos.is_empty() { "none yet".into() } else { repos.keys().cloned().collect::<Vec<_>>().join(", ") }) };
+    Ok(crate::coordinator::co::Co::project(&session, name))
 }

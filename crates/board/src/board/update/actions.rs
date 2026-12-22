@@ -57,8 +57,18 @@ pub fn tab(s: &mut State, text: &str, r: Option<&Obj>, fx: &mut Vec<Effect>) {
 /// What you typed with no task to talk to: a new task, word for word; on a task's row, words for its description.
 pub fn dispatch(s: &mut State, text: &str, delegate: bool, about: Option<&Obj>, fx: &mut Vec<Effect>) {
     if let Some(a) = about { fx.push(Effect::Run(Job::Describe { id: a.t("id"), text: text.into() })); return; }
+    // With a Coordinator on this machine the words are for it: it decides what to add and what to start. With none, they are a task.
+    if s.data.ready { return ask(s, text, delegate, fx); }
     fx.push(Effect::Run(Job::Add { cwd: s.ctx.cwd.clone(), text: text.into(), delegate }));
 }
+/// Words for the coordinator the chat names, with where you are: the repo's folder, and the task that is selected.
+fn ask(s: &mut State, text: &str, delegate: bool, fx: &mut Vec<Effect>) {
+    let cwd = if s.data.repo_root.is_empty() { s.ctx.cwd.clone() } else { s.data.repo_root.clone() };
+    let about = s.current().map(|r| r.t("id")).unwrap_or_default();
+    fx.push(Effect::Run(Job::Ask { to: s.ask_to.clone(), cwd, text: text.into(), delegate, about }));
+}
+/// The coordinator the chat talks to: its line as the board last read it.
+pub fn asked(s: &State) -> Option<&crate::board::data::CoLine> { s.data.coords.iter().find(|c| c.to == s.ask_to) }
 
 // ---- the keys ----------------------------------------------------------------------------------------------------------
 /// "Yes": whatever the selected task waits for. A merge cannot be undone, so that one asks first.
@@ -170,6 +180,7 @@ pub fn archive_selected(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
 }
 /// Go into the selected task's agent: its tab comes to the front.
 pub fn open_agent(s: &mut State, r: Option<&Obj>, fx: &mut Vec<Effect>) {
+    if r.is_none() { if let Some(to) = super::heads::coordinator_of(s) { return go(s, Job::OpenCoordinator { to }, fx); } }
     let Some(r) = r else { return s.flash("Nothing here has an agent to go into.", Ink::Muted) };
     if !has_agent(r) || !r.at("link").b("pane") { return s.flash("This task has no agent to go into.", Ink::Muted); }
     go(s, Job::OpenAgent { id: r.t("id") }, fx);
@@ -182,6 +193,8 @@ pub fn pin(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
 /// The one key that changes who you talk to: the selected task's agent, and back to the list.
 pub fn flip_reply(s: &mut State, r: Option<&Obj>) {
     if s.reply && r.is_some() { s.reply = false; s.panel_top = 0; return relist(s); }
+    // On a heading: its coordinator (a project's), and again the top row's Coordinator.
+    if r.is_none() { if let Some(to) = super::heads::coordinator_of(s) { s.ask_to = if s.ask_to == to { String::new() } else { to }; return; } }
     let Some(r) = r else { return s.flash("Select a task first.", Ink::Muted) };
     if r.b("archivedAt") { return s.flash(read_only(), Ink::Yellow); }
     s.reply = true; s.reply_id = r.t("id");

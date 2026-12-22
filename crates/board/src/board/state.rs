@@ -96,6 +96,8 @@ pub struct State {
     pub all_done: bool, pub archive_view: bool, pub archive_back: Option<Back>, pub archive_undo: Option<Obj>,
     /// Who the chat talks to: the selected task's agent after space (`reply`), the Coordinator otherwise.
     pub reply: bool, pub reply_id: String,
+    /// Which coordinator the words go to when no task's agent is addressed: "" the top-level Coordinator, or `project:<repo>`.
+    pub ask_to: String,
     pub side: bool, pub full: bool, pub panel_top: usize, pub panel_height: usize, pub panel_length: usize, pub width: usize,
     pub mode: Mode, pub menu: Option<Menu>, pub ask: Option<Ask>, pub by_repo: bool, pub draft_away: Option<Away>,
     pub auto_open: bool, pub auto_at: i64,
@@ -142,7 +144,7 @@ impl State {
         State {
             ctx, data, items: vec![], rows: vec![], grouped: vec![], whole: false, autos: vec![], steps: vec![],
             selection_rows: vec![], selection_layout: String::new(), sel: String::new(), top: 0, stick: String::new(), top_free: false,
-            all_done: false, archive_view: false, archive_back: None, archive_undo: None, reply: false, reply_id: String::new(),
+            all_done: false, archive_view: false, archive_back: None, archive_undo: None, reply: false, reply_id: String::new(), ask_to: String::new(),
             side: false, full: false, panel_top: 0, panel_height: 1, panel_length: 0, width: 120,
             mode: Mode::New, menu: None, ask: None, by_repo: false, draft_away: None, auto_open: false, auto_at: -1, folded: Default::default(), show: 0, show_n: vec![], show_hits: vec![],
             filter: String::new(), msg: String::new(), msg_kind: Ink::Muted, chat_open: true, chat_folded: false, just_sent: HashMap::new(), chat_at: None, chat_fit: None, chat_rows: None,

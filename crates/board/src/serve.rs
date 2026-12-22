@@ -143,6 +143,11 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             Msg::In(In::Key { key, pane, .. }) => { if let Some(t) = input::pasted(&key) { todo.push((pane, vec![Event::Paste(t)], vec![])); } else if let Some(p) = input::press(&key) { todo.push((pane, vec![Event::Key(p)], vec![])); } }
             Msg::In(In::Event { ev, pane, .. }) => { if let Some(b) = boards.get(&pane) { let events = input::from_event(&b.s, &ev); todo.push((pane, events, vec![])); } }
             Msg::In(In::Signal { name, data }) => { if let Some(pane) = ops::signal(&name, &data) { let sess = session.clone(); std::thread::spawn(move || tw_flow::hook::on_pane(&sess, &pane)); } }
+            Msg::In(In::Message { data }) if data.s("op") == "open_coordinator" => {
+                // The plugin's command: go into the Coordinator's agent (started first when it is not running), from anywhere in Tern.
+                let co = tw_flow::coordinator::co::Co::top(&session);
+                std::thread::spawn(move || { if let Err(e) = tw_flow::coordinator::look::go_in(&co, 30000) { eprintln!("tern-wingman serve: the Coordinator was not opened: {}", e.msg); } });
+            }
             Msg::In(In::Message { data }) => { for (p, b) in boards.iter_mut() { let fx = from_message(&mut b.s, &data); if !fx.is_empty() { todo.push((p.clone(), vec![], fx)); break; } } }
             Msg::In(In::Hello { .. }) | Msg::In(In::Res { .. }) => {}
         }
