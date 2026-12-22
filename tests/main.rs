@@ -42,6 +42,8 @@ mod sync_behind;
 mod sync_many;
 mod sync_remote;
 mod waiting_more;
+mod notify;
+mod cleanup_owned;
 mod research_rest;
 #[path = "store/cache.rs"]
 mod store_cache;
