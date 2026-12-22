@@ -48,6 +48,11 @@ pub fn board_env() -> Vec<(String, String)> {
         let p = absolute(&part((k, name)));
         if p != home.join(name) { out.push((k.to_string(), p.display().to_string())); }
     }
+    // Where omp keeps its settings and conversations, as the board reads them (the transcript of a task): a tab's shell does
+    // not inherit the daemon's environment, so an agent that must keep to the same folder is told it.
+    for k in ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "PI_PROFILE", "OMP_PROFILE"] {
+        if let Some(v) = env(k) { out.push((k.to_string(), v)); }
+    }
     out
 }
 pub fn tasks_dir() -> PathBuf { data_dir().join("tasks") }

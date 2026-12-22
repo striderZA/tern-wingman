@@ -55,10 +55,25 @@ static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 /// How many reads of the tasks have started: a read numbered higher than this began after now, so it sees what was
 /// just done.
 pub fn reads_started() -> u64 { READS.load(std::sync::atomic::Ordering::SeqCst) }
+/// A task as the board reads it: what `state::show` says of it (state, kind, the words of its row), written on it. An
+/// agent's turn is read from the Tern layer's agent record (`live_of`); no other stage needs the agent.
+fn shown(t: &Obj, now: i64) -> Obj {
+    let live = if t.s("stage") == "working" && is_agent_task(t) { crate::flow::task::live_of(t) } else { Value::Null };
+    let s = crate::state::show(t, &live, now);
+    let mut r = t.clone();
+    r.put("state", s.state);
+    r.put("kind", s.kind.map(Value::from).unwrap_or(Value::Null));
+    r.put("note", s.msg);
+    r.put("shownApp", s.app);
+    r.put("progress", s.progress.map(Value::from).unwrap_or(Value::Null));
+    r.put("eta", s.eta.map(Value::from).unwrap_or(Value::Null));
+    r.put("plain", s.plain);
+    r
+}
 /// One read of everything. `wants`: the tasks to look at closer.
 pub fn load(wants: &Wants) -> Data {
     let seq = READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    let mut items: Vec<Obj> = crate::store::tasks::list(crate::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(as_row).collect();
+    let mut items: Vec<Obj> = crate::store::tasks::list(crate::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(|t| as_row(&shown(t, crate::clock::now()))).collect();
     for r in items.iter_mut() { if wants.ids.iter().any(|w| w == r.s("id")) { let s = snap(r); r.put("snap", s); } }
     let now = crate::clock::now();
     let roots: BTreeMap<String, String> = known_repos().iter().map(|(k, v)| (k.clone(), text(v))).collect();

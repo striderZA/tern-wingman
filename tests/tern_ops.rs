@@ -46,16 +46,18 @@ fn a_pane_the_board_did_not_open_is_never_listed_written_to_focused_or_closed() 
     assert_eq!(ops_of(&h), vec!["layout.tab"], "the plugin was asked for nothing but the one tab");
 }
 #[test]
-fn a_tab_opens_with_the_agents_launch_and_carries_the_tasks_environment_not_the_command_line() {
+fn a_tab_runs_the_agents_own_program_so_tern_knows_it_and_its_environment_is_in_the_launch_not_on_the_line() {
     let w = world();
     let h = fake();
     let (pane, real) = started(&h, &w, "tw-a-1");
     let asked = h.asked.lock().unwrap().clone();
     assert_eq!(asked.len(), 1, "a workspace and a tab not open yet ask nothing of the plugin");
     let p = &asked[0].1;
-    assert_eq!((asked[0].0.as_str(), p.at("argv").as_array().unwrap().len(), p.at("argv").as_array().unwrap()[1].as_str(), p.at("argv").as_array().unwrap()[4].as_str()), ("layout.tab", 5, Some("exec"), Some("tw-a-1")));
-    assert_eq!(p.at("argv").as_array().unwrap()[2], "--home", "the board's home is on the line, not in the daemon's environment");
-    assert!(!p.t("command").contains("session-id"), "nothing of the task is on the command line");
+    assert_eq!(asked[0].0, "layout.tab");
+    assert_eq!(strings(p.at("argv")), ["omp", "--session-id", "s-1", "--auto-approve"], "Tern knows a pane that runs omp, and starts it again after a restart");
+    assert!(p.t("command").starts_with("omp ") && !p.t("command").contains("TMPDIR"), "the task's environment is not on the line");
+    let by_session: Value = serde_json::from_str(&std::fs::read_to_string(launch::session_file("s-1")).expect("told by the session too")).unwrap();
+    assert_eq!((by_session.s("name"), by_session.at("env").s("TMPDIR")), ("tw-a-1", "/t"), "the plugin finds the launch by the session on the line");
     let spec = launch::read_spec("tw-a-1").expect("the launch was written");
     assert_eq!((spec.program.as_str(), spec.session.as_str(), spec.cwd.as_str()), ("omp", "s-1", w.root.display().to_string().as_str()));
     assert_eq!(spec.args, ["--session-id", "s-1", "--auto-approve"]);
@@ -161,7 +163,7 @@ fn with_no_window_the_tab_opens_through_the_tern_command_line_and_never_the_real
     unsafe { std::env::remove_var("TERN_WINGMAN_TERN") }
     r.unwrap();
     let argv = std::fs::read_to_string(w.base.join("tern-argv.log")).unwrap();
-    assert!(argv.contains("new tab --json --cwd") && argv.contains("-- ") && argv.contains(" exec --home ") && argv.contains("tw-a-1"), "{argv}");
+    assert!(argv.contains("new tab --json --cwd") && argv.contains("-- ") && argv.contains("-- omp"), "{argv}");
     assert_eq!(ops_of(&h), vec!["layout.tab", "layout.tab"], "the window was asked first, each time");
     assert_eq!(ops::signal("agent_state", &json!({ "pane": "55", "new": "working" })), Some(pane), "the pane the command line opened is the board's");
 }
@@ -200,4 +202,35 @@ fn a_relink_exec_could_not_hand_over_is_kept_and_applied_when_serve_is_up() {
     assert_eq!(ops::signal("agent_state", &json!({ "pane": "88", "new": "working" })), Some(pane));
     assert!(!tw_core::tern::launch::relink_file("tw-a-1").exists());
     assert_eq!(ops_of(&h), vec!["layout.tab"], "no second agent");
+}
+
+#[test]
+fn reading_a_pane_the_board_opened_asks_the_window_and_one_it_did_not_open_is_refused() {
+    let w = world();
+    let n = AtomicU64::new(40);
+    let h = host(move |op, p| match op {
+        "layout.tab" => Ok(json!({ "pane": (n.fetch_add(1, Ordering::SeqCst) + 1).to_string() })),
+        "layout.read" => Ok(json!({ "pane": p.at("pane"), "text": format!("screen of {} scrollback={}", p.s("pane"), p.b("scrollback")) })),
+        _ => Ok(json!({})),
+    });
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    // Open (the tab is opened with the agent's launch); the read is asked of the window by the real pane's number.
+    let seen = ops::answer(&h.link, "pane.read", &json!({ "pane_id": pane, "source": "visible" })).unwrap();
+    assert_eq!(seen.s("text"), format!("screen of {real} scrollback=false"));
+    let seen = ops::answer(&h.link, "pane.read", &json!({ "pane_id": pane, "source": "recent", "lines": 20 })).unwrap();
+    assert!(seen.s("text").ends_with("scrollback=true"));
+    assert_eq!(ops::answer(&h.link, "pane.read", &json!({ "pane_id": "7", "source": "visible" })).unwrap_err().code, "pane_not_found");
+}
+
+#[test]
+fn nothing_is_said_to_run_beside_an_agent_at_rest_and_an_agent_in_a_turn_is_never_called_childless() {
+    let w = world();
+    let h = fake();
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    let children = |h: &Host| ops::answer(&h.link, "pane.children", &json!({ "pane_id": pane, "agent": "omp" }));
+    ops::signal("agent_state", &json!({ "pane": real, "new": "idle" }));
+    assert!(children(&h).unwrap().arr("children").is_empty());
+    ops::signal("agent_state", &json!({ "pane": real, "new": "working" }));
+    assert_eq!(children(&h).unwrap_err().code, "unsupported_op");
+    assert_eq!(ops::answer(&h.link, "pane.children", &json!({ "pane_id": "7" })).unwrap_err().code, "pane_not_found");
 }

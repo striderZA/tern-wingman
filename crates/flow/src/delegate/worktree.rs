@@ -54,7 +54,17 @@ pub fn attach_worktree(root: &Path, dir: &Path, branch: &str) -> Res<()> {
 /// Callers have checked it has no uncommitted work.
 pub fn remove_worktree(root: &Path, dir: &Path) -> Res<()> {
     refuse_unowned(dir)?;
-    if dir.exists() { git_slow(root, &["worktree", "remove", "--force", &dir.display().to_string()], 120000)?; }
+    if dir.exists() {
+        if let Err(e) = git_slow(root, &["worktree", "remove", "--force", &dir.display().to_string()], 120000) {
+            // On Windows a folder something still holds open (a closing terminal's last handle, a watcher) cannot be deleted
+            // after git has emptied and unregistered it: that is removed, and only the empty folder is left to the system.
+            git_out(root, &["worktree", "prune"])?;
+            let empty = std::fs::read_dir(dir).map(|mut d| d.next().is_none()).unwrap_or(false);
+            let listed = git_out(root, &["worktree", "list", "--porcelain"]).map(|l| l.lines().any(|x| x.strip_prefix("worktree ").is_some_and(|p| p.replace('\\', "/").trim_end_matches('/') == dir.display().to_string().replace('\\', "/").trim_end_matches('/')))).unwrap_or(true);
+            if !(empty && !listed) { return Err(e); }
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
     git_out(root, &["worktree", "prune"])?;
     Ok(())
 }

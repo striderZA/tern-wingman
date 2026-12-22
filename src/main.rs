@@ -1,5 +1,5 @@
 //! The `tern-wingman` program. Only what the Tern plugin and a task's agent run lives here: `serve` (the plugin's
-//! child: the board, the keeper and the way to Tern), `exec` (what a task's tab runs to start its agent), `turn-ended`
+//! child: the board, the keeper and the way to Tern), `exec` (a launcher left from the first design; the board's tabs now start omp itself), `turn-ended`
 //! (the agent's turn-end report), `run` (a detached job of the flow) and `plugin write` (the plugin package, for
 //! `tern plugin link`). Every other command of the board is a later step.
 use std::io::Write;
@@ -17,6 +17,8 @@ fn write_plugin(dir: &str) -> std::io::Result<()> {
     let dir = std::path::Path::new(dir);
     std::fs::create_dir_all(dir)?;
     for (name, text) in [("plugin.toml", MANIFEST), ("host.luau", HOST), ("window.luau", WINDOW)] { std::fs::write(dir.join(name), text)?; }
+    // Where the board keeps what each task's tab is to run with: the host half reads the environment of a session there.
+    std::fs::write(dir.join("home.txt"), tw_core::store::files::absolute(&tw_core::store::files::home_dir()).display().to_string())?;
     std::fs::write(dir.join("binary.txt"), tw_core::store::files::bin().display().to_string())
 }
 fn main() {

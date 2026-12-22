@@ -51,6 +51,9 @@ local function lay_out(op, p, cx)
 			error("Tern opened no split")
 		end
 		return pane
+	elseif op == "layout.read" then
+		local text = cx.session:read(tonumber(p.pane), { as = "text", lines = p.lines, scrollback = p.scrollback })
+		return tonumber(p.pane), type(text) == "string" and text or ""
 	elseif op == "layout.focus" then
 		cx.layout:focus(tonumber(p.pane))
 		return tonumber(p.pane)
@@ -66,11 +69,11 @@ tern.route.link(function(link, cx)
 	if not id then
 		return nil
 	end
-	local ok, result = pcall(function()
+	local ok, result, text = pcall(function()
 		return lay_out(dec(op), tern.json.decode(dec(payload)), cx)
 	end)
 	if ok then
-		tell(cx, { op = "layout_done", id = tonumber(id), ok = true, pane = result })
+		tell(cx, { op = "layout_done", id = tonumber(id), ok = true, pane = result, text = text })
 	else
 		tell(cx, { op = "layout_done", id = tonumber(id), ok = false, message = tostring(result) })
 	end
