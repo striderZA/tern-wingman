@@ -1,41 +1,48 @@
-//! The mouse wheel and the click: the wheel scrolls the chat's message under the pointer and the whole-task page, and
-//! moves between tasks over the list; a click on a row selects it, a click on a heading folds or unfolds it, a click on
-//! the filter row shows that filter. While the box holds words, who they are for is
-//! locked: the wheel then moves the view of the list and never the selection, and a click selects nothing.
+//! What a pointer does on Tern's nodes: a row picked is the selection, a heading picked folds or unfolds it, a row
+//! activated (double click) opens the whole task or automation, a tab picked shows that filter. The wheel is Tern's own: its
+//! table scrolls itself. While the box holds words, who they are for is locked: a click then selects nothing and the board
+//! says why.
 use super::Effect;
 use crate::board::state::{Mode, State};
+use crate::json::*;
 use crate::shown::ink::Ink;
 
-/// Lines of text one step of the wheel scrolls.
-const WHEEL: i64 = 2;
 fn locked(s: &State) -> bool { s.mode == Mode::New && !s.value().trim().is_empty() }
-pub fn wheel(s: &mut State, y: usize, by: i64, _fx: &mut Vec<Effect>) {
-    if s.leaving || s.ask.is_some() || !s.paste_text.is_empty() { return; }
-    let d = if by < 0 { -1 } else { 1 };
-    if let Some((from, to)) = s.chat_rows { if y >= from && y < to { super::chat::scroll(s, by * WHEEL); return; } }
-    if s.menu.is_some() { let n = super::menu::items(s).len(); return super::menu::step(s, d, n); }
-    if s.full || s.auto_open { return super::actions::scroll_panel(s, by * WHEEL); }
-    if locked(s) { s.top_free = true; s.top = (s.top as i64 + d * WHEEL).max(0) as usize; return; }
-    s.stick.clear();
-    super::list::step(s, d);
-    super::list::sync_reply(s);
-}
+const LOCKED: &str = "Send or put away what you typed first: a click does not change who gets it.";
+fn free(s: &State) -> bool { !(s.leaving || s.ask.is_some() || !s.paste_text.is_empty() || s.menu.is_some() || s.full || s.auto_open) }
 /// A click on a row of the list selects it; on the selected one it does nothing more. On a heading it folds or unfolds it.
-pub fn click(s: &mut State, x: usize, y: usize, fx: &mut Vec<Effect>) {
-    if s.leaving || s.ask.is_some() || !s.paste_text.is_empty() || s.menu.is_some() || s.full || s.auto_open { return; }
-    let Some((top, wide)) = s.list_at else { return };
-    // A click on the filter row shows that filter (view/shows_row.rs).
-    if let Some(n) = s.show_hits.iter().find(|h| h.0 == y && x >= h.1 && x < h.2).map(|h| h.3) {
-        if locked(s) { return s.flash("Send or put away what you typed first: a click does not change who gets it.", Ink::Muted); }
-        return super::shows::set(s, n, fx);
-    }
-    let id = if x < wide && y >= top { s.list_ids.get(y - top).cloned().unwrap_or_default() } else { String::new() };
-    if id.is_empty() { return; }
-    if locked(s) { if id != s.sel { s.flash("Send or put away what you typed first: a click does not change who gets it.", Ink::Muted); } return; }
+pub fn pick(s: &mut State, id: &str, fx: &mut Vec<Effect>) {
+    if id.is_empty() || !free(s) { return; }
+    if locked(s) { if id != s.sel { s.flash(LOCKED, Ink::Muted); } return; }
     s.stick.clear();
-    // A click on a heading folds it or unfolds it.
-    if super::heads::is_head(&id) { super::heads::toggle(s, &id, fx); return super::list::sync_reply(s); }
-    s.sel = id;
+    if super::heads::is_head(id) { s.sel = id.to_string(); super::heads::toggle(s, id, fx); return super::list::sync_reply(s); }
+    let known = s.items.iter().any(|r| r.s("id") == id) || s.autos.iter().any(|a| a.s("row") == id);
+    if !known { return; }
+    s.sel = id.to_string();
     super::list::relist(s);
     super::list::sync_reply(s);
+}
+/// A double click: the row's whole page, or an automation opened.
+pub fn open(s: &mut State, id: &str, fx: &mut Vec<Effect>) {
+    if !free(s) || locked(s) { return; }
+    if super::heads::is_head(id) { return; }
+    pick(s, id, fx);
+    if s.sel != id { return; }
+    if let Some(a) = s.auto().cloned() { if !s.auto_open { let _ = a; super::autos::fold(s); } return; }
+    super::actions::open_panel(s);
+}
+/// A click on a filter of the row of tabs shows it.
+pub fn show(s: &mut State, n: usize, fx: &mut Vec<Effect>) {
+    if s.leaving || s.ask.is_some() || !s.paste_text.is_empty() || s.menu.is_some() { return; }
+    if locked(s) { return s.flash(LOCKED, Ink::Muted); }
+    super::shows::set(s, n, fx);
+}
+/// A row of a page picked: the line of the `?` menu, the row of the settings page, the firing of an open automation, the skill
+/// of the list over the box. Nothing is done until the key that does it.
+pub fn at(s: &mut State, id: &str) {
+    let n = |p: &str| id.strip_prefix(p).and_then(|n| n.parse::<usize>().ok());
+    if let (Some(m), Some(n)) = (s.menu.as_mut(), n("m:")) { m.at = n as i64; m.follow = false; return; }
+    if let (Some(n), Some(e)) = (n("set:"), s.editing.as_mut()) { if e.typing.is_empty() { e.at = n; } return; }
+    if let Some(n) = n("fire:") { if s.auto_open { s.auto_at = n as i64; } return; }
+    if let Some(n) = n("skill:") { s.skill_at = (s.value(), n); }
 }

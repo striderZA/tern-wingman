@@ -4,7 +4,7 @@
 //!
 //! plugin to serve:
 //!   {"t":"hello","protocol":1,"plugin":"0.1.0"}            first line, once
-//!   {"t":"open","window":"","cwd":"C:/repo","cols":120,"rows":30}         the board block started (or was restored) in this window
+//!   {"t":"open","window":"","cwd":"C:/repo","cols":120,"rows":30,"pane":"7","from":"3"}   the board block started (or was restored) in this window; `pane` is the block's own, `from` the pane it was opened beside (both optional)
 //!   {"t":"key","key":{name,text,ctrl,alt,shift,meta},"window":""}   a key press or paste in the board block
 //!   {"t":"event","ev":{ev,id,act,item,...},"window":""}     a user event of the block's nodes (select, action, focus)
 //!   {"t":"signal","name":"agent_state","data":{...}}        a Tern event the host or the window half heard
@@ -25,7 +25,7 @@ pub const PROTOCOL: u32 = 1;
 #[derive(Debug, Clone, PartialEq)]
 pub enum In {
     Hello { protocol: u32, plugin: String },
-    Open { window: String, cwd: String, cols: i64, rows: i64 },
+    Open { window: String, cwd: String, cols: i64, rows: i64, pane: String, from: String },
     Key { key: Value, window: String },
     Event { ev: Value, window: String },
     Signal { name: String, data: Value },
@@ -41,7 +41,7 @@ pub fn parse_in(line: &str) -> Result<In, String> {
     let window = || v.t("window");
     match v.s("t") {
         "hello" => Ok(In::Hello { protocol: v.i("protocol") as u32, plugin: v.t("plugin") }),
-        "open" => Ok(In::Open { window: window(), cwd: v.t("cwd"), cols: v.i("cols"), rows: v.i("rows") }),
+        "open" => Ok(In::Open { window: window(), cwd: v.t("cwd"), cols: v.i("cols"), rows: v.i("rows"), pane: v.t("pane"), from: v.t("from") }),
         "key" if v.at("key").is_object() => Ok(In::Key { key: v.at("key").clone(), window: window() }),
         "event" if v.at("ev").is_object() => Ok(In::Event { ev: v.at("ev").clone(), window: window() }),
         "signal" if !v.s("name").is_empty() => Ok(In::Signal { name: v.t("name"), data: v.at("data").clone() }),

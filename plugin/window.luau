@@ -86,7 +86,10 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+w" },
 	run = function(cx)
-		cx:new_block("wingman.board", {})
+		-- Beside the pane it was asked from (the focused one): to its right, half and half, and the board takes the focus. The
+		-- repo it works in is that pane's folder, which the block starts in.
+		local from = focused
+		cx:new_block("wingman.board", from and { "--from", tostring(from) } or {}, nil, { target = from, dir = "right", ratio = 0.5, focus = true })
 	end,
 })
 

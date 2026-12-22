@@ -11,6 +11,7 @@ local view = nil -- the last view serve sent, decoded
 local title = "Wingman"
 local status = nil
 local blocks = {} -- pane -> BlockCx of a running board block
+local opens = {} -- pane -> the `open` message serve was told of it, told again whenever a new serve starts
 local fx = nil -- an EffectCx of a window half that spoke lately, kept to ask it to lay out tabs; nil when none is there
 local lapse = nil -- the timer that forgets it: a window half beats every 2 s, so 6 s of silence is a closed window
 local window = "" -- the key of the window that last spoke
@@ -74,6 +75,17 @@ local function request(id, op, p)
 		else
 			answer(id, true, {})
 		end
+	elseif op == "block.exit" then
+		-- The board closes its own pane: a block that says it is blocked asks before its pane closes, so it says nothing first.
+		local cx = blocks[tonumber(p.pane)]
+		if not cx then
+			return answer(id, false, nil, "no_block", "no such board block")
+		end
+		pcall(function()
+			cx:status(nil)
+		end)
+		answer(id, true, {})
+		cx:exit(0)
 	elseif string.sub(op, 1, 7) == "layout." then
 		if not fx then
 			return answer(id, false, nil, "no_window", "no window has spoken to this plugin yet")
@@ -143,15 +155,42 @@ local function ensure_child()
 		end,
 	})
 	send({ t = "hello", protocol = PROTOCOL, plugin = VERSION })
+	-- A serve that starts after the blocks did (it was restarted, or the plugin reloaded) is told what each block is.
+	for _, msg in opens do
+		send(msg)
+	end
+end
+
+-- The folder of a pane: the repo the board works in is the folder of the pane it was opened beside.
+local function pane_cwd(id)
+	if id == nil or id == "" then
+		return nil
+	end
+	for _, pane in tern.pane.list() do
+		if tostring(pane.pane) == tostring(id) then
+			return pane.cwd
+		end
+	end
+	return nil
 end
 
 tern.block.define("board", {
 	font = "sans",
-	init = function(cx, _args, _saved)
+	init = function(cx, args, saved)
 		blocks[cx.pane] = cx
 		ensure_child()
-		send({ t = "open", window = window, cwd = cx.cwd or "", cols = cx.cols, rows = cx.rows })
-		return { pane = cx.pane }
+		-- The pane the board was opened beside (the window half's `--from <pane>` argument; a restored block keeps it).
+		local from = saved and saved.from or ""
+		if args then
+			for i, a in args do
+				if a == "--from" and args[i + 1] then
+					from = args[i + 1]
+				end
+			end
+		end
+		opens[cx.pane] = { t = "open", window = window, cwd = pane_cwd(from) or cx.cwd or "", cols = cx.cols, rows = cx.rows, pane = tostring(cx.pane), from = from }
+		send(opens[cx.pane])
+		return { pane = cx.pane, from = from }
 	end,
 	view = function(_state, _cx)
 		return view or { main = tern.ui.col({ tern.ui.text("Starting Wingman…") }) }
@@ -174,9 +213,10 @@ tern.block.define("board", {
 	end,
 	unmount = function(state, _cx)
 		blocks[state.pane] = nil
+		opens[state.pane] = nil
 	end,
-	save = function(_state)
-		return { v = 1 }
+	save = function(state)
+		return { v = 1, from = state and state.from or "" }
 	end,
 })
 

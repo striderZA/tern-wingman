@@ -94,3 +94,28 @@ Left as they are: `exec`, `launch::argv`'s old form and `fallback`'s argv are un
 - 6: the `working` transition for the prompt-button turn was not logged in the same run.
 - 10: the `ev.line` case (a wrapper typed at a shell prompt) was not run.
 - The scratch folder `WNG-1\state\proj` could not be removed; a process held it. It is empty.
+
+## The native board (HW-1 §9 step 6, first area; §11 "Board, native")
+
+Built: the Rust `State` → `tern_sdk::ui` view with the host half's block (`crates/board/src/view/`): tabs (the filters, with counts), one table for the list (headings, tasks, automations and the "↓ n done" line are rows), the selected row's card (beside the list, under it where the window is narrow) and the whole-task page, the settings page, an automation's page, the `?` menu, the question and the paste-by-hand text as overlays, and the dock's editor with picture chips. Every button and every row-menu entry is a key of the board's key table (`k:<name>`), so a click and a key run the same update; no business logic is in the view. Tern draws every node with its own kit: Wingman links nothing of StencilKit. No ratatui fallback exists.
+
+Gate: view snapshots (`crates/board/tests/snapshots/*.json`, `UPDATE_SNAPSHOTS=1 cargo test -p tw-board` rewrites them) and event tests (`crates/board/src/view/tests.rs`), plus the live run below, on Tern 1.0.1 (the isolated build of the step 1 spike), scratch daemon pipe, config, `LOCALAPPDATA` and board home; no omp was started.
+
+| Check | Result |
+|---|---|
+| `Ctrl+Alt+W` (`meta+alt+w` in the harness) opens the board beside the focused pane, to its right, half and half; the repo is that pane's folder | **verified** (pane 5 and 9, 78×46 each; a task added in the box is `repo/1`). The block's own `cx.cwd` was empty: the host half reads the folder of the pane it was opened beside (`--from`) |
+| Click on a row selects; click on a heading folds and unfolds; double click opens the whole task | **verified** (screenshots) |
+| Click on a tab shows that filter; its count is the strip's | **verified** |
+| Right click on a row: its menu (Put an agent on it, Remove, Pin, Archive, Whole task, Settings) | **verified** (Tern adds its own "Copy row") |
+| `?` menu overlay, `↑ ↓` pick, esc closes; `ctrl+l` opens the question overlay, `n` closes it | **verified** |
+| Typing in the dock editor, enter adds a task, esc puts the draft away | **verified** |
+| Picture into the dock: harness `drop <editor> file x.png` arrives as `[Image 1]`, in the accent | **verified**. A picture pasted from the system clipboard (`ctrl+v`) was **not** verified: see "Clipboard" below |
+| Settings page (`ctrl+e`): rows, picked row, `esc` back | **verified**; a value changed with enter was not (the row tried is typed, not a switch or choice) |
+| Closing the board: `ctrl+c` twice ends the block (`block.exit` through the host half, which first clears the block's status: a block that says "blocked" asks before its pane closes, and the window half's `layout.close` did not close it); the board's process and tasks go on, and the board opened again shows the saved filter | **verified** |
+| Serve restarted under open blocks: the host half tells the new serve every block (`open`) again | **verified** (without it a restarted serve lost the folder and created tasks in the plugin's own folder) |
+
+Not covered: wheel (Tern scrolls its own table), drag-to-copy (Tern's own selection), `Alt+O` into an agent (the job calls Tern's `agent.focus`; no agent was running), the coordinator and the other areas of step 6.
+
+Boundary notes for Tern (not worked around by reaching into it): an overlay's `actions` has no `outside` in the Rust SDK (set with `.prop`); a table has no group rows (headings are ordinary rows); a block cannot learn its width after the first `open`, so the textbox's wrap width is the initial one.
+
+Clipboard: while checking the picture paste, an attempt to put a bitmap on the Windows clipboard was blocked by the execution policy, the `ctrl+v` that followed pasted whatever the clipboard held (nothing reached a task: the draft was put away), and the cleanup step then cleared the clipboard. Its earlier content was not saved and is lost. Nothing else of the user's machine was touched.

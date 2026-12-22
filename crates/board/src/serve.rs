@@ -6,7 +6,6 @@
 //! reloaded), so there is never an orphan. One `serve` runs per home: a second says so and ends.
 use crate::board::data::{load, Data, Wants};
 use crate::board::job::{run as run_job, Done};
-use crate::board::keys::Press;
 use crate::board::state::{Ctx, State};
 use crate::board::update::{update, Effect, Event};
 use crate::json::*;
@@ -77,6 +76,10 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
         std::thread::spawn(move || { while !e.load(Ordering::SeqCst) { let _ = tw_flow::keeper::tick_once(&s); std::thread::sleep(Duration::from_millis(ms)); } });
     }
     let mut s = State::new(Ctx { cwd: std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default(), ..Default::default() }, Data::default());
+    s.side = true; // beside the list, the selected row's card: a window has the room
+    s.input.layout_width = 100;
+    crate::board::prefs::restore(&mut s);
+    let mut own_pane = String::new();
     let mut sent = Value::Null;
     let mut window = String::new();
     let read = |s: &State, loading: &Arc<AtomicBool>, tx: &Sender<Msg>| {
@@ -95,9 +98,15 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             Msg::Tick => { ops::apply_relinks(); events.push(Event::Tick(tw_core::clock::now())); read(&s, &loading, tx); }
             Msg::Done(d) => events.push(Event::Done(d)),
             Msg::Loaded(d) => events.push(Event::Loaded(d)),
-            Msg::In(In::Open { window: w, cwd, .. }) => { window = w; if !cwd.is_empty() { s.ctx.cwd = cwd; } sent = Value::Null; }
+            Msg::In(In::Open { window: w, cwd, cols, pane, from, .. }) => {
+                window = w; own_pane = pane.clone();
+                if !cwd.is_empty() { s.ctx.cwd = cwd; }
+                s.ctx.pane = from; s.ctx.own_pane = pane;
+                if cols > 0 { s.input.layout_width = ((cols as usize).saturating_sub(8)).max(20); }
+                sent = Value::Null;
+            }
             Msg::In(In::Key { key, .. }) => { if let Some(t) = input::pasted(&key) { events.push(Event::Paste(t)); } else if let Some(p) = input::press(&key) { events.push(Event::Key(p)); } }
-            Msg::In(In::Event { ev, .. }) => events.extend(from_event(&mut s, &ev)),
+            Msg::In(In::Event { ev, .. }) => events.extend(input::from_event(&s, &ev)),
             Msg::In(In::Signal { name, data }) => { if let Some(pane) = ops::signal(&name, &data) { let sess = session.clone(); std::thread::spawn(move || tw_flow::hook::on_pane(&sess, &pane)); } }
             Msg::In(In::Message { data }) => effects.extend(from_message(&mut s, &data)),
             Msg::In(In::Hello { .. }) | Msg::In(In::Res { .. }) => {}
@@ -107,6 +116,9 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             match fx {
                 Effect::Run(job) => { let tx = tx.clone(); std::thread::spawn(move || { let _ = tx.send(Msg::Done(run_job(job))); }); }
                 Effect::Load => read(&s, &loading, tx),
+                Effect::Save => crate::board::prefs::save(&s),
+                // Closing the board closes its own pane: the work goes on in this process, which the plugin keeps.
+                Effect::Close => { if !own_pane.is_empty() { let (l, p) = (link.clone(), own_pane.clone()); std::thread::spawn(move || { let _ = l.request("block.exit", &json!({ "pane": p })); }); } }
                 // The rest are of a terminal and a popup: Tern's block has neither.
                 _ => {}
             }
@@ -114,18 +126,9 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
         let now = view(&s);
         if now != sent { let (title, status) = summary(&s); if link.send_line(&wire::view_line(&now, &title, &status)).is_err() { break 0; } sent = now; }
     };
-    let _ = &window; // kept for the layout requests of actions the board starts by itself (a later step)
+    let _ = &window;
     ending.store(true, Ordering::SeqCst);
     code
-}
-/// A user event of the block's nodes: a row picked is the selection; a button or a row menu entry is the key it stands for.
-fn from_event(s: &mut State, ev: &Value) -> Vec<Event> {
-    let pick = |s: &mut State, id: &str| { if !id.is_empty() && s.sel != id && s.items.iter().any(|r| r.s("id") == id) { s.sel = id.to_string(); crate::board::update::list::relist(s); crate::board::update::list::sync_reply(s); } };
-    match ev.s("ev") {
-        "select" | "activate" => { pick(s, ev.s("item")); vec![] }
-        "action" => { pick(s, ev.s("item")); input::action_press(ev.s("act")).map(|p: Press| vec![Event::Key(p)]).unwrap_or_default() }
-        _ => vec![],
-    }
 }
 /// What the window half asked: `approve_pane`, the focused agent's task is approved (it asks first, as the key does).
 fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {

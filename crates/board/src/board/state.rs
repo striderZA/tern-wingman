@@ -168,13 +168,4 @@ impl State {
     /// Nothing of yours is open or half typed: the board can be swapped for its new version without losing anything.
     pub fn at_rest(&self) -> bool { self.value().is_empty() && self.ask.is_none() && self.menu.is_none() && self.paste_text.is_empty() && self.mode == Mode::New }
 }
-/// The text box's words: what is typed, appended at the end and taken back with backspace.
-#[derive(Clone, Debug, Default)]
-pub struct TextBox { text: String }
-impl TextBox {
-    pub fn text(&self) -> String { self.text.clone() }
-    pub fn is_empty(&self) -> bool { self.text.is_empty() }
-    pub fn set_text(&mut self, text: &str) { self.text = text.to_string(); }
-    pub fn insert(&mut self, text: &str) { self.text.push_str(text); }
-    pub fn handle(&mut self, p: &Press) { if let Some(c) = p.ch { self.text.push(c); } else if p.chord == "backspace" { self.text.pop(); } }
-}
+pub use super::textbox::TextBox;
