@@ -373,14 +373,79 @@ Counts: 338 paths: 108 verbatim, 36 renamed, 178 adapted, 16 new.
 | `tests/workspace_branch.rs` | adapted |
 | `tests/workspace_from.rs` | adapted |
 | `tests/workspace_from/push.rs` | adapted |
+| `tests/after.rs` | adapted |
+| `tests/after_more.rs` | adapted |
+| `tests/after_queued.rs` | adapted |
+| `tests/archive_repos.rs` | adapted |
+| `tests/attempts.rs` | adapted |
+| `tests/attempts_more.rs` | adapted |
+| `tests/attempts_rest.rs` | adapted |
+| `tests/attempts_settings.rs` | adapted |
+| `tests/automations.rs` | adapted |
+| `tests/automations_command.rs` | adapted |
+| `tests/automations_keeper.rs` | adapted |
+| `tests/automations_open.rs` | adapted |
+| `tests/automations_rest.rs` | adapted |
+| `tests/chat_only.rs` | adapted |
+| `tests/chat_review.rs` | adapted |
+| `tests/check_progress_run.rs` | adapted |
+| `tests/cleanup_in_use.rs` | adapted |
+| `tests/cleanup_in_use/procs.rs` | adapted |
+| `tests/cleanup_late.rs` | adapted |
+| `tests/cleanup_owed.rs` | adapted |
+| `tests/cleanup_retry.rs` | adapted |
+| `tests/cleanup_space.rs` | adapted |
+| `tests/closing_note.rs` | adapted |
+| `tests/disk_space.rs` | adapted |
+| `tests/ended_late.rs` | adapted |
+| `tests/finish_commit.rs` | adapted |
+| `tests/flow/git_file.rs` | adapted |
+| `tests/flow_more.rs` | adapted |
+| `tests/housekeeping_once.rs` | adapted |
+| `tests/lifecycle_more.rs` | adapted |
+| `tests/lifecycle_stop.rs` | adapted |
+| `tests/limits_more.rs` | adapted |
+| `tests/limits_rest.rs` | adapted |
+| `tests/limits_tokens.rs` | adapted |
+| `tests/model_refused.rs` | adapted |
+| `tests/plan.rs` | adapted |
+| `tests/plan_rest.rs` | adapted |
+| `tests/pull_requests_already.rs` | adapted |
+| `tests/pull_requests_link.rs` | adapted |
+| `tests/pull_requests_repo.rs` | adapted |
+| `tests/push_timeout.rs` | adapted |
+| `tests/rearm.rs` | adapted |
+| `tests/rearm_stuck.rs` | adapted |
+| `tests/research.rs` | adapted |
+| `tests/research_setting.rs` | adapted |
+| `tests/research_start.rs` | adapted |
+| `tests/retry.rs` | adapted |
+| `tests/retry_agent.rs` | adapted |
+| `tests/review_timeout.rs` | adapted |
+| `tests/settings.rs` | adapted |
+| `tests/settings_more.rs` | adapted |
+| `tests/start_together.rs` | adapted |
+| `tests/store.rs` | adapted |
+| `tests/submit.rs` | adapted |
+| `tests/submit_more.rs` | adapted |
+| `tests/submit_turns.rs` | adapted |
+| `tests/sync_conflict.rs` | adapted |
+| `tests/tabs.rs` | adapted |
+| `tests/task_keys.rs` | adapted |
+| `tests/task_keys_made.rs` | adapted |
+| `tests/titles.rs` | adapted |
+| `tests/turn_end.rs` | adapted |
+| `tests/turns.rs` | adapted |
+| `tests/waiting.rs` | adapted |
+| `tests/workspace_start.rs` | adapted |
 
 ## v1.0.0 test files not in this repository
 
 v1.0.0 has 280 `.rs` files under `tests/`. Of the 58 that contain no herdr references and are not present here, every one was triaged as excluded:
 
-- Board UI (ratatui view, TUI harness, review kit, colours, rows, widths, layout): `board_*` files, `tests/board_list/pinned.rs`, `tests/board_rows/measured.rs`, `tests/review_kit/mod.rs`, `tests/task_numbers.rs`, `tests/task_numbers_rest.rs`, `tests/after_more.rs`, `tests/automations_open.rs`, `tests/automations_place.rs`, `tests/automations_rest.rs`, `tests/attempts_more.rs`, `tests/helpers.rs`, `tests/fast.rs`. These need the excluded board view or harness, or a non-omp agent kind.
+- Board UI (ratatui view, TUI harness, review kit, colours, rows, widths, layout): `board_*` files, `tests/board_list/pinned.rs`, `tests/board_rows/measured.rs`, `tests/review_kit/mod.rs`, `tests/task_numbers.rs`, `tests/task_numbers_rest.rs`, `tests/automations_place.rs`, `tests/helpers.rs`, `tests/fast.rs`. These need the excluded board view or harness, or a non-omp agent kind.
 - Non-omp agent kinds: `tests/agent_kinds/codex_trust.rs`, `opencode_v2.rs`, `pi_sessions.rs`, `pi_trust.rs`, `skills.rs`, `tests/agent_versions.rs` (codex).
-- Excluded modules: `tests/after.rs` (cli), `tests/guard.rs` and `tests/guard_rest.rs` (docs), `tests/limits_more.rs` (cli, coordinator, excluded readers), `tests/talk_commands.rs` (transcript readers, TUI, coordinator).
+- Excluded modules: `tests/guard.rs` and `tests/guard_rest.rs` (docs), `tests/talk_commands.rs` (transcript readers, TUI, coordinator).
 - `tests/limits_review.rs`: its tests use a claude reviewer and claude transcripts; the file was removed, and the second test was never carried.
 
 Per-test drops inside carried files are recorded below.
@@ -399,7 +464,7 @@ Per-test drops, with the reason:
 - `tests/gate_rounds.rs` `review_rounds_0_is_the_manual_mode...`: sidebar entry.
 - `tests/limits_review.rs` `reviewed_work_with_nothing_to_land...`: excluded reader.
 - `tests/agent_kinds/skills_more.rs` `omp_offers_skills_as_skill_name...`: asserts omp reads claude skill folders (excluded kind).
-- `tests/attempts_more.rs`, `tests/endings.rs` and `tests/talk_who.rs` drops: see the lists above.
+- `tests/endings.rs` and `tests/talk_who.rs` drops: see the lists above.
 
 ## Known open problems
 
@@ -412,3 +477,5 @@ Per-test drops, with the reason:
 - `tw-board` update tests replace v1.0.0's TUI-harness tests (board_pending, board_landing, board_chat_esc, board_list_rest, all dropped with the harness). They are direct unit tests in `crates/board/src/board/update/tests.rs`: seven `update_*` tests that build a State, feed Key and Tick events through `update`, and assert selection, the pending confirm, the menu, and the closing hint. v1.0.0's only `crates/board` unit tests were in the excluded `board/textbox` and `board/view`.
 - Behaviour change: `crates/flow/src/automations/tick.rs` keeps the automation look throttle per board home instead of one process-wide static. v1.0.0 has the same static; parallel tests in one process could suppress each other's look (flaky `automations_firing` early-merge case). For one board the behaviour is unchanged.
 - Unit-test fix: `crates/flow/src/board/keys.rs` `names_and_presses` points its settings at a scratch home (the never_real guard refuses the real one).
+
+- WNG-8 ported 65 more test files from v1.0.0 (the new rows above): after, attempts, automations, turn end and recovery, PR, check progress, clean-up, disk space, lifecycle, limits, delegation. Drops inside them (pane.process and worktree-removal ops Tern lacks, other agent kinds, TUI) are named in comments in each file. `tests/limits_review.rs` and `finish_missed` helper cases are still not ported.

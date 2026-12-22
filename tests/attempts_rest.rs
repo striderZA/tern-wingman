@@ -83,3 +83,14 @@ fn each_attempt_has_a_tab_in_the_tasks_one_space_and_a_check_changed_while_it_wa
     assert!(w.root.join(".git").join("checked-again").exists(), "the new check ran");
     assert_eq!(task(&id).arr("attempts").len(), 3);
 }
+
+#[test]
+fn deleting_a_task_done_several_times_closes_its_workspace_and_blames_no_pane_of_its_own() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "review.rounds": 0, "board.agents": 2 }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "f.txt": "a\n" }, "commit": "a", "note": "A." }, { "files": { "f.txt": "b\n" }, "commit": "b", "note": "B." }] }));
+    let id = w.add("Delete me");
+    delegate_with(&id, json!({ "attempts.by": 2 }));
+    settle_all(&id);
+    tw_flow::actions::archive::clear(&id).unwrap();
+    assert_eq!(w.state().arr("workspaces").len(), 0, "the task's space is closed, not kept for its own attempts' panes");
+}

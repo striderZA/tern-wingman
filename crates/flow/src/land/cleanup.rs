@@ -91,7 +91,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     // The space is closed whole: a pane of yours in it with something running keeps it open as well.
     let others_busy = || -> Option<InUse> {
         if still && unknown { return Some(in_use::space_unanswered()); }
-        let (Some(w), Some(api)) = (&ws, &api) else { return None };
+        let (true, Some(w), Some(api)) = (still, &ws, &api) else { return None };
         match api.panes(Some(w.s("workspace_id"))) {
             Ok(ps) => ps.iter().filter(|p| p.s("pane_id") != link.at("reviewer").s("pane")).find_map(|p| { let own = p.s("pane_id") == link.s("pane"); let a = api.agent_get(p.s("pane_id")).ok().flatten(); if own && a.is_some() { None } else if a.is_some() || !api.pane_idle(p.s("pane_id")) { Some(in_use::other(api, p.s("pane_id"), a.is_some())) } else { None } }),
             Err(_) => Some(in_use::space_unanswered()),
