@@ -1,7 +1,8 @@
 //! How a task's agent is started in its tab. The board writes what to run (program, arguments, the task's environment, the
 //! session it names) to `<data>/launch/<name>.json` (and `<session>.json`), and the tab runs the program and arguments
 //! themselves, so Tern knows it for omp and runs the same line again after a restart (omp reopens the session its
-//! `--session-id` names). The pane's environment is the task's: the plugin
+//! `--session-id` names; when Tern holds a session handle and adds `--resume`, the plugin's `reopen` filter takes
+//! `--session-id` off, the two cannot be combined). The pane's environment is the task's: the plugin
 //! sets it from the launch of the session as the tab spawns (the `spawn` filter), also on a restart.
 use crate::json::*;
 use crate::store::files::{data_dir, read_obj, write_private};

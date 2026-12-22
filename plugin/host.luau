@@ -251,6 +251,43 @@ tern.on("spawn", function(spec)
 	return spec
 end)
 
+-- When Tern holds an omp session handle for a restored pane it runs the pane's own command and adds `--resume <file>`
+-- (daemon/server/persist.rs); omp refuses `--session-id` together with it, so the board's own panes (the ones it keeps a launch
+-- for) lose `--session-id` and a doubled `--resume` is cut to the last. With no handle Tern replays the line as it was and
+-- this filter is not called (seen in every restart of the proof). Any other omp pane of the user's Tern comes back as it was.
+tern.on("reopen", function(ev)
+	local session = ev.agent == "omp" and session_of(ev.command)
+	if not (session and launch_env(session)) then
+		return nil
+	end
+	local line = string.gsub(ev.command, "%s%-%-session%-id%s+%S+", "")
+	local first, count, pos = nil, 0, 1
+	while true do
+		local a, b = string.find(line, "%s%-%-resume%s+", pos)
+		if not a then
+			break
+		end
+		local quote = string.sub(line, b + 1, b + 1)
+		local e
+		if quote == "'" or quote == '"' then
+			e = select(2, string.find(line, quote .. "[^" .. quote .. "]*" .. quote, b + 1))
+		else
+			e = select(2, string.find(line, "%S+", b + 1))
+		end
+		e = e or b
+		count = count + 1
+		if count == 1 then
+			first = { a, e }
+		end
+		pos = e + 1
+	end
+	if count > 1 then
+		line = string.sub(line, 1, first[1] - 1) .. string.sub(line, first[2] + 1)
+	end
+	tern.log.warn("wingman: reopen", ev.command, "->", line)
+	return line
+end)
+
 tern.on("unload", function(_cx)
 	unloading = true
 	if child then
