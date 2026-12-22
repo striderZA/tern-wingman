@@ -1,6 +1,7 @@
 //! The top of the board: its title and what waits for you, the buttons that always apply, the stats strip and the row of
 //! tabs, which are the filters of the list (All, Needs you, Working, Ready, To do, Done, Automations, Pinned), each with its count.
 use super::{button, muted, tone};
+use crate::board::keys::{chord, K};
 use crate::board::state::State;
 use crate::board::update::shows::SHOWS;
 use crate::json::*;
@@ -16,14 +17,14 @@ pub fn head(s: &State) -> Node<()> {
     let meta = if s.archive_view { format!("archive · {} archived", s.data.items.iter().filter(|r| r.b("archivedAt")).count()) }
         else { let repo = if s.data.repo.is_empty() { String::new() } else { format!("{} · ", crate::shown::words::repo_label(&s.data.repo)) }; format!("{repo}{} working · {waiting} waiting for you", n_of(&rows, "working")) };
     let mut end = ui::row().key("end").gap("sm").align("center").wrap(true);
-    if s.archive_view { end = end.child(button("Back to the board", "k:archiveView", "quiet", "alt+a")); }
+    if s.archive_view { end = end.child(button("Back to the board", "k:archiveView", "quiet", &chord(K::ArchiveView))); }
     else {
-        end = end.child(button("Archive", "k:archiveView", "quiet", "alt+a"))
-            .child(button(if s.by_repo { "By status" } else { "By repo" }, "k:byRepo", "quiet", "alt+s"))
-            .child(button(if s.all_done { "Hide done" } else { "All done" }, "k:allDone", "quiet", "alt+d"));
+        end = end.child(button("Archive", "k:archiveView", "quiet", &chord(K::ArchiveView)))
+            .child(button(if s.by_repo { "By status" } else { "By repo" }, "k:byRepo", "quiet", &chord(K::ByRepo)))
+            .child(button(if s.all_done { "Hide done" } else { "All done" }, "k:allDone", "quiet", &chord(K::AllDone)));
     }
     end = end.child(button("?", "k:menu", "quiet", ""));
-    if !s.archive_view { end = end.child(button("Delegate", "k:delegate", "primary", "ctrl+s")); }
+    if !s.archive_view { end = end.child(button("Delegate", "k:delegate", "primary", &chord(K::Delegate))); }
     ui::row().key("head").justify("between").align("center").gap("sm").wrap(true)
         .child(ui::text(tern_sdk::spans![ui::span("Wingman").style("title"), "  ", muted(meta)]).key("title"))
         .child(end).into()

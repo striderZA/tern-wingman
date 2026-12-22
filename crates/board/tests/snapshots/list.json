@@ -94,7 +94,10 @@
                   "variant": "quiet",
                   "actions": {
                     "click": "k:menu"
-                  }
+                  },
+                  "keys": [
+                    "?"
+                  ]
                 }
               },
               {

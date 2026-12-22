@@ -22,7 +22,11 @@ use tern_sdk::ui::{self, Actions, Bound, Extent, Node, View};
 /// A button that sends its action by name, with the key that does the same drawn on it.
 pub(crate) fn button(label: &str, act: &str, variant: &str, key: &str) -> ui::Button<()> {
     let b = ui::button(label).key(act).variant(variant).actions(Actions::new().click(act));
-    if key.is_empty() { b } else { b.keys([key]) }
+    // The keycap is what the key table says for the key the button stands for, so a remapped key (`board.keys`) is drawn as it is
+    // now pressed; `key` is only for a button that names no key.
+    let named = if act == "back" { Some(crate::board::keys::K::Back) } else { act.strip_prefix("k:").and_then(crate::board::keys::by_name).map(|k| k.id) };
+    let cap = named.map(crate::board::keys::name).unwrap_or_else(|| key.to_string());
+    if cap.is_empty() { b } else { b.keys([cap]) }
 }
 pub(crate) fn muted(t: impl Into<String>) -> ui::Span { ui::span(t.into()).style("muted") }
 
