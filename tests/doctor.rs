@@ -49,7 +49,7 @@ fn a_shell_reaches_the_daemon_of_its_own_elevation() {
     // The window is elevated and this shell is not: its daemon is the other one.
     let f = bad(&tern::check(&windows(false, false, true)));
     assert_eq!(f.len(), 1, "{f:?}");
-    assert!(f[0].starts_with("Tern's normal daemon is not running, but its elevated one is") && f[0].ends_with("from a elevated shell: the board runs at the level of your Tern window's daemon"), "{f:?}");
+    assert!(f[0].starts_with("Tern's normal daemon is not running, but its elevated one is") && f[0].ends_with("from an elevated shell: the board runs at the level of your Tern window's daemon"), "{f:?}");
     // And the other way round.
     let f = bad(&tern::check(&windows(true, true, false)));
     assert!(f[0].starts_with("Tern's elevated daemon is not running, but its normal one is") && f[0].contains("from a normal shell"), "{f:?}");
@@ -277,6 +277,7 @@ fn a_message_that_waited_a_while_for_a_coordinator_is_named() {
 #[test]
 fn the_whole_check_runs_without_a_tern_and_never_runs_the_real_one() {
     let w = world();
+    unsafe { std::env::remove_var("TERN_WINGMAN_TERN") };
     // Under the test world the real `tern` is refused: Tern "does not run", the rest is still asked, and nothing is changed.
     let before = std::fs::read_dir(&w.base).unwrap().count();
     let all = tw_flow::doctor::run(&[("plugin.toml", TOML)]);
@@ -286,4 +287,31 @@ fn the_whole_check_runs_without_a_tern_and_never_runs_the_real_one() {
     assert!(all.iter().any(|f| f.what.starts_with("Home ")), "{all:?}");
     assert_eq!(std::fs::read_dir(&w.base).unwrap().count(), before);
     assert!(problems(&all) >= 1 && say(&all).contains(" problem"), "{}", say(&all));
+}
+
+fn walk(d: &Path) -> Vec<PathBuf> {
+    let mut out = vec![d.to_path_buf()];
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() { if e.path().is_dir() { out.extend(walk(&e.path())); } else { out.push(e.path()); } }
+    out
+}
+
+#[test]
+fn another_installation_s_home_is_said_and_never_touched() {
+    let w = world();
+    let fake = w.base.join("fake/.herdr-wingman");
+    let data = fake.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("versions.json"), "{\"claude\":{\"v\":\"sentinel\"}}").unwrap();
+    std::fs::write(data.join("serve.json"), "{\"pid\":4000000000}").unwrap();
+    let before: Vec<_> = walk(&fake).into_iter().map(|p| { let c = std::fs::read(&p).unwrap_or_default(); (p, c) }).collect();
+    let (h, d, t) = (std::env::var("TERN_WINGMAN_HOME"), std::env::var("TERN_WINGMAN_DATA_DIR"), std::env::var("TERN_WINGMAN_TERN"));
+    unsafe { std::env::set_var("TERN_WINGMAN_HOME", &fake); std::env::set_var("TERN_WINGMAN_DATA_DIR", &data); std::env::remove_var("TERN_WINGMAN_TERN"); }
+    let all = tw_flow::doctor::run(&[("plugin.toml", TOML)]);
+    unsafe {
+        for (k, v) in [("TERN_WINGMAN_HOME", h), ("TERN_WINGMAN_DATA_DIR", d), ("TERN_WINGMAN_TERN", t)] { match v { Ok(v) => std::env::set_var(k, v), Err(_) => std::env::remove_var(k) } }
+    }
+    assert!(all.iter().any(|f| f.problem && f.what.contains("is herdr-wingman's")), "{all:?}");
+    assert!(!all.iter().any(|f| f.what.contains("serve.json") || f.what.starts_with("omp ")), "its home was read: {all:?}");
+    let after: Vec<_> = walk(&fake).into_iter().map(|p| { let c = std::fs::read(&p).unwrap_or_default(); (p, c) }).collect();
+    assert_eq!(before, after);
 }

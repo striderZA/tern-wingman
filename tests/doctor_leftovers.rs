@@ -62,6 +62,9 @@ fn a_task_branch_no_task_has_and_a_folder_git_lost_are_leftovers_and_other_branc
     let f = check(&left);
     assert!(f[0].what.starts_with("No task has the worktree on tw/9-nobody: "), "{:?}", f[0]);
     assert!(f[1].what.contains("whose folder is gone") && f[1].fix.starts_with("Run: git -C ") && f[1].fix.ends_with(" worktree prune"), "{:?}", f[1]);
+    let foreign_gone = worktree(&w, "feat/6-gone", "feat-6-gone");
+    std::fs::remove_dir_all(&foreign_gone).unwrap();
+    assert!(!ask(&cache).iter().any(|l| l.path.ends_with("feat-6-gone")), "a prunable worktree on another prefix is not this board's");
     assert!(w.base.join("wt/feat-7-theirs").exists() && w.base.join("wt/mine").exists());
 }
 

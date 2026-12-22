@@ -1,6 +1,6 @@
 //! `tern-wingman doctor`: the health check, one file here per area. Each area hands back what it found: a fact that is fine,
 //! or a problem in one plain line with what to do. The areas are asked at the same time, so the check takes as long as its
-//! slowest one; it exits 1 when there is a problem. It changes and removes nothing: not the board's, and never another
+//! slowest one; it exits 1 when there is a problem. It removes nothing and changes none of the board's tasks (it makes its own data folder and refreshes the version cache there), and never another
 //! installation's (herdr-wingman's home and worktrees are never read).
 //!
 //! - `home`: this program, its home folder, and the worktrees of the tasks at work.
@@ -42,6 +42,13 @@ pub fn run(package: &[(&str, &str)]) -> Vec<Found> {
     let now = crate::clock::now();
     let session = crate::tern::cli::current_session();
     std::thread::scope(|s| {
+        // herdr-wingman's home is never read or written: said, and the areas that would use it are not asked.
+        let here = home::here();
+        if home::foreign(&here) {
+            let mut all = home::check(&here);
+            all.extend(tern::check(&tern::ask()));
+            return all;
+        }
         let tern = s.spawn(tern::ask);
         let progs = s.spawn(|| agents::named().into_iter().map(|(k, by)| std::thread::spawn(move || agents::ask(&k, by))).collect::<Vec<_>>().into_iter().filter_map(|h| h.join().ok()).collect::<Vec<_>>());
         let set = s.spawn(settings::check);
@@ -50,7 +57,7 @@ pub fn run(package: &[(&str, &str)]) -> Vec<Found> {
         let trees = s.spawn(home::ask);
         let tern = tern.join().unwrap_or_else(|_| tern::Tern::default());
         let pkg = tern.plugin_dir.as_deref().and_then(plugin::find);
-        let mut all = home::check(&home::here());
+        let mut all = home::check(&here);
         all.extend(tern::check(&tern));
         if tern.version.is_ok() {
             all.extend(plugin::check(pkg.as_ref(), &tern.plugins, tern.plugin_dir.as_deref(), &plugin::expected(package), crate::tern::relay::available()));

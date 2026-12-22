@@ -69,7 +69,7 @@ fn level(t: &Tern) -> Vec<Found> {
     out.push(Found::ok(format!("This shell is {}: `tern` from it reaches Tern's {} daemon", which(l.elevated), which(l.elevated))));
     if mine == Some(false) && other == Some(true) {
         out.push(Found::bad(format!("Tern's {} daemon is not running, but its {} one is, and a window attached to it keeps the board", which(l.elevated), which(!l.elevated)),
-            format!("Run this check, and every tern-wingman command, from a {} shell: the board runs at the level of your Tern window's daemon", which(!l.elevated))));
+            format!("Run this check, and every tern-wingman command, from {} shell: the board runs at the level of your Tern window's daemon", if l.elevated { "a normal" } else { "an elevated" })));
     }
     if l.normal == Some(true) && l.admin == Some(true) {
         out.push(Found::ok("A normal and an elevated Tern daemon both run: the board's home allows one serve, so a plugin loaded by both runs once, in the daemon that started first"));

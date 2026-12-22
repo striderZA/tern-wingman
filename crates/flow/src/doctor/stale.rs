@@ -66,7 +66,8 @@ pub fn ask(cache: &Path) -> Vec<Left> {
             let get = |k: &str| w.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
             let (Some(path), false) = (get("worktree "), i == 0) else { continue };
             let branch = get("branch refs/heads/").unwrap_or_default();
-            if w.lines().any(|l| l.starts_with("prunable")) { out.push(Left { path: path.into(), repo: repo.clone(), why: Why::Gone, bytes: 0, more: false }); continue; }
+            if w.lines().any(|l| l.starts_with("prunable")) {
+                if starts.is_empty() || !starts.iter().any(|s| branch.starts_with(s)) { continue; } out.push(Left { path: path.into(), repo: repo.clone(), why: Why::Gone, bytes: 0, more: false }); continue; }
             if starts.is_empty() || !starts.iter().any(|s| branch.starts_with(s)) || owned.contains(&real(&path)) { continue; }
             out.push(Left { path: path.into(), repo: repo.clone(), why: Why::NoTask(branch), bytes: 0, more: false });
         }

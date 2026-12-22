@@ -39,6 +39,11 @@ pub fn find(plugins: &Path) -> Option<Package> {
     None
 }
 fn real(p: &Path) -> PathBuf { crate::sys::plain_path(crate::sys::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())) }
+/// Whether two spellings name one folder: the same path, or the same one once resolved (and, on Windows, ignoring case).
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let n = |p: &Path| { let s = real(p).display().to_string().replace('/', "\\"); if cfg!(windows) { s.to_lowercase() } else { s } };
+    a == b || n(a) == n(b)
+}
 /// The number after `local PROTOCOL =` in a host half.
 pub fn protocol_in(host: &str) -> Option<u32> {
     host.lines().find_map(|l| l.trim().strip_prefix("local PROTOCOL").and_then(|r| r.trim().strip_prefix('=')).and_then(|r| r.trim().parse().ok()))
@@ -74,16 +79,16 @@ pub fn check(pkg: Option<&Package>, listed: &Result<Vec<Value>, String>, plugins
         out.push(Found::bad(format!("binary.txt names {}, which is not a program that is there", tilde(&named.display().to_string())), rewrite(Some(pkg), plugins)));
     } else if real(&named) != real(&want.binary) {
         sound = false;
-        out.push(Found::bad(format!("The plugin runs {}, not this program ({})", tilde(&named.display().to_string()), tilde(&want.binary.display().to_string())), format!("If this one is meant: {}", rewrite(Some(pkg), plugins))));
+        out.push(Found::bad(format!("The plugin runs {}, not this program ({})", tilde(&named.display().to_string()), tilde(&want.binary.display().to_string())), format!("If this one is meant, run: {}", rewrite(Some(pkg), plugins))));
     }
     let home = PathBuf::from(pkg.file("home.txt").unwrap_or("").trim());
-    if home != want.home {
+    if !same_folder(&home, &want.home) {
         sound = false;
         out.push(Found::bad(format!("The plugin keeps the board's data in {}, this program in {}", tilde(&home.display().to_string()), tilde(&want.home.display().to_string())), rewrite(Some(pkg), plugins)));
     }
     match entry {
         None if listed.is_ok() => { sound = false; out.push(Found::bad(format!("Tern has not loaded the {ID} plugin, {from}"), format!("Run: tern plugin reload {ID}"))); }
-        Some(p) if p.s("status") != "ready" => { sound = false; out.push(Found::bad(format!("Tern lists the {ID} plugin as {}", if p.t("status").is_empty() { "not ready".into() } else { p.t("status") }), format!("Read what it says: tern plugin list; then {}", rewrite(Some(pkg), plugins)))); }
+        Some(p) if p.s("status") != "ready" => { sound = false; out.push(Found::bad(format!("Tern lists the {ID} plugin as {}", if p.t("status").is_empty() { "not ready".into() } else { p.t("status") }), format!("Read what it says: tern plugin list; then run: {}", rewrite(Some(pkg), plugins)))); }
         _ => {}
     }
     if sound && entry.is_some() {

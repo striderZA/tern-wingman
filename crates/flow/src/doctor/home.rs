@@ -13,20 +13,24 @@ pub struct Broken { pub id: String, pub path: PathBuf, pub gone: bool }
 pub struct Here { pub exe: PathBuf, pub version: String, pub home: PathBuf, pub data: PathBuf, pub writable: bool }
 pub fn here() -> Here {
     let data = crate::store::files::data_dir();
-    let writable = std::fs::create_dir_all(&data).is_ok() && data.metadata().is_ok_and(|m| !m.permissions().readonly()) && {
+    let home = crate::store::files::absolute(&crate::store::files::home_dir());
+    // Another installation's home is never touched: no folder made, no probe written.
+    let writable = !is_herdr_wingman(&home) && !is_herdr_wingman(&data) && std::fs::create_dir_all(&data).is_ok() && data.metadata().is_ok_and(|m| !m.permissions().readonly()) && {
         let probe = data.join(format!(".doctor-{}", std::process::id()));
         let ok = std::fs::write(&probe, b"").is_ok();
         let _ = std::fs::remove_file(&probe);
         ok
     };
-    Here { exe: crate::sys::plain_path(crate::sys::canonicalize(crate::store::files::bin()).unwrap_or_else(|_| crate::store::files::bin())), version: crate::store::files::VERSION.into(), home: crate::store::files::absolute(&crate::store::files::home_dir()), data, writable }
+    Here { exe: crate::sys::plain_path(crate::sys::canonicalize(crate::store::files::bin()).unwrap_or_else(|_| crate::store::files::bin())), version: crate::store::files::VERSION.into(), home, data, writable }
 }
 fn t(p: &Path) -> String { tilde(&p.display().to_string()) }
 /// Whether a path is herdr-wingman's: a folder named for it, or inside one.
 pub fn is_herdr_wingman(p: &Path) -> bool { p.components().any(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase() == ".herdr-wingman") }
+/// Whether the home or data folder is herdr-wingman's.
+pub fn foreign(h: &Here) -> bool { is_herdr_wingman(&h.home) || is_herdr_wingman(&h.data) }
 pub fn check(h: &Here) -> Vec<Found> {
     let mut out = vec![Found::ok(format!("tern-wingman {}: {}", h.version, t(&h.exe)))];
-    if is_herdr_wingman(&h.home) || is_herdr_wingman(&h.data) {
+    if foreign(h) {
         out.push(Found::bad(format!("The home folder {} is herdr-wingman's: Tern Wingman keeps its own state apart from it", t(&h.home)),
             "Unset TERN_WINGMAN_HOME / TERN_WINGMAN_DATA_DIR (or point them at a folder of Tern Wingman's own; the default is ~/.tern-wingman)"));
     } else if !h.writable {
