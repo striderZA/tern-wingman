@@ -47,7 +47,7 @@ pub fn conflict_back(id: &str, g: &mut Guard, tree: &str, r: &Synced, held: &mut
         if t.at("review").is_object() { let mut rv = t.o("review").cloned().unwrap_or_default(); rv.put("stale", true); patch.put("review", rv); }
         match flow::send::send_own(id, &conflict_message(&t, tree, r), "conflict", t.b("mergeIntent"), patch, 0) {
             Ok(_) => {
-                // No approval to give while this is open: the row and herdr's sidebar say what the agent is doing.
+                // No approval to give while this is open: the row and Tern's sidebar say what the agent is doing.
                 let _ = update_wait(id, 10000, |t| { if t.s("stage") != "working" || t.at("expectedWake").s("reason") != "conflict" { return Ok(Change::Keep); } t.put("msg", "Resolving a conflict with main"); Ok(Change::Write) });
                 return "sent";
             }

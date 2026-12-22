@@ -1,9 +1,9 @@
-//! The event hook entry. herdr runs it on pane.agent_status_changed (and a few lifecycle events). It decides, starts
-//! a detached runner when a turn has ended, and exits: hook commands must not hold herdr up.
+//! The event hook entry. Tern runs it on pane.agent_status_changed (and a few lifecycle events). It decides, starts
+//! a detached runner when a turn has ended, and exits: hook commands must not hold Tern up.
 //!
 //! Verified on herdr 0.9.3: plugin hooks do fire on agent status changes; HERDR_PLUGIN_EVENT_JSON carries
 //! {event, data: {pane_id, workspace_id, agent_status, agent}}; an agent exiting to its shell fires
-//! pane.agent_detected (released) and a status change to "unknown"; herdr does not replay missed events.
+//! pane.agent_detected (released) and a status change to "unknown"; Tern does not replay missed events.
 mod lost;
 mod reconcile;
 pub use lost::{ask_start, retry_lost, GRACE_MS};
@@ -22,17 +22,17 @@ use crate::store::{failures::failure_patch, files::{data_dir, has_tasks}, inbox:
 use crate::submit::{hand, not_started, note_sent, rest, took, unconfirmed::taken};
 use std::path::Path;
 
-/// Stages in which a finished turn nobody saw start (a short turn, a herdr restart, a lock wait) still counts.
+/// Stages in which a finished turn nobody saw start (a short turn, a Tern restart, a lock wait) still counts.
 const WAITING: [&str; 6] = ["asks", "nosummary", "approval", "failed", "reviewneeds", "plan"];
 
 pub fn hook_main() {
-    // The keeper does the board's periodic work with the board closed. herdr's startup and every hook event start it
+    // The keeper does the board's periodic work with the board closed. Tern's startup and every hook event start it
     // when it is not running; an agent's own commands never do.
     crate::keeper::ensure_keeper();
     let event = std::env::var("HERDR_PLUGIN_EVENT").unwrap_or_default();
     if event == "startup" {
     }
-    if !has_tasks() { return; } // nothing of ours anywhere: do nothing, in any herdr session
+    if !has_tasks() { return; } // nothing of ours anywhere: do nothing, in any Tern session
     let socket = current_session();
     let data = serde_json::from_str::<Value>(&std::env::var("HERDR_PLUGIN_EVENT_JSON").unwrap_or_default()).map(|j| j.at("data").clone()).unwrap_or(Value::Null);
     if event == "worktree.removed" { on_gone(&socket, |t| t.at("link").at("workspace") == data.at("workspace_id") || (t.b("worktree") && t.at("worktree") == data.at("worktree").at("path"))); }
@@ -44,7 +44,7 @@ pub fn log(e: &str) { let _ = std::fs::OpenOptions::new().create(true).append(tr
 fn mine(socket: &str) -> Vec<Task> { list(ListOpts { attempts: true, ..Default::default() }).into_iter().filter(|t| is_agent_task(t) && same_session(t.at("link").s("socket"), socket)).collect() }
 fn on_gone(socket: &str, matches: impl Fn(&Task) -> bool) { let api = Tern::new(Some(socket.into())); for t in mine(socket) { if matches(&t) { reconcile(&t, &api); } } }
 
-/// The hook looks the pane up by herdr socket path plus pane id (pane ids repeat across herdr sessions) and does
+/// The hook looks the pane up by Tern socket path plus pane id (pane ids repeat across Tern sessions) and does
 /// nothing when there is no match. Reviewer panes never trigger the finish line.
 pub fn on_pane(socket: &str, pane: &str) {
     let named: Vec<Task> = mine(socket).into_iter().filter(|t| t.at("link").s("pane") == pane).collect();
@@ -75,18 +75,18 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
     let seq = a.i("state_change_seq");
     let comp = a.at("completion_seq").clone();
     let term = a.t("terminal_id");
-    // A terminal that is not the newest one known for this task is either the pane's new terminal after herdr
-    // restarted, or an old one in a reading that arrives late. Arrival order cannot tell which: herdr is asked.
+    // A terminal that is not the newest one known for this task is either the pane's new terminal after Tern
+    // restarted, or an old one in a reading that arrives late. Arrival order cannot tell which: Tern is asked.
     let known = get(id);
     if !term.is_empty() && !newest_terminal(known.as_ref(), &term) {
         let pane = if a.b("pane_id") { a.t("pane_id") } else { known.as_ref().map(|k| k.at("link").t("pane")).unwrap_or_default() };
         let Ok(now_a) = api.agent_get(&pane) else { return };
         if now_a.map(|n| n.t("terminal_id")) != Some(term.clone()) { return; }
     }
-    let mut then = Then::Nothing; // what to do after the lock is released: never a herdr call or a spawn under it
+    let mut then = Then::Nothing; // what to do after the lock is released: never a Tern call or a spawn under it
     let Ok(t) = update_wait(id, 10000, |t| {
         if t.b("archivedAt") || !is_agent_task(t) { return Ok(Change::Keep); }
-        // A reading that is not the newest is not acted on at all: one from a terminal herdr has since replaced, or an
+        // A reading that is not the newest is not acted on at all: one from a terminal Tern has since replaced, or an
         // older state of this terminal than the last one applied (a hook that waited for the lock). Acting on an old
         // "done" could finish a task whose agent is working by now.
         let prev = t.at("last").clone();
@@ -96,7 +96,7 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
         // compAt: when this count of finished turns was first seen. A later reading of the same count is not a new turn's end.
         let comp_at = if same_term && prev.is_object() && *prev.at("comp") == comp { if prev.has("compAt") { prev.at("compAt").clone() } else { prev.at("at").clone() } } else { json!(now()) };
         t.put("last", json!({ "status": status, "seq": seq, "comp": comp, "term": if term.is_empty() { Value::Null } else { json!(term) }, "at": now(), "compAt": comp_at }));
-        if status == "working" { t.put("workedAt", now()); t.del("owedTurn"); } // herdr has seen it work: an idle after this is the end of a turn, not the wait before one (state.rs)
+        if status == "working" { t.put("workedAt", now()); t.del("owedTurn"); } // Tern has seen it work: an idle after this is the end of a turn, not the wait before one (state.rs)
         // What the board typed in has been taken: the agent works, or has worked since.
         if t.at("sent").b("busy") { let r = rest(t.at("sent"), a); t.put("sent", r); } // typed into a running turn: only what it does once at rest says
         else if t.at("sent").is_object() && took(t.at("sent"), Some(a), None) == Some(true) { taken(t, a); } // on the counters' word alone, confirmed later (submit/unconfirmed.rs)
@@ -132,15 +132,15 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
                 // Only a reading from after the handled turn counts: an older one that arrives late says nothing about this
                 // turn, and must not make a turn that was re-armed by mistake look real (reopened) or move when it was armed.
                 if !after_handled(t, a, prev_same) { return Ok(Change::Write); }
-                if !t.b("turnBy") { t.put("turnBy", "typed"); } // herdr has seen the agent work in this turn
+                if !t.b("turnBy") { t.put("turnBy", "typed"); } // Tern has seen the agent work in this turn
                 if !note_stat(t).map(|n| n.0 > t.f("armedAt")).unwrap_or(false) { let w = t.at("workedAt").clone(); t.put("armedAt", w); }
             }
             return Ok(Change::Write);
         }
         if status == "idle" || status == "done" {
             // Undelivered text first, whatever the previous status was: a first prompt queued behind a trust dialog is
-            // delivered when the dialog is answered. A turn herdr counted before that text went out is not the turn
-            // the text starts (answering the dialog counts as one): it is marked handled. herdr may count it only
+            // delivered when the dialog is answered. A turn Tern counted before that text went out is not the turn
+            // the text starts (answering the dialog counts as one): it is marked handled. Tern may count it only
             // after the text went out (`owedTurn`): the finish line then takes one count with no sign of work.
             if !pending_text(id).is_empty() {
                 if !comp.is_null() { t.obj_mut("handled").put("comp", comp.clone()); }
@@ -165,12 +165,12 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
             }
             if not_started(t) { return Ok(Change::Write); } // told "not started": a turn that ended before the text went in changes nothing
             let waiting = WAITING.contains(&t.s("stage")) && !runner_alive(t);
-            if waiting && same_turn(t) { if !comp.is_null() { t.obj_mut("handled").put("comp", comp.clone()); } return Ok(Change::Write); } // herdr counted a turn the agent's own report already finished
+            if waiting && same_turn(t) { if !comp.is_null() { t.obj_mut("handled").put("comp", comp.clone()); } return Ok(Change::Write); } // Tern counted a turn the agent's own report already finished
             if waiting && missed_turn(t, &comp) { human_turn_ended(t); then = Then::FinishForce; }
             return Ok(Change::Write);
         }
         if status == "unknown" && t.s("stage") == "working" && !runner_alive(t) {
-            // herdr cannot classify this agent (normal for Codex): a closing note newer than armedAt is the stop signal.
+            // Tern cannot classify this agent (normal for Codex): a closing note newer than armedAt is the stop signal.
             let note = note_stat(t);
             if note.as_ref().map(|n| n.0 > t.f("armedAt") && json!(n.0) != *t.at("handled").at("note")).unwrap_or(false) { then = Then::Finish; }
             // So is its saved conversation ending in an error: a turn the provider cut off writes no closing note.
@@ -209,11 +209,11 @@ fn ended_in_error(t: &Task) -> bool {
     read_turn_of(t.s("agent"), t.so("transcript").map(Path::new), &session, &cwd, false).map(|turn| !turn.error.is_empty() && turn.pos > t.at("handled").i("pos") && turn.pos > t.i("armedAt")).unwrap_or(false)
 }
 /// Is this reading from after the handled turn? A `working` that is not belongs to the turn already handled: the
-/// agent's own turn-end hook runs inside its turn, so herdr still says "working" when the finish line is done with
+/// agent's own turn-end hook runs inside its turn, so Tern still says "working" when the finish line is done with
 /// it, and a status hook may apply a reading it took earlier. Such a reading never re-arms the task.
-/// herdr's state_change_seq is one counter for the whole server, so within one server run a new turn always has a
+/// Tern's state_change_seq is one counter for the whole server, so within one server run a new turn always has a
 /// higher one than the reading the turn was handled with, however late the old reading arrives. The counter starts
-/// over when herdr restarts, and so does terminal_id: a reading from another terminal than the handled turn's is
+/// over when Tern restarts, and so does terminal_id: a reading from another terminal than the handled turn's is
 /// after it. Tasks saved before that reading was kept have neither: completion_seq and `prev` must both agree.
 fn after_handled(t: &Task, a: &Value, prev: Option<&Value>) -> bool {
     let h = t.at("handled");

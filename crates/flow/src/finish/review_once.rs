@@ -73,7 +73,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let started_at = now(); // a turn-end report older than this is from a try of this review that was cut off
         let x = launch_extras(&t, "reviewer", &rkind, round, "", None)?;
         t = g.set(|t| { t.obj_mut("link").put("reviewer", json!({ "pane": pane, "tab": made.tab, "terminal": made.terminal, "agent": name, "kind": rkind })); t.put("reviewSession", x.session.clone().map(Value::String).unwrap_or(Value::Null)); })?;
-         // the reviewer's pane has its entry in herdr's sidebar from the start
+         // the reviewer's pane has its entry in Tern's sidebar from the start
         let opts = |hook: Vec<String>| start::StartOpts { model: rmodel.clone(), effort: reffort.clone(), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: folder.clone(), ..Default::default() };
         let start_with = |hook: Vec<String>| -> Res<()> {
             let args = start::start_args(&rkind, &opts(hook))?;
@@ -126,7 +126,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             let a = api.agent_get(&pane).ok().flatten();
             if a.is_none() && sent { let gone = api.pane_get(&pane).is_none(); error = no_verdict(None, if gone { "the reviewer's terminal was closed" } else { "the reviewer exited without a verdict" }); ended = true; break; }
             if a.is_none() && api.pane_get(&pane).is_none() { error = "the reviewer's terminal was closed".into(); break; }
-            // herdr status is used only to notice a reviewer that is blocked: "review needs you".
+            // Tern status is used only to notice a reviewer that is blocked: "review needs you".
             let blocked = a.as_ref().map(|a| a.s("agent_status") == "blocked").unwrap_or(false);
             if blocked && cur.s("stage") == "reviewing" { g.set(|t| { t.put("stage", "reviewneeds"); t.put("msg", "The reviewer shows a dialog: open it and answer"); })?; g.allow(&["reviewing"]); }
             else if !blocked && cur.s("stage") == "reviewneeds" { g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]); }
@@ -141,7 +141,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 if r == "took" || r == "unknown" { *mark_cell.borrow_mut() = None; }
                 else if r == "lost" { error = "the reviewer did not start: its brief sits unsent in its box".into(); break; }
             } else if sent && !reads && at_rest && a.as_ref().map(|a| a.at("completion_seq") != &comp_at_send && !a.at("completion_seq").is_null()).unwrap_or(false) && now() - sent_at > ms("TERN_WINGMAN_ENDED_MS", 5000) {
-                // A program whose conversation the board does not read: herdr saw it finish a turn since the brief, and
+                // A program whose conversation the board does not read: Tern saw it finish a turn since the brief, and
                 // still no verdict 15 seconds later.
                 if quiet_since == 0 { quiet_since = now(); }
                 if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = true; break; }
@@ -168,7 +168,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         if is_aborted(&e) { close_reviewer(id); if let Some((p, tb)) = &pane_tab { crate::tabs::close_reviewer_tab(&api, &json!({ "tab": tb, "pane": p })); } return Ok(Reviewed { aborted: true, ..Default::default() }); }
         error = crate::text::squash(&e.msg).chars().take(400).collect();
     }
-    // No verdict: what is on its screen says what stopped it (a dialog herdr did not see as one), read before its tab closes.
+    // No verdict: what is on its screen says what stopped it (a dialog Tern did not see as one), read before its tab closes.
     let screen = match (&pane_tab, &review, &cut) { (Some((p, _)), None, None) => last_screen(&api, p), _ => String::new() };
     // Put back anything the reviewer changed: what you approve is exactly what the agent committed. Not while you chat
     // with the agent: what changed may be its (flow/chat.rs), and the end of its turn decides.

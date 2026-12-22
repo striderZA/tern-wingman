@@ -52,14 +52,14 @@ pub fn tick(co: impl Into<Co>) {
     if due(&co.mark("coordinator"), 3000) { kick(co); }
 }
 /// The conversation it is in: the newest one saved in its folder since this Coordinator began; for a program whose
-/// files the board does not read, the one herdr's integration names for its pane.
+/// files the board does not read, the one Tern's integration names for its pane.
 pub fn active(co: impl Into<Co>, c: &Obj) -> Option<String> {
     let co = &co.into();
     let Some(run) = c.o("run") else { return c.so("session").map(String::from) };
     let since = if c.b("since") { c.i("since") } else { c.i("startedAt") };
     let h = home(co);
     // A project coordinator shares its folder with the human's own chats in the repo: the newest one there may be theirs.
-    // Only what herdr names for its own pane moves it to another conversation; else it keeps the one it has.
+    // Only what Tern names for its own pane moves it to another conversation; else it keeps the one it has.
     let id = if co.repo().is_some() { None } else { adapter::latest_session(run.s("kind"), &h, since, None) };
     if let Some(i) = &id { if i != c.s("session") { let (since_v, i2) = (c.at("since").clone(), i.clone()); let _ = change(co, |x| { if *x.at("since") != since_v || x.s("session") == i2 { return false; } x.put("session", i2.clone()); true }); } }
     id.or_else(|| c.so("session").map(String::from))

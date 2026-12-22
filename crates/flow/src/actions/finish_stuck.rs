@@ -28,7 +28,7 @@ pub fn finish_stuck(cur: &Task) -> Res<Said> {
     let comp = a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null);
     let t = update(&id, |t| {
         if t.s("stage") != "working" || runner_alive(t) { return Err(busy(&id)); }
-        // This turn is handled: neither its late turn-end report, nor herdr's count, nor its note starts the finish again.
+        // This turn is handled: neither its late turn-end report, nor Tern's count, nor its note starts the finish again.
         let h = t.obj_mut("handled");
         h.put("at", now());
         if !comp.is_null() { h.put("comp", comp.clone()); }

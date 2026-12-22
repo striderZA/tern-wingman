@@ -1,5 +1,5 @@
 //! What a row says and counts, in words: its second line, and its percent, minutes left, review round, pull request
-//! and time. No drawing: herdr's sidebar says the same with these (flow/sidebar_entry.rs), and the board's rows draw
+//! and time. No drawing: Tern's sidebar says the same with these (flow/sidebar_entry.rs), and the board's rows draw
 //! them (board/describe/row.rs).
 use super::ink::{Ink, Inked};
 use super::queue::tag as queue_tag;

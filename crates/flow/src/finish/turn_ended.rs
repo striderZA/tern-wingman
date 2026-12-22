@@ -1,6 +1,6 @@
 //! The finish runner: an agent's turn ended. Was it really the end, and what did it say? Then the pipeline. Started two
 //! ways: by the agent's own turn-end hook (`turn-ended`), a definite stop judged here from the saved conversation; or by
-//! herdr's status hook, the hook-less route, where herdr's "idle" is a guess from the screen and alone never finishes a
+//! Tern's status hook, the hook-less route, where Tern's "idle" is a guess from the screen and alone never finishes a
 //! task. `force`: the status hook already decided a turn ended (missed-turn recovery). A finish runner that finds
 //! another unhandled event when it is done keeps its marker and processes that one too.
 use super::model_refused;
@@ -59,7 +59,7 @@ fn finish_once(id: &str, force: bool) -> bool {
     if t.b("sent") || t.b("unsent") { let a = flow::task::h(&t).agent_get(t.at("link").s("pane")).ok().flatten(); if pending_sent(&t, a.as_ref()) { return false; } }
     let session0 = t.t("session");
     let mine0 = |e: &Value| e.s("role") == "agent" && !(e.b("side") && e.s("session") != session0);
-    // 1. Without an event, give herdr's screen guess time to correct itself.
+    // 1. Without an event, give Tern's screen guess time to correct itself.
     if !pending_events(&t).iter().any(mine0) { sleep(ms("TERN_WINGMAN_SETTLE_MS", 5000)); }
     let mut ev: Option<Value> = None;
     let mut mine = false;
@@ -126,12 +126,12 @@ fn finish_steps(id: &str, g: &mut Guard, mut t: Task, ev: Option<Value>, force: 
             None => { if !(says && turn.as_ref().map(|x| !x.error.is_empty()).unwrap_or(false)) { return Ok(()); } } // the agent exited: a crash still shows its real last error
             Some(a) if !says => {
                 if turn.as_ref().map(|x| x.finished && x.id == t.at("handled").s("msg")).unwrap_or(false) && fresh_note.is_none() { let c = comp.clone(); let _ = update_wait(id, 10000, |t| { t.obj_mut("handled").put("comp", c.clone()); Ok(Change::Write) }); return Ok(()); } // a late "idle" for a turn already handled
-                if a.s("agent_status") == "unknown" && fresh_note.is_none() { return Ok(()); } // herdr cannot tell, and nothing says it stopped
+                if a.s("agent_status") == "unknown" && fresh_note.is_none() { return Ok(()); } // Tern cannot tell, and nothing says it stopped
                 let stays = if a.s("agent_status") == "unknown" || comp.is_null() { fresh_note.is_none() } else { comp == *t.at("handled").at("comp") && fresh_note.is_none() };
                 if !force && stays { return Ok(()); }
                 turn = turn.filter(|x| newer(Some(x), &t) && x.interrupted);
-                // Only herdr's count says a turn ended, the agent has not begun, and its first text went out behind a
-                // dialog whose answer herdr had not counted yet: this is that answer, not the end of any work.
+                // Only Tern's count says a turn ended, the agent has not begun, and its first text went out behind a
+                // dialog whose answer Tern had not counted yet: this is that answer, not the end of any work.
                 if !force && turn.is_none() && fresh_note.is_none() && t.i("owedTurn") == t.i("startedAgentAt").max(1) && t.has("owedTurn") && !begun(&t) {
                     let c = comp.clone();
                     let _ = update_wait(id, 10000, |t| { t.obj_mut("handled").put("comp", c.clone()); t.del("owedTurn"); Ok(Change::Write) });
@@ -145,7 +145,7 @@ fn finish_steps(id: &str, g: &mut Guard, mut t: Task, ev: Option<Value>, force: 
                 if t.b("hooked") { let _ = count_mark(&format!("hook:{k}"), &ver, false); }
             }
         }
-        if waits(&t, turn.as_ref()) { stay(id, &t, turn.as_ref(), seen(), ""); return Ok(()); } // the same, seen through herdr alone
+        if waits(&t, turn.as_ref()) { stay(id, &t, turn.as_ref(), seen(), ""); return Ok(()); } // the same, seen through Tern alone
     }
     g.expect(&t, &[]);
     // 3. What the agent said, and why it stopped.

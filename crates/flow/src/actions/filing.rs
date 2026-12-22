@@ -90,7 +90,7 @@ pub fn report(id: &str, r: Report) -> Res<Task> {
         }
         Ok(Change::Write)
     })?;
-    // Called done by you: its space leaves herdr's sidebar as after a merge. Unmerged work stays on its branch.
+    // Called done by you: its space leaves Tern's sidebar as after a merge. Unmerged work stays on its branch.
     if r.state == "done" && flow::task::is_agent_task(&t) {  spawn_runner("cleanup", t.s("id"), &["--merged"]); }
     Ok(t)
 }

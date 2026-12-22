@@ -11,7 +11,7 @@ use crate::store::tasks::{update_wait, Change, Task};
 
 /// The mark in `field` ("sent", or "unconfirmed") is still the one that was looked at.
 pub fn mine(c: &Task, field: &str, m: &Value) -> bool { c.at(field).is_object() && c.at(field).at("at") == m.at("at") && c.at(field).at("tries") == m.at("tries") }
-/// The agent's pane, read once. `status`: herdr's for the agent; None when no agent runs in it.
+/// The agent's pane, read once. `status`: Tern's for the agent; None when no agent runs in it.
 pub fn screen(api: &Tern, pane: &str, status: Option<&str>) -> String {
     if pane.is_empty() { return String::new(); }
     strip_ansi(&read_screen(api, pane, status, 200))

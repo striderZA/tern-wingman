@@ -17,7 +17,7 @@ use crate::store::tasks::{get, Task};
 use std::path::{Path, PathBuf};
 
 /// `sw-` + the repo name (lower-case, anything outside [a-z0-9] as `-`, 16 characters) + `-<n>`. Always matches
-/// herdr's [a-z][a-z0-9_-]{0,31}. The name is a convenience: every later command targets the stored pane id.
+/// Tern's [a-z][a-z0-9_-]{0,31}. The name is a convenience: every later command targets the stored pane id.
 pub fn agent_name(t: &Obj, taken: &[String]) -> String {
     let repo: String = t.s("repo").to_lowercase().chars().map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { '-' }).take(16).collect();
     let base = format!("sw-{repo}-{}", t.t("n"));
@@ -82,7 +82,7 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
         if !hooked || e.msg.contains("canonical mode") { return Err(e); } // its shell was never at its prompt: tried again already
         hooked = false; start_with(false)?;
     }
-    // herdr calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).
+    // Tern calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).
     if !prompt.is_empty() && !blocked { let launch = std::iter::once(crate::agents::kinds::program(&kind).to_string()).chain(used).collect::<Vec<_>>().join(" "); crate::submit::settle(&api, &pane, &launch); }
     // The send time arms the pipeline: nothing older than this counts as the turn's end.
     let (session, version) = (resume.map(String::from).or(x.session.clone()), x.version.clone());
@@ -114,7 +114,7 @@ pub fn agent_now(g: &mut Guard, t: Task) -> Res<Task> {
     Ok(t)
 }
 /// It resumes the conversation whose id the board chose (or learned) at launch, when the program still has it. A
-/// program whose files the board does not read is taken at its word: the id herdr's integration reported, or the one
+/// program whose files the board does not read is taken at its word: the id Tern's integration reported, or the one
 /// the board gave it, which it saved once it was prompted.
 pub fn resumable(t: &Task) -> bool {
     let k = t.s("agent");

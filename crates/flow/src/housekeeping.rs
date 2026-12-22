@@ -1,14 +1,14 @@
 //! The housekeeping pass. It rides on every hook run (for any pane, in any task), every board tick and the startup
 //! hook, rate-limited by timestamps in the data folder, so nothing important depends on the board being open:
 //! start the jobs asked for from inside a sandbox or by a command (runner/outside.rs), start queued tasks when a slot is
-//! free (and the ones that wait for others, once those are done: after.rs), reconcile each linked task with herdr, try
+//! free (and the ones that wait for others, once those are done: after.rs), reconcile each linked task with Tern, try
 //! a start whose runner was lost again (hook/lost.rs), bring waiting tasks up to date when main moved, and poll open
-//! pull requests (housekeeping/prs.rs). One pass per herdr session at a time (housekeeping/once.rs).
+//! pull requests (housekeeping/prs.rs). One pass per Tern session at a time (housekeeping/once.rs).
 mod once;
 mod prs;
 pub use prs::{poll_prs, waiting_link};
 
-use crate::tern::cli::reachable;
+use crate::tern::api::session_reachable;
 use crate::actions::start::start_queued;
 use crate::clock::now;
 use crate::finish::{auto_merge::{auto_merge_pass, green}, line::line_pass};
@@ -34,7 +34,7 @@ fn pass(socket: &str, force: Force) {
     // With the attempts of tasks done several times at once: each has an agent of its own to look after (attempts.rs).
     let every = list(ListOpts { attempts: true, ..Default::default() });
     let tasks: Vec<Task> = every.iter().filter(|t| !t.b("attemptOf")).cloned().collect();
-    if reachable() {
+    if session_reachable(socket) {
         let linked: Vec<&Task> = every.iter().filter(|t| is_agent_task(t) && same_session(t.at("link").s("socket"), socket) && !["done", "todo", "progress", "queued", "after"].contains(&t.s("stage"))).collect();
         if !linked.is_empty() {
             let api = Tern::new(Some(socket.into()));
@@ -49,7 +49,6 @@ fn pass(socket: &str, force: Force) {
         if woke || every.iter().any(|t| t.s("stage") == "queued") { start_queued(socket); }
         // Attempts that are all through: the task fails, goes on with the one that passed, or waits for a pick.
         crate::attempts::settle::settle_pass(&tasks, socket, now());
-       
         // A clean-up that found the task's space in use is tried again, so a done task leaves the sidebar by itself once
         // the space is free; after a turn in the agent's own terminal only when that has been quiet for a while.
         let quiet: i64 = std::env::var("TERN_WINGMAN_QUIET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600000);

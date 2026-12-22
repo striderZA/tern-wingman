@@ -11,7 +11,7 @@ const WAITS_MS: [u64; 4] = [250, 500, 1000, 2000];
 
 /// Git could not write the repo's config because another git command held its lock at that moment.
 pub fn config_locked(said: &str) -> bool { said.contains("could not lock config file") }
-/// Runs `make` (herdr's `worktree create` of `branch` from the commit `base`) until it no longer fails on a held
+/// Runs `make` (Tern's `worktree create` of `branch` from the commit `base`) until it no longer fails on a held
 /// config lock, at most five times. After every failure the branch it left is removed when it is still empty.
 pub fn making(root: &Path, branch: &str, base: &str, mut make: impl FnMut() -> Res<Value>) -> Res<Value> {
     let mut tries = 0;

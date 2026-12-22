@@ -5,6 +5,7 @@
 //! an op the model does not know fails with `unknown_op`.
 use tw_flow::json::{json, Value};
 use std::cell::RefCell;
+use std::rc::Rc;
 use tw_core::json::*;
 use super::{procs, script};
 use tw_core::tern::cli::{err, Peer, TernRes};
@@ -66,7 +67,16 @@ impl Peer for FakePeer {
         let mut st = self.st.borrow_mut();
         let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
         // What the board asked, one line each: an agent start as its command line (`agent start <name> --kind <kind> …`).
-        let line = if op == "agent.start" { format!("agent start {} --kind {} --pane {}", req.s("name"), req.s("kind"), req.s("pane_id")) } else { op.to_string() };
+        let line = match op {
+            // A launch's model and its session flag (`--session-id`, `--resume`) are on its line too, as it was started with.
+            "agent.start" => {
+                let flags: String = req.at("args").as_array().map(|a| a.windows(2).filter(|w| ["--model", "--resume", "--session-id"].contains(&w[0].as_str().unwrap_or(""))).map(|w| format!(" {} {}", w[0].as_str().unwrap_or(""), w[1].as_str().unwrap_or(""))).collect()).unwrap_or_default();
+                format!("agent start {} --kind {} --pane {}{flags}", req.s("name"), req.s("kind"), req.s("pane_id"))
+            }
+            "agent.prompt" => format!("agent prompt {} {}", req.s("target"), req.s("text")),
+            "agent.keys" => format!("agent send-keys {} {}", req.s("target"), req.at("keys").as_array().map(|k| k.iter().map(text).collect::<Vec<_>>().join(" ")).unwrap_or_default()),
+            _ => op.to_string(),
+        };
         arr(&mut st, "calls").push(json!(line));
         let wid = req.s("workspace_id").to_string();
         let tid = req.s("tab_id").to_string();
@@ -103,14 +113,20 @@ impl Peer for FakePeer {
                 FakePeer::drop_tab(&mut st, &tid);
                 Ok(json!({ "ok": true }))
             }
+            // `paneListFails` / `paneGetFails` / `processInfoFails`: the plugin cannot answer for panes, nor for what runs
+            // in them; `infoFails` on one pane: it cannot answer for that pane's processes.
             "pane.list" => {
+                if st.b("paneListFails") { return Err(err("timeout", "timed out")); }
                 let ps: Vec<Value> = st.arr("panes").iter().filter(|p| req.at("workspace_id").is_null() || p.s("workspace_id") == wid).map(pane_out).collect();
                 Ok(json!({ "panes": ps }))
             }
-            "pane.get" => match FakePeer::pane_index(&st, &pid) {
-                Some(i) => Ok(json!({ "pane": pane_out(&st.arr("panes")[i]) })),
-                None => Err(err("pane_not_found", format!("pane {pid} not found"))),
-            },
+            "pane.get" => {
+                if st.b("paneGetFails") { return Err(err("timeout", "timed out")); }
+                match FakePeer::pane_index(&st, &pid) {
+                    Some(i) => Ok(json!({ "pane": pane_out(&st.arr("panes")[i]) })),
+                    None => Err(err("pane_not_found", format!("pane {pid} not found"))),
+                }
+            }
             "pane.split" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
                 let tab = st.arr("panes")[i].s("tab_id").to_string();
@@ -130,12 +146,23 @@ impl Peer for FakePeer {
             }
             "pane.read" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
+                // A test may set the screen an agent's pane shows (its agent's screen).
+                if let Some(screen) = st.arr("panes")[i].at("agent").at("screen").as_str() { return Ok(json!({ "text": screen })); }
+                // A program still booting draws the command that started it (one look less of boot each time, as v1's fake).
+                if st.arr("panes")[i].at("agent").i("boot") > 0 {
+                    let a = st["panes"][i]["agent"].clone();
+                    st["panes"][i]["agent"]["boot"] = json!(a.i("boot") - 1);
+                    let args: Vec<String> = a.arr("args").iter().map(text).collect();
+                    return Ok(json!({ "text": format!("user@host:~$ {} {}", a.t("kind"), args.join(" ")) }));
+                }
                 let text: Vec<String> = st.arr("panes")[i].arr("typed").iter().map(text).collect();
                 Ok(json!({ "text": text.join("\n") }))
             }
             "pane.process" => {
+                if st.b("processInfoFails") { return Err(err("timeout", "timed out")); }
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
-                Ok(procs::process_info(&st, &st.arr("panes")[i].clone()))
+                if st.arr("panes")[i].b("infoFails") { return Err(err("timeout", "timed out")); }
+                let _ = i; Err(err("unsupported_op", "Tern does not say pane.process to the board"))
             }
             "pane.children" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
@@ -144,6 +171,8 @@ impl Peer for FakePeer {
             }
             "agent.list" => Ok(json!({ "agents": st.arr("panes").iter().filter(|p| p.at("agent").is_object()).map(agent_out).collect::<Vec<_>>() })),
             "agent.get" => {
+                // A test may make the lookup fail as Tern did when it did not answer (agentGetFails).
+                if st.b("agentGetFails") { return Err(err("agent_get_failed", "Tern does not answer for the agent")); }
                 let target = req.s("target");
                 if let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) { script::look(&mut st, i); }
                 let found = st.arr("panes").iter().find(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)).map(agent_out);
@@ -153,14 +182,34 @@ impl Peer for FakePeer {
                 if st.b("refuse_start") { return Err(err("agent_start_failed", "the program could not be started in this pane")); }
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
                 let np = st.i("nextP"); st["nextP"] = json!(np + 1);
-                st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone() });
+                // `slowStart`: the program takes that many prompts' looks before it is up (its box keeps what it is typed).
+                st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone(), "boot": st.i("slowStart") });
+                // `dialogs`: a kind's startup dialog waits for an answer: the start is refused and the agent is blocked, as
+                // v1.0.0's fake had it, until a key is pressed in it (agent.keys: enter answers a blocked agent).
+                let kind = req.s("kind").to_string();
+                let d = st.at("dialogs").i(&kind);
+                if d > 0 {
+                    st["dialogs"][&kind] = json!(d - 1);
+                    st["panes"][i]["agent"]["status"] = json!("blocked");
+                    return Err(err("agent_not_ready", format!("agent {} is blocked during startup and is not ready for prompts", req.s("name"))));
+                }
                 Ok(json!({ "agent": agent_out(&st.arr("panes")[i]) }))
             }
             "agent.prompt" => {
                 let target = req.s("target");
                 let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
+                // The box model (v1.0.0's fake): text typed into a program that has not started, or that swallows the
+                // next prompt, waits in its box until an enter gets through; `boot` looks are left before it can take it.
+                let text = req.s("text").to_string();
+                let combined = match st["panes"][i]["agent"].at("box").as_str().map(str::to_string) { Some(b) => format!("{b}\n{text}"), None => text };
+                if st["panes"][i]["agent"].i("boot") > 0 || st.i("swallow") > 0 {
+                    if st["panes"][i]["agent"].i("boot") <= 0 { st["swallow"] = json!(st.i("swallow") - 1); }
+                    st["panes"][i]["agent"]["box"] = json!(combined);
+                    return Ok(json!({ "ok": true }));
+                }
+                st["panes"][i]["agent"]["box"] = Value::Null;
                 let mut script = self.script.borrow_mut();
-                script::play(&mut st, &mut script, i, req.s("text"));
+                script::play(&mut st, &mut script, i, &combined);
                 Ok(json!({ "ok": true }))
             }
             "agent.keys" => {
@@ -171,6 +220,15 @@ impl Peer for FakePeer {
                 let enter = keys.iter().any(|k| k == "enter");
                 let status = st.arr("panes")[i].at("agent").s("status").to_string();
                 arr(&mut st["panes"][i]["agent"], "keys").extend(keys);
+                // An enter with text in the box is submitted, unless the program is deaf to it (`deaf` counts those).
+                if enter && st.arr("panes")[i].at("agent").at("box").is_string() {
+                    if st.i("deaf") > 0 { st["deaf"] = json!(st.i("deaf") - 1); return Ok(json!({ "ok": true })); }
+                    let combined = st["panes"][i]["agent"].s("box").to_string();
+                    st["panes"][i]["agent"]["box"] = Value::Null;
+                    let mut script = self.script.borrow_mut();
+                    script::play(&mut st, &mut script, i, &combined);
+                    return Ok(json!({ "ok": true }));
+                }
                 // As v1.0.0's fake: esc ends a working turn, enter answers a blocked one; the agent goes idle.
                 if (status == "blocked" && enter) || (esc && status == "working") { script::bump(&mut st, i, "idle"); }
                 Ok(json!({ "ok": true }))
@@ -193,4 +251,40 @@ impl Peer for FakePeer {
 impl FakePeer {
     /// The rest of a scripted turn, now (see `answer`'s agent.prompt for how a turn starts).
     pub fn go_on(&self, pane: &str) { let mut st = self.st.borrow_mut(); if let Some(i) = st.arr("panes").iter().position(|p| p.s("pane_id") == pane) { script::go_on(&mut st, i); } }
+}
+
+/// Tests only: the fake plugin with a look at each operation first. `look` may change the world (as a thing that happens in
+/// the middle of a step does, at the same time); it does not run for the operations it makes itself. `refuse` may answer an
+/// operation with an error instead of the fake's answer, and runs for every operation.
+pub struct Looked {
+    pub inner: Rc<FakePeer>,
+    pub look: RefCell<Option<Box<dyn Fn(&str, &Value)>>>,
+    pub refuse: RefCell<Option<Box<dyn Fn(&str, &Value) -> Option<tw_core::tern::cli::TernError>>>>,
+    pub busy: std::cell::Cell<bool>,
+}
+impl Peer for Looked {
+    fn answer(&self, op: &str, args: &[String], input: &str) -> TernRes<Value> {
+        let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
+        if !self.busy.get() {
+            self.busy.set(true);
+            if let Some(f) = self.look.borrow().as_ref() { f(op, &req); }
+            self.busy.set(false);
+        }
+        let refused = self.refuse.borrow().as_ref().and_then(|f| f(op, &req));
+        if let Some(e) = refused { return Err(e); }
+        self.inner.answer(op, args, input)
+    }
+    fn kids(&self, pid: i64) -> Vec<i64> { self.inner.kids(pid) }
+    fn wired_to(&self, pid: i64, group: &[i64]) -> Option<bool> { self.inner.wired_to(pid, group) }
+    fn wiring(&self, pid: i64, group: &[i64]) -> Wiring { self.inner.wiring(pid, group) }
+    fn kill(&self, pid: i64) { self.inner.kill(pid) }
+    fn alive(&self, pid: i64) -> Option<bool> { self.inner.alive(pid) }
+    fn command(&self, pid: i64) -> Option<String> { self.inner.command(pid) }
+}
+/// Makes `peer` the plugin of this thread, looked at as `look` and `refuse` say.
+pub fn looked(peer: &Rc<FakePeer>, look: Option<Box<dyn Fn(&str, &Value)>>, refuse: Option<Box<dyn Fn(&str, &Value) -> Option<tw_core::tern::cli::TernError>>>) -> Rc<Looked> {
+    let l = Rc::new(Looked { inner: peer.clone(), look: RefCell::new(look), refuse: RefCell::new(refuse), busy: std::cell::Cell::new(false) });
+    let p: Rc<dyn Peer> = l.clone();
+    tw_flow::tern::cli::set_fake(Some(p));
+    l
 }

@@ -1,5 +1,5 @@
 //! Words with a named ink: what the board's parts say, each piece with the name of the colour it is drawn in. The
-//! names are the board's own (herdr's theme tokens and a few of the board's), never a colour: the terminal drawer
+//! names are the board's own (Tern's theme tokens and a few of the board's), never a colour: the terminal drawer
 //! (board/draw/theme.rs) and the web page each turn a name into their own colour.
 use serde::Serialize;
 
@@ -9,11 +9,11 @@ pub enum Ink {
     /// The terminal's own text, nothing painted.
     #[default]
     Plain,
-    /// herdr's plain text colour.
+    /// Tern's plain text colour.
     Text,
-    /// The brighter grey: words that have to be read (herdr's subtext0).
+    /// The brighter grey: words that have to be read (Tern's subtext0).
     Soft,
-    /// The fainter grey: what may be missed (times, counts, tags; herdr's overlay0, held readable).
+    /// The fainter grey: what may be missed (times, counts, tags; Tern's overlay0, held readable).
     Muted,
     Red,
     Green,
@@ -32,10 +32,10 @@ pub enum Ink {
     Todo,
     /// The automations' own purple.
     Auto,
-    /// herdr's thin rules and frames (surface1), its dimmest separators (surface_dim).
+    /// Tern's thin rules and frames (surface1), its dimmest separators (surface_dim).
     Rule,
     Dim,
-    /// Backgrounds: herdr's sidebar, and the selected row (selection_bg, or active_row_bg where the theme has none).
+    /// Backgrounds: Tern's sidebar, and the selected row (selection_bg, or active_row_bg where the theme has none).
     Sidebar,
     Selection,
 }

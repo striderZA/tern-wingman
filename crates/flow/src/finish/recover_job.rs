@@ -1,5 +1,5 @@
 //! A finished turn re-armed by mistake (flow/handled_turn.rs: reopened) would stand in "working" for ever. This runner
-//! asks herdr itself, holding the task, and does nothing unless the agent is at rest right now in the newest terminal
+//! asks Tern itself, holding the task, and does nothing unless the agent is at rest right now in the newest terminal
 //! with no turn finished since the handled one. It never finishes the task: it goes to the human as a turn that
 //! stopped without a summary.
 use super::shared::last_lines;

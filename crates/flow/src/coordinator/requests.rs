@@ -55,7 +55,7 @@ pub fn in_home(dir: &Path, socket: &str) -> bool {
     let real = |p: &Path| crate::sys::canonicalize(p).unwrap_or_else(|_| crate::store::files::absolute(p));
     real(dir).starts_with(real(&home(Co::top(socket))))
 }
-/// The pump is told which herdr session it serves: the keeper ticks for several from one process.
+/// The pump is told which Tern session it serves: the keeper ticks for several from one process.
 pub fn kick(co: impl Into<Co>) {
     let key = co.into().key();
     if crate::runner::inline() { crate::runner::JOBS.with(|j| j.borrow_mut().push(("coordinator".into(), key, vec![]))); return; }
@@ -68,7 +68,7 @@ fn herdr_up(_socket: &str) -> Res<()> {
 /// Say something to the Coordinator. It is started (or started again, in the same conversation) when it is not there.
 pub fn send(cwd: &Path, text: &str, delegate: bool, about: &str, co: impl Into<Co>) -> Res<Obj> { send_as(cwd, text, delegate, about, co, Value::Null) }
 /// The same, from `sender` (a task's agent or reviewer that ran `coordinator tell`: `{ task, role }`), which the turn it
-/// starts is marked with. A message not typed in yet waits behind these words. Where herdr cannot be found, the words
+/// starts is marked with. A message not typed in yet waits behind these words. Where Tern cannot be found, the words
 /// are queued all the same and the answer is an error that says so (not_delivered).
 pub fn send_as(cwd: &Path, text: &str, delegate: bool, about: &str, co: impl Into<Co>, sender: Value) -> Res<Obj> {
     let co = co.into();
@@ -84,12 +84,12 @@ pub fn send_as(cwd: &Path, text: &str, delegate: bool, about: &str, co: impl Int
         c.put("queue", q); c.put("error", ""); c.put("stopped", false);
         true
     })?;
-    // Where this process cannot run herdr, neither can the pump it would start: the message is kept, and said to wait.
+    // Where this process cannot run Tern, neither can the pump it would start: the message is kept, and said to wait.
     if !crate::tern::cli::connected() { crate::fail!("{}", not_delivered(&co.name())); }
     kick(&co);
     Ok(c)
 }
-/// What `tell` says when herdr cannot be found from here: the message is queued, not delivered, and why.
+/// What `tell` says when Tern cannot be found from here: the message is queued, not delivered, and why.
 pub fn not_delivered(name: &str) -> String {
     format!("Queued for the {name}, but not delivered: no tern-wingman board is running to take it (Tern starts one with its plugin). The message waits in the queue and goes in once the board runs.")
 }

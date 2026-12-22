@@ -139,14 +139,14 @@ pub fn allocated_bytes(m: &Metadata) -> u64 { const CLUSTER: u64 = 4096; m.file_
 pub fn restrict_dir(_p: &Path) {}
 /// This machine's own name, as Windows gives it.
 pub fn hostname() -> String { std::env::var("COMPUTERNAME").unwrap_or_default() }
-/// The pipe a herdr socket path names: the same path after `\\.\pipe\`, which is how herdr names its pipe.
+/// The pipe a Tern socket path names: the same path after `\\.\pipe\`, which is how Tern names its pipe.
 fn pipe_name(path: &str) -> String { format!(r"\\.\pipe\{path}") }
-/// Connects to a herdr socket by its path: its named pipe, read and written as one stream.
+/// Connects to a Tern socket by its path: its named pipe, read and written as one stream.
 pub fn connect_local(path: &str) -> io::Result<LocalStream> {
     let file = OpenOptions::new().read(true).write(true).open(pipe_name(path))?;
     LocalStream::connect(file)
 }
-/// Whether a herdr socket is there: its pipe has an instance waiting, or every instance is taken (WaitNamedPipe times
+/// Whether a Tern socket is there: its pipe has an instance waiting, or every instance is taken (WaitNamedPipe times
 /// out with ERROR_SEM_TIMEOUT, 121). No such pipe: ERROR_FILE_NOT_FOUND, so not there.
 pub fn socket_exists(path: &str) -> bool {
     let name: Vec<u16> = pipe_name(path).encode_utf16().chain(std::iter::once(0)).collect();

@@ -1,4 +1,4 @@
-//! The reviewer: a visible herdr agent in a tab of its own in the task's space. Starting it, waiting for it, trying
+//! The reviewer: a visible Tern agent in a tab of its own in the task's space. Starting it, waiting for it, trying
 //! again. A reviewer whose turn ended in a provider error did not review anything: that is not a round. When the error
 //! is one that passes by itself, the board waits and starts the review again, a few times with growing waits; then, or at
 //! once for an error that waiting cannot fix, it fails with the provider's own words. A reviewer that ended without a

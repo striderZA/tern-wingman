@@ -6,7 +6,7 @@ use super::procs::{command, wiring, Wiring};
 use super::Tern;
 use crate::json::*;
 
-const UNSAID: &str = "herdr does not say what runs in it";
+const UNSAID: &str = "Tern does not say what runs in it";
 
 /// A command line made short: its program, and the first word after it that is no flag (a path by its last part).
 pub fn short(argv: &[String]) -> String {
@@ -18,13 +18,13 @@ pub fn short(argv: &[String]) -> String {
     if let Some(next) = argv.iter().skip(1).find(|a| !a.starts_with('-') && !a.is_empty()) { w.push(' '); if next.contains(seps) { w.push_str("…/"); } w.push_str(&base(next)); }
     w
 }
-/// One process herdr lists, in words: `node …/server.js (pid 812)`.
+/// One process Tern lists, in words: `node …/server.js (pid 812)`.
 fn listed(p: &Value) -> String {
     let argv = strings(p.at("argv"));
     let w = if argv.is_empty() { p.t("name") } else { short(&argv) };
     format!("{} (pid {})", if w.is_empty() { "a process" } else { &w }, p.i("pid"))
 }
-/// One process herdr does not list (a child, a job), in words.
+/// One process Tern does not list (a child, a job), in words.
 pub fn found(pid: i64) -> String {
     let argv: Vec<String> = command(pid).map(|c| c.split_whitespace().map(String::from).collect()).unwrap_or_default();
     format!("{} (pid {pid})", if argv.is_empty() { "a process".into() } else { short(&argv) })

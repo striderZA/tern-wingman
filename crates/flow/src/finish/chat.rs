@@ -46,7 +46,7 @@ fn done_with(t: &Task, away: bool, n: i64) -> bool {
 pub fn chat_pass(tasks: &[Task], socket: &str) {
     let held: Vec<&Task> = tasks.iter().filter(|t| chat::held(t) && crate::tern::cli::same_session(t.at("link").s("socket"), socket) && !t.b("archivedAt") && !runner_alive(t) && !t.b("sent") && !t.b("pendingText")).collect();
     if held.is_empty() { return; }
-    // A chat in the agent's own pane is left when herdr shows another space.
+    // A chat in the agent's own pane is left when Tern shows another space.
     let shown: Option<Vec<Value>> = if held.iter().any(|t| t.at("chat").s("via") == "terminal") { Tern::new(Some(socket.into())).workspaces().ok() } else { None };
     let n = now();
     for t in held {

@@ -1,5 +1,5 @@
-//! What a login shell has that herdr's server may not pass on to the board's processes: the user's PATH, gh's login
-//! (`GH_TOKEN`, `GH_HOST`, …) and the SSH agent (`SSH_AUTH_SOCK`). herdr starts plugin commands, the keeper among them,
+//! What a login shell has that Tern's server may not pass on to the board's processes: the user's PATH, gh's login
+//! (`GH_TOKEN`, `GH_HOST`, …) and the SSH agent (`SSH_AUTH_SOCK`). Tern starts plugin commands, the keeper among them,
 //! with its server's environment; started at boot or by a systemd user service that one may have none of them, and
 //! then every gh call of the keeper's jobs fails ("gh auth login") and so does its `git fetch` and `git push` over SSH.
 //! Used by runner.rs (`user_env`).

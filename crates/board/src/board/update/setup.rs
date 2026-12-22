@@ -5,11 +5,11 @@ use crate::board::keys::{key_name, norm, Press};
 use crate::board::state::{Away, State};
 use crate::shown::ink::Ink;
 
-/// How long the board key's second press is waited for after herdr's prefix key.
+/// How long the board key's second press is waited for after Tern's prefix key.
 const PREFIX_MS: i64 = 3000;
 fn pressed(p: &Press, chord: &str) -> bool { norm(&p.chord) == norm(chord) || p.ch.map(|c| c.to_string() == chord).unwrap_or(false) }
-/// herdr hands its popup every key, its own too: the board knows the key that opened it and closes on it, which makes
-/// it the toggle it is everywhere else. herdr's prefix key does nothing by itself here.
+/// Tern hands its popup every key, its own too: the board knows the key that opened it and closes on it, which makes
+/// it the toggle it is everywhere else. Tern's prefix key does nothing by itself here.
 pub fn own_key(s: &mut State, p: &Press, fx: &mut Vec<Effect>) -> bool {
     let Some((first, key)) = s.ctx.own_key.clone().filter(|_| s.ctx.popup) else { return false };
     let armed = s.prefixed > 0 && s.now - s.prefixed < PREFIX_MS;

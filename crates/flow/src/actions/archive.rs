@@ -44,7 +44,7 @@ pub fn archive(id: &str) -> Res<Task> {
         Ok(Change::Write)
     })
 }
-/// Restore changes nothing in herdr and starts nothing.
+/// Restore changes nothing in Tern and starts nothing.
 pub fn restore(id: &str) -> Res<Task> { let cur = find(id)?; update(cur.s("id"), |t| { t.put("archivedAt", Value::Null); Ok(Change::Write) }) }
 /// Clear: stop the agent, run teardown, end what it left running from its folders, remove the worktree without force,
 /// delete the branch only if merged. A checkout with unsaved or unmerged work is kept and the caller is told where, and

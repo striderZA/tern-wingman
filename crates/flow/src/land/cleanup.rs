@@ -1,11 +1,11 @@
 //! Remove a task's herdr workspace, worktree and branch. Returns what was kept (and why), so no work is ever lost: a
-//! checkout with unsaved files is never forced. Only things the board created are closed. The space leaves herdr's
+//! checkout with unsaved files is never forced. Only things the board created are closed. The space leaves Tern's
 //! sidebar either way: a kept checkout stays on disk, and a reply reopens it. Clean-up takes a while (teardown), and
 //! the agent's terminal is open until its end: whatever it was looked at is looked at again right before anything is
 //! removed. A clean-up put off because the space was in use says so (`retry`), and the housekeeping pass tries again;
 //! `since` is what the attempt before saw, so nothing that happened in between is missed. What keeps it in use is said
 //! in words (in_use.rs).
-use crate::tern::cli::reachable;
+use crate::tern::api::session_reachable;
 use crate::agents::installed::read_turn_of;
 use crate::clock::now;
 use crate::flow;
@@ -39,14 +39,14 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let root = folder_of(t.s("id"));
     let link = t.at("link");
     let sock = link.t("socket");
-    // After a task ended its own herdr session is asked, whichever session this runs in. A delete acts in this one only.
-    let api = if !sock.is_empty() && (o.still.is_some() || same_session(&sock, &current_session())) && reachable() { Some(Tern::new(Some(sock.clone()))) } else { None };
-    let (mut ws, mut unknown) = (None::<Value>, false); // a space herdr did not answer for is not "closed already"
+    // After a task ended its own Tern session is asked, whichever session this runs in. A delete acts in this one only.
+    let api = if !sock.is_empty() && (o.still.is_some() || same_session(&sock, &current_session())) && session_reachable(&sock) { Some(Tern::new(Some(sock.clone()))) } else { None };
+    let (mut ws, mut unknown) = (None::<Value>, false); // a space Tern did not answer for is not "closed already"
     if let (Some(api), true) = (&api, link.b("workspace")) {
         match api.workspace_result(link.s("workspace")) { Ok(w) => ws = Some(w).filter(|w| w.is_object()), Err(e) => unknown = !e.code.contains("not_found") }
     }
     let still = o.still.is_some();
-    // False when herdr did not close it (a timeout): then it is still in the sidebar, and that is tried again.
+    // False when Tern did not close it (a timeout): then it is still in the sidebar, and that is tried again.
     let close_space = || -> bool {
         let (Some(w), true, Some(api)) = (&ws, link.b("ownsWorkspace"), &api) else { return true };
         match api.workspace_close(w.s("workspace_id")) { Ok(_) => true, Err(e) => e.code.contains("not_found") || !still }
@@ -58,7 +58,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let tip = match (&o.since, &o.first) { (Some(s), _) => s.t("tip"), (None, Some(f)) => f.clone(), (None, None) => tip_of() }; // what is safe to delete is what the first look saw
     let held: RefCell<InUse> = RefCell::default(); // what kept it in use at the last look
     let later = |kept: Vec<String>| Cleanup { kept, ends: Ended::default(), in_use: held.borrow().all(), retry: true, turn: turn.get(), comp: seen.borrow().clone(), tip: tip.clone(), still: quiet.borrow().clone(), event_seq: get(t.s("id")).map(|c| c.i("eventSeq")).unwrap_or(0) };
-    // An agent herdr cannot place (status "unknown"): its screen must have stood still from one attempt to a later
+    // An agent Tern cannot place (status "unknown"): its screen must have stood still from one attempt to a later
     // one, its saved conversation end in a finished turn, and nothing run under it.
     let at_rest = |a: &Value| -> Result<(), Why> {
         let Some(api) = &api else { return Err(Why::Unsure) };
@@ -71,8 +71,8 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if let Some(turn) = read_turn_of(t.s("agent"), t.so("transcript").map(Path::new), t.s("session"), &cwd_of(t), false) { if !(turn.finished || !turn.error.is_empty() || turn.interrupted) { return Err(Why::TurnOpen); } }
         if api.pane_childless(link.s("pane"), a.s("agent")) { Ok(()) } else { Err(Why::Beside) } // a command it left running in the background would go down with the space
     };
-    // After a task ended (`still`): herdr is asked directly: an agent at work in the pane, or a turn of it that ended
-    // since, is a turn you started in its terminal. What herdr cannot tell counts as busy.
+    // After a task ended (`still`): Tern is asked directly: an agent at work in the pane, or a turn of it that ended
+    // since, is a turn you started in its terminal. What Tern cannot tell counts as busy.
     let agent_now = || -> Option<AgentNow> {
         let (true, Some(api), true) = (still, &api, link.b("pane")) else { return None };
         match api.agent_get(link.s("pane")) {
@@ -101,7 +101,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     let events = || if still { get(t.s("id")).map(|c| c.i("eventSeq")).unwrap_or(0) - o.since.as_ref().map(|s| s.i("eventSeq")).unwrap_or(t.i("eventSeq")) } else { 0 };
     let mut agent = agent_now();
     let mut since_comp: Option<Value> = o.since.as_ref().map(|s| s.at("comp").clone());
-    // herdr's status can trail the turn that just ended: give it a moment before believing "working".
+    // Tern's status can trail the turn that just ended: give it a moment before believing "working".
     let mut reused = false;
     if o.since.is_some() {
         reused = agent.map(|a| !a.unknown && (a.busy || (since_comp.as_ref().map(|c| !c.is_null()).unwrap_or(false) && comp_now() != *since_comp.as_ref().unwrap()))).unwrap_or(false);
@@ -125,11 +125,11 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if let Some(f) = &found { *held.borrow_mut() = f.clone(); }
         found.is_some()
     };
-    let keep = |why: String| -> Cleanup { let open = in_use() || !close_space(); if let Some(api) = &api {  } if open { later(vec![why]) } else { Cleanup { kept: vec![why], ..Default::default() } } };
+    let keep = |why: String| -> Cleanup { let open = in_use() || !close_space(); if open { later(vec![why]) } else { Cleanup { kept: vec![why], ..Default::default() } } };
     let used = || later(vec![format!("{} ({})", tilde(&cwd_of(t).display().to_string()), held.borrow().line(t.s("id")))]);
-    let stuck = || later(vec![format!("{} (herdr did not close its space)", tilde(&cwd_of(t).display().to_string()))]);
-    // Its session is not there to ask (herdr is down, or gone): whether its agent works is unknown: nothing is touched.
-    if still && api.is_none() && !sock.is_empty() && (link.b("pane") || link.b("workspace")) { return later(vec![format!("{} (its herdr session cannot be reached)", tilde(&cwd_of(t).display().to_string()))]); }
+    let stuck = || later(vec![format!("{} (Tern did not close its space)", tilde(&cwd_of(t).display().to_string()))]);
+    // Its session is not there to ask (Tern is down, or gone): whether its agent works is unknown: nothing is touched.
+    if still && api.is_none() && !sock.is_empty() && (link.b("pane") || link.b("workspace")) { return later(vec![format!("{} (its Tern session cannot be reached)", tilde(&cwd_of(t).display().to_string()))]); }
     if in_use() { return used(); }
     let moved = || tip_of() != tip || o.still.map(|f| !f()).unwrap_or(false);
     // Nothing on the branch that your checkout or the commit it started from does not already have.
@@ -155,13 +155,12 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         // Its space closes first: a checkout with a terminal open in it is not removed under that terminal.
         if let (Some(_), true) = (&api, link.b("ownsWorkspace")) { if !close_space() { return Cleanup { ends, ..stuck() }; } }
         if let Err(e) = remove_worktree(&root, Path::new(wt)) { return Cleanup { ends, ..keep(format!("{wt_short} ({})", e.msg.lines().next().unwrap_or("could not be removed"))) }; }
-        // git removed the checkout, herdr did not: its space is still there, or herdr does not say.
+        // git removed the checkout, Tern did not: its space is still there, or Tern does not say.
         if let (Some(api), true, true) = (&api, link.b("ownsWorkspace"), link.b("workspace")) {
             let there = match api.workspace_result(link.s("workspace")) { Ok(_) => true, Err(e) if e.code.contains("not_found") => false, Err(_) => { if still { return Cleanup { ends, ..stuck() }; } true } };
             if there && !close_space() { return Cleanup { ends, ..stuck() }; }
         }
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
-    if let Some(api) = &api {  }
     let mut kept = vec![];
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
     else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {

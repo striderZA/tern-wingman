@@ -1,6 +1,6 @@
 //! An attempt in a few words: where it stands (passed, out, needs you, waits for a slot, at work), its mark on the
 //! task's row (`A claude ✓ · B codex working 60% · C pi ✗ check`), and what the task says while its attempts run or
-//! wait for a pick. The row, the task panel, herdr's sidebar, the web page and `show <id>` all say it with these.
+//! wait for a pick. The row, the task panel, Tern's sidebar, the web page and `show <id>` all say it with these.
 use crate::json::*;
 use crate::store::attempts::attempts_of;
 use crate::store::files::marker_alive;

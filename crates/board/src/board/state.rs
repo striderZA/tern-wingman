@@ -1,6 +1,6 @@
 //! The board's state: one plain record of everything it shows and everything you have open, typed or picked. Only
 //! update/ changes it (and the drawer, for what a draw measures: where the list scrolled to, how tall the panel is).
-//! Nothing here reads a file or asks herdr: what was read comes in as data (data.rs).
+//! Nothing here reads a file or asks Tern: what was read comes in as data (data.rs).
 use super::data::Data;
 use crate::board::keys::Press;
 use crate::json::*;
@@ -129,7 +129,7 @@ pub struct State {
     /// A task that just left the list: once it is read again, the message says which task the selection went to.
     pub left: String,
     pub held: Option<Held>, pub guest: bool, pub viewed: bool, pub off_note: String,
-    /// What herdr shows of the pane, a viewer holding the terminal, a size that changed for a moment (update/size.rs).
+    /// What Tern shows of the pane, a viewer holding the terminal, a size that changed for a moment (update/size.rs).
     pub size: super::update::size::Size,
     /// What the last draw put where: the chat's key on the hint line while the message is hidden.
     pub chat_key_shown: bool,

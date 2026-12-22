@@ -35,7 +35,7 @@ pub fn done(g: &mut Guard, t: &Task, msg: &str, review: Option<&Value>) -> Res<(
     let mark = crate::land::cleanup::tidy_mark(t, "merged", "");
     let d = g.set(|t| { t.put("stage", "done"); t.put("tidy", mark.clone().unwrap_or(Value::Null)); t.put("msg", one_line(msg, 2048)); t.put("failure", Value::Null); t.put("mergeIntent", Value::Null); if let Some(r) = review { t.put("review", r.clone()); } })?;
     
-    crate::land::tidy(d.s("id"), "merged"); // done with nothing to merge leaves herdr's sidebar like merged work does
+    crate::land::tidy(d.s("id"), "merged"); // done with nothing to merge leaves Tern's sidebar like merged work does
     Ok(())
 }
 /// Work that is on main already (the agent merged it itself) closes its issues (`merge.closes`) as a merge does: the

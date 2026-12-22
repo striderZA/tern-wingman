@@ -85,7 +85,7 @@ pub fn assert_unarchived(t: &Task) -> Res<()> {
 /// What a change to a task does: write what `f` made of it, or nothing at all.
 pub enum Change { Write, Keep }
 /// The one way a task changes: a short read-modify-write under its lock. Never held across a check, a review or a
-/// herdr call. `f` changes the task in place; returning `Change::Keep` writes nothing.
+/// Tern call. `f` changes the task in place; returning `Change::Keep` writes nothing.
 pub fn update_wait(id: &str, wait_ms: i64, f: impl FnOnce(&mut Task) -> Res<Change>) -> Res<Task> {
     with_task_lock(id, wait_ms, || {
         let mut t = get(id).ok_or_else(|| Error::new(format!("No task {id}")))?;

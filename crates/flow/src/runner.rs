@@ -1,5 +1,5 @@
 //! Long jobs (delegate, finish line, land, restart) run in a detached runner so the board stays responsive and hook
-//! commands never hold herdr up. A runner marks itself in task.json as `runner: {pid, start, started, job}`; a marker
+//! commands never hold Tern up. A runner marks itself in task.json as `runner: {pid, start, started, job}`; a marker
 //! whose process is gone is ignored. Each turn is a separate runner, so counters live in task.json. One asked for by a
 //! command while a keeper runs is handed to it (runner/outside.rs).
 

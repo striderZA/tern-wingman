@@ -1,6 +1,6 @@
 //! Where a task stands, as the board sorts it: its group, its colour, whether an agent is on it, whether it waits for
 //! you. A row is a task as the board shows it (flow/live.rs: shown): the task's own fields, plus `state`, `kind`,
-//! `note`, `progress`, `eta` and the rest that herdr and the board said.
+//! `note`, `progress`, `eta` and the rest that Tern and the board said.
 use super::ink::Ink;
 use super::queue::queued;
 use crate::json::*;
@@ -9,7 +9,7 @@ use crate::store::retries::waiting_of;
 
 /// The groups, in the order they need you.
 pub const GROUPS: [&str; 5] = ["needs you", "ready to approve", "working", "to do", "done"];
-/// herdr's own colour for each group (its status colour), with two of the board's own: finished work that waits for a
+/// Tern's own colour for each group (its status colour), with two of the board's own: finished work that waits for a
 /// yes is green, and a task nobody has started is the dim grey of "to do".
 pub fn group_ink(g: &str) -> Ink { match g { "needs you" => Ink::Red, "ready to approve" => Ink::Green, "working" => Ink::Yellow, "done" => Ink::Teal, _ => Ink::Todo } }
 pub fn is_agent(r: &Obj) -> bool { r.b("agent") && !["todo", "progress"].contains(&r.s("stage")) }
@@ -59,7 +59,7 @@ pub fn standing(r: &Obj) -> String {
     if queued(r) { return super::queue::words(r); }
     group_of(r).into()
 }
-/// Who is on a task and where it stands, for herdr's sidebar.
+/// Who is on a task and where it stands, for Tern's sidebar.
 pub fn who_stands(r: &Obj) -> (String, String) {
     let say = |stand: &str, w: &str| (w.to_string(), stand.to_string());
     if r.b("archivedAt") { return say("archived", ""); }
@@ -98,7 +98,13 @@ pub fn as_row(t: &Obj) -> Obj {
 /// agent's turn is read from the Tern layer's agent record (`live_of`); no other stage needs the agent.
 pub fn read(t: &Obj, now: i64) -> Obj {
     let live = if t.s("stage") == "working" && crate::flow::task::is_agent_task(t) { crate::flow::task::live_of(t) } else { Value::Null };
-    let s = crate::state::show(t, &live, now);
+    // A task done several times at once carries its attempts, each as the board reads it (`state::show` counts them).
+    let mut t = t.clone();
+    if !t.arr("attempts").is_empty() && !t.b("attemptOf") {
+        let tries: Vec<Value> = crate::store::attempts::attempts_of(&t).iter().map(|c| Value::Object(read(c, now))).collect();
+        t.put("tries", tries);
+    }
+    let s = crate::state::show(&t, &live, now);
     let mut r = t.clone();
     r.put("state", s.state);
     r.put("kind", s.kind.map(Value::from).unwrap_or(Value::Null));

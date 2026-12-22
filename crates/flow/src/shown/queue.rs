@@ -1,6 +1,6 @@
 //! A task's place in the queue for a free slot (`board.agents` all taken): `Q#1` gets the next slot, `Q#2` the one
 //! after. The board starts waiting tasks in this order (actions/start.rs: start_queued), so the row, the task panel,
-//! `list`, `details` and herdr's sidebar all say the same place. A task delegated with `--after` is
+//! `list`, `details` and Tern's sidebar all say the same place. A task delegated with `--after` is
 //! queued too, after the tasks it waits for (after.rs): the same mark and colour, no place, and "queued after HSW-6". One
 //! that waits for room on a disk (leftovers/room.rs) keeps its place, and says it waits for disk space, not a slot.
 use crate::json::*;
@@ -9,7 +9,7 @@ use crate::json::*;
 pub fn queued(r: &Obj) -> bool { (r.s("stage") == "queued" || waits_after(r)) && !r.b("archivedAt") }
 /// Queued after other tasks to be done (after.rs), and nothing in the way: one whose wait went wrong waits for you.
 pub fn waits_after(r: &Obj) -> bool { r.s("stage") == crate::after::STAGE && !r.b("afterBlocked") && !r.b("archivedAt") }
-/// The waiting tasks of one herdr session, in the order they get a slot: the first to wait first.
+/// The waiting tasks of one Tern session, in the order they get a slot: the first to wait first.
 pub fn order<'a>(all: impl IntoIterator<Item = &'a Obj>, socket: &str) -> Vec<&'a Obj> {
     let mut waiting: Vec<&Obj> = all.into_iter().filter(|t| t.s("stage") == "queued" && crate::tern::cli::same_session(t.at("link").s("socket"), socket)).collect();
     waiting.sort_by_key(|t| t.i("queuedAt"));
@@ -42,7 +42,7 @@ pub fn words(r: &Obj) -> String {
     if waits_after(r) { return crate::after::row_line(r); }
     let (w, q) = (waits_for(r), tag(r)); if q.is_empty() { w.into() } else { format!("{w}, {q}") }
 }
-/// The same in a word or two, for herdr's sidebar (its place is beside it): "queued", or "waiting for disk space".
+/// The same in a word or two, for Tern's sidebar (its place is beside it): "queued", or "waiting for disk space".
 pub fn short(r: &Obj) -> &'static str { if waits_disk(r) { DISK } else { crate::status_words::QUEUED } }
 pub const WAITING: &str = "waiting for a free slot";
 pub const DISK: &str = "waiting for disk space";

@@ -2,7 +2,10 @@
 //! step of the script for its role (worker; reviewer for a name ending in -r; picker for -pick; the coordinator): it
 //! writes files, commits, writes the closing note, the plan, the comparison, the report or the verdict where the board
 //! tells an agent to, and sets its status. A step's `then` is the rest of the same turn, played by `go_on`. Not ported
-//! from v1.0.0: the recorded turn endings and turn-end hooks (tests/fixtures/endings), and the agents' conversation files.
+//! from v1.0.0: the recorded turn endings (tests/fixtures/endings). A step's `ends` is the turn's end written into the
+//! agent's session file in omp's shape (an assistant entry with `stopReason`: error with `errorMessage`/`errorStatus`,
+//! aborted, length, or stop with `text`), after the prompt that started the turn; `hook: true` also calls the board's
+//! turn-end hook back, as omp's hook does, under the launch's token.
 use super::worktrees::git;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -113,6 +116,7 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
         }
     }
     if role_of(&name) == "coordinator" { talk_write(st, pn, prompt, &step); }
+    else if step.at("ends").is_object() { ends_write(st, pn, &first, prompt, &role_of(&name), &step); }
     if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
@@ -130,21 +134,57 @@ pub fn bump(st: &mut Value, pn: usize, status: &str) {
     if status == "done" || status == "idle" { a["completion"] = json!(seq); }
 }
 
-/// What the coordinator's program saves of a turn, as omp does: the prompt it took and (`said`) what it answered, as
-/// `message` lines of its session file (`<agent dir>/sessions/<folder>/<time>_<id>.jsonl`, the id the launch named).
-fn talk_write(st: &Value, pn: usize, prompt: &str, step: &Value) {
-    use std::io::Write;
-    let a = &st["panes"][pn]["agent"];
-    let args: Vec<String> = a.arr("args").iter().map(text).collect();
-    let Some(id) = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone()) else { return };
+/// The agent's session file for the pane `pn`: `<agent dir>/sessions/<folder>/<time>_<id>.jsonl`, with the id its launch
+/// named (`--session-id` or `--resume`), and that id.
+fn session_of(st: &Value, pn: usize) -> Option<(PathBuf, String)> {
+    let args: Vec<String> = st["panes"][pn]["agent"].arr("args").iter().map(text).collect();
+    let id = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone())?;
     let cwd = Path::new(&st["panes"][pn].t("cwd")).to_path_buf();
     let root = tw_flow::agents::skills::omp::agent_dir(&tw_flow::store::files::user_home(), &cwd).join("sessions");
     let want = format!("_{id}.jsonl");
     let file = tw_flow::agents::read_turn::find_file(&root, &|n| n.ends_with(&want), 1).into_iter().next().unwrap_or_else(|| root.join("folder").join(format!("2026-01-01T00-00-00-000Z{want}")));
+    Some((file, id))
+}
+/// What omp saves of a turn, as `message` lines of its session file: the prompt it took (a user entry), then its end, if
+/// any: `said` as a `stop`, or `ends` as it is (an assistant entry whose `stopReason` is error, aborted or length, with
+/// its `errorMessage` and `errorStatus`; its `text` is the entry's words).
+fn session_write(file: &Path, prompt: &str, said: Option<&str>, ends: Option<&Value>) {
+    use std::io::Write;
     if let Some(d) = file.parent() { let _ = std::fs::create_dir_all(d); }
-    let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) else { return };
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) else { return };
     let at = tw_flow::clock::now();
-    let n = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    let n = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
     let _ = writeln!(f, "{}", json!({ "type": "message", "id": format!("u{n}"), "timestamp": at, "message": { "role": "user", "content": [{ "type": "text", "text": prompt }] } }));
-    if step.b("said") { let _ = writeln!(f, "{}", json!({ "type": "message", "id": format!("a{n}"), "timestamp": at + 1, "message": { "role": "assistant", "content": [{ "type": "text", "text": step.s("said") }], "stopReason": "stop" } })); }
+    let end = match (said, ends) {
+        (_, Some(e)) => {
+            let mut m = json!({ "role": "assistant", "content": [{ "type": "text", "text": e.t("text") }] });
+            for (k, v) in e.as_object().cloned().unwrap_or_default() { if k != "text" { m[k] = v; } }
+            m
+        }
+        (Some(s), None) => json!({ "role": "assistant", "content": [{ "type": "text", "text": s }], "stopReason": "stop" }),
+        (None, None) => return,
+    };
+    // A turn ends after the prompt that starts it was taken: an ended turn is stamped a second on, so that the board,
+    // which reads "a turn after the one it sent", sees this one as the turn its prompt began (the clock is ms-coarse).
+    let end_at = at + if ends.is_some() { 1000 } else { 1 };
+    let _ = writeln!(f, "{}", json!({ "type": "message", "id": format!("a{n}"), "timestamp": end_at, "message": end }));
+}
+/// What the coordinator's program saves of a turn: the prompt it took and (`said`) what it answered.
+fn talk_write(st: &Value, pn: usize, prompt: &str, step: &Value) {
+    let Some((file, _)) = session_of(st, pn) else { return };
+    session_write(&file, prompt, step.b("said").then(|| step.s("said")), None);
+}
+/// A worker's or reviewer's turn that ends in its session file as the step says (`ends`), and, with `hook`, the
+/// turn-end hook the board installed in the agent calls back as it does (omp's hook: the session and the file it is in).
+fn ends_write(st: &Value, pn: usize, first: &str, prompt: &str, role: &str, step: &Value) {
+    let Some((file, session)) = session_of(st, pn) else { return };
+    session_write(&file, prompt, None, Some(step.at("ends")));
+    if !step.b("hook") { return; }
+    let Some(id) = regex::Regex::new(r"^Work board task (\S+),").unwrap().captures(first).map(|c| c[1].to_string()) else { return };
+    let tokens: Value = std::fs::read_to_string(task_dir(&id).join("tokens.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(json!({}));
+    let (role, token, round) = if role == "reviewer" {
+        let round = tokens.at("reviewer").as_object().and_then(|o| o.keys().filter_map(|k| k.parse::<i64>().ok()).max()).unwrap_or(0);
+        ("reviewer", tokens.at("reviewer").t(&round.to_string()), round)
+    } else { ("agent", tokens.t("agent"), 0) };
+    tw_flow::turn::turn_ended(&id, role, &token, round, &[json!({ "session_id": session, "transcript_path": file.display().to_string() }).to_string()]);
 }

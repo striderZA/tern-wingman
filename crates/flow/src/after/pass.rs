@@ -6,7 +6,7 @@ use super::{handed::hand_over, standing, waits_line, STAGE};
 use crate::json::*;
 use crate::store::tasks::{update, Change, Task};
 
-/// Every waiting task of this herdr session brought up to date; true when one of them is now queued.
+/// Every waiting task of this Tern session brought up to date; true when one of them is now queued.
 pub fn after_pass(tasks: &[Task], socket: &str) -> bool {
     let mut woke = false;
     for t in tasks.iter().filter(|t| t.s("stage") == STAGE && crate::tern::cli::same_session(t.at("link").s("socket"), socket) && !t.b("archivedAt")) { if refresh(t.s("id")) { woke = true; } }

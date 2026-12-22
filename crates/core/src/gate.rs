@@ -1,6 +1,6 @@
 //! The gate. A reviewer describes what it found, each fault tagged by what it does; the board decides from the fixed
 //! rules here what goes back to the agent and what may merge. The reviewer's own wish to merge decides nothing. Pure:
-//! no files, no herdr. A review from before the gate (a 1-to-5 score and a merge advice) still reads correctly.
+//! no files, no Tern. A review from before the gate (a 1-to-5 score and a merge advice) still reads correctly.
 use crate::json::*;
 use std::collections::BTreeMap;
 

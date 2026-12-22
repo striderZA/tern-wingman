@@ -13,7 +13,7 @@ pub fn same_turn(t: &Obj) -> bool {
 }
 fn reopen_ms() -> i64 { std::env::var("TERN_WINGMAN_REOPEN_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(60000) }
 /// A task opened for a turn that never came: nobody is known to have opened the turn, it was armed within seconds of
-/// the handled turn, and herdr counts no turn finished since, and the agent has written nothing since.
+/// the handled turn, and Tern counts no turn finished since, and the agent has written nothing since.
 pub fn reopened(t: &Obj, comp: &Value) -> bool {
     let h = t.at("handled");
     if t.s("stage") != "working" || comp.is_null() || !h.is_object() || comp != h.at("comp") || !t.b("turnOpen") || t.b("turnBy") || t.b("expectedWake") { return false; }

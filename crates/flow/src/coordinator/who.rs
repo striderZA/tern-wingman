@@ -48,7 +48,7 @@ pub fn describe(k: Option<&Obj>) -> String {
 pub fn same_choice(a: &Obj, b: &Obj) -> bool {
     a.s("kind") == b.s("kind") && a.s("model") == b.s("model") && a.s("effort") == b.s("effort") && a.b("fast") == b.b("fast") && (if a.b("access") { a.s("access") } else { "full" }) == (if b.b("access") { b.s("access") } else { "full" })
 }
-/// Can the box talk to a Coordinator here? It needs a running herdr to live in, and its program installed.
+/// Can the box talk to a Coordinator here? It needs a running Tern to live in, and its program installed.
 pub fn ready(socket: &str) -> bool {
     let Some(k) = choice() else { return false };
     if crate::tern::cli::fake().is_none() && !crate::tern::cli::reachable() { return false; }

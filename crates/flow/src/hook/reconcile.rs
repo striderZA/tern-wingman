@@ -1,4 +1,4 @@
-//! Reconcile compares a linked task with herdr: pane gone, pane alive with no agent, a finished turn nobody handled,
+//! Reconcile compares a linked task with Tern: pane gone, pane alive with no agent, a finished turn nobody handled,
 //! a runner lost before its step was done (hook/lost.rs). A task whose pane id no longer matches, or now names
 //! another's pane, is linked again.
 use super::apply;
@@ -41,7 +41,7 @@ pub fn reconcile(t: &Task, api: &Tern) {
     let cwd = cwd_of(t);
     if !same_dir(a.s("cwd"), &cwd) && !same_dir(a.s("foreground_cwd"), &cwd) { return; }
     check_sent(id, Some(&a), api); // text typed in a while ago and not taken yet gets its enter again
-    apply(id, &a, api); // covers hooks missed while herdr restarted
+    apply(id, &a, api); // covers hooks missed while Tern restarted
 }
 /// When the stored pane id no longer matches, the task is relinked: first by terminal_id, then by agent name, then
 /// to the single agent pane whose folder is the task's worktree, while that is there (once it was cleaned up, the

@@ -1,5 +1,5 @@
-//! At most one housekeeping pass per herdr session at a time (#257). Every runner ends with a forced pass, and a pass
-//! takes minutes when herdr answers slowly: passes that overlapped each started more runners, each ending in another
+//! At most one housekeeping pass per Tern session at a time (#257). Every runner ends with a forced pass, and a pass
+//! takes minutes when Tern answers slowly: passes that overlapped each started more runners, each ending in another
 //! pass, until the user's process limit was reached. A pass that finds one under way leaves it a mark (when it was
 //! forced) and returns: the one under way runs once more at its end, as forced as the strongest mark, so no PR poll
 //! asked for is lost.

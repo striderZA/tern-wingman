@@ -1,11 +1,11 @@
 //! The keeper: a small always-on background process that does what the open board's tick does, with no screen, so
 //! the board's information stays fresh and you are alerted with the board closed. One per data folder.
 //!
-//! Started detached from herdr's [[startup]] hook, from any herdr hook event and from the board opening, never from an
+//! Started detached from Tern's [[startup]] hook, from any Tern hook event and from the board opening, never from an
 //! agent's own command (so it is never born inside an agent's process group). It looks after this machine's tasks only.
 //!
 //! Two processes: the keeper itself only holds the lock, rewrites its heartbeat once a second and watches for an
-//! update of the program; a child does the ticking, so a slow herdr or gh call never stops the heartbeat. On an
+//! update of the program; a child does the ticking, so a slow Tern or gh call never stops the heartbeat. On an
 //! update it starts its successor itself and goes only once that one beats, so a keeper runs on with no board open
 //! and no agent's hook to start one.
 use crate::tern::cli::reachable;
@@ -71,7 +71,7 @@ pub fn keeper_main() {
         if let Some(ch) = child.as_mut() {
             if let Ok(Some(st)) = ch.try_wait() {
                 child = None;
-                if st.code() == Some(3) { why = Some("herdr is gone".into()); break; }
+                if st.code() == Some(3) { why = Some("Tern is gone".into()); break; }
                 restart_at = now() + 2000;
             }
         }
@@ -131,7 +131,7 @@ pub fn tick_once(socket: &str) -> Option<Vec<Obj>> {
         if same_session(socket, &current_session()) { crate::automations::tick::automations_tick(now()); } // tasks made on a schedule or by a board event
         housekeeping(socket, Force::No);
         let rs: Vec<Obj> = crate::store::tasks::shared(crate::store::tasks::ListOpts { include_archived: false, ..Default::default() }).iter().map(|t| t.as_ref().clone()).collect();
-        let every: Vec<Obj> = rs.iter().flat_map(|t| std::iter::once(t.clone()).chain(t.arr("tries").iter().filter_map(|x| x.as_object().cloned()))).collect();
+        let every: Vec<Obj> = rs.iter().flat_map(|t| std::iter::once(t.clone()).chain(crate::store::attempts::attempts_of(t))).collect();
         refresh_said(&every, now());
         crate::finish::cut_off::continue_cut_off(&rs, now());
         // A run at its time limit is stopped; a raised limit carries on (limits/tick.rs).
@@ -176,7 +176,7 @@ pub fn keeper_work() -> i32 {
             if *f < 3 { live += 1; }
             if ok { tick_once(socket); }
         }
-        if live == 0 { return 3; } // every herdr it knows is gone
+        if live == 0 { return 3; } // every Tern it knows is gone
         std::thread::sleep(std::time::Duration::from_millis(1000));
     }
 }

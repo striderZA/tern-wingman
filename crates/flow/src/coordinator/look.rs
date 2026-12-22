@@ -101,9 +101,9 @@ pub fn screen(v: &Look, co: impl Into<Co>) -> String {
     SCREENS.lock().unwrap().insert(co.key(), (v.pane.clone(), now, text.clone()));
     text
 }
-/// Going into it: herdr moves to its real pane, as it does for any task's agent.
+/// Going into it: Tern moves to its real pane, as it does for any task's agent.
 pub fn focus(v: &Look, co: impl Into<Co>) -> Res<()> { let co = co.into(); Tern::new(Some(co.socket.clone())).agent_focus(&v.pane)?; typed_there(&co); Ok(()) }
-/// "Go into the Coordinator's chat" from anywhere in herdr: no board in between. Not running: it is started with
+/// "Go into the Coordinator's chat" from anywhere in Tern: no board in between. Not running: it is started with
 /// nothing said first, and this waits for it.
 pub fn go_in(co: impl Into<Co>, wait_ms: i64) -> Res<Look> {
     let co = co.into();

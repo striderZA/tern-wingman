@@ -1,6 +1,6 @@
 //! The one way the board's state changes: `update` takes the state and one event (a key, a paste, the mouse, a tick, what
 //! the loader read, what a job answered) and changes the state, and answers what the runtime is to do (effects): a job
-//! to run, the state to save, the board to close. It reads no file and asks nothing of herdr: a key press never waits.
+//! to run, the state to save, the board to close. It reads no file and asks nothing of Tern: a key press never waits.
 pub mod ask;
 pub mod heads;
 pub mod list;
@@ -28,7 +28,7 @@ pub enum Event {
     Held(Option<super::state::Held>, Option<bool>),
     /// The program changed under the board: its new stamp.
     Stamp(String),
-    /// What herdr shows of the board's pane, for a terminal of this size, and the remote views on its terminal where
+    /// What Tern shows of the board's pane, for a terminal of this size, and the remote views on its terminal where
     /// the two disagree (size.rs).
     Shown { term: (u16, u16), shown: Option<size::Shown>, by: Option<Vec<(i64, i64)>> },
     /// What taking the terminal back answered.
