@@ -265,6 +265,8 @@ tern.on("message", function(ev, cx)
 		end
 	elseif d.op == "signal" then
 		send({ t = "signal", name = d.name, data = d.data })
+	elseif d.op == "open_coordinator" then
+		send({ t = "message", data = d })
 	elseif d.op == "approve_pane" then
 		send({ t = "message", data = d })
 	end

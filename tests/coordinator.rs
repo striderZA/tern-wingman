@@ -297,3 +297,33 @@ fn off_the_coordinator_is_not_started_and_says_how_to_turn_it_on() {
     assert!(agents(&w).is_empty());
     assert!(look(&so).error.contains("The Coordinator is off"), "{:?}", look(&so).error);
 }
+
+#[test]
+fn the_board_follows_the_coordinators_own_new_chat_into_the_conversation_omp_opened() {
+    let w = coord_world();
+    let so = w.socket.clone();
+    w.script(json!({ "coordinator": [{ "said": "A." }] }));
+    send(&w.root, "a", false, "", &so).unwrap(); drain();
+    let old = session_of(&w);
+    assert_eq!(state::get(&so).unwrap().s("session"), old);
+    // /new in the coordinator's own tab: omp opens another file in its folder (a side file is not a chat)
+    let home = state::home(&so);
+    let dir = tw_flow::agents::skills::omp::agent_dir(&tw_flow::store::files::user_home(), &home).join("sessions").join("folder");
+    let fresh_id = "11111111-2222-4333-8444-555555555555";
+    let header = json!({ "type": "session", "version": 3, "id": fresh_id, "cwd": home.display().to_string() });
+    std::fs::write(dir.join(format!("2026-02-02T00-00-00-000Z_{fresh_id}.jsonl")), format!("{header}\n")).unwrap();
+    std::fs::write(dir.join("__advisor.jsonl"), format!("{}\n", json!({ "type": "session", "id": "99999999-2222-4333-8444-555555555555", "cwd": home.display().to_string() }))).unwrap();
+    let c = state::get(&so).unwrap();
+    assert_eq!(tw_flow::coordinator::pump::active(&so, &c).as_deref(), Some(fresh_id));
+    assert_eq!(state::get(&so).unwrap().s("session"), fresh_id, "the next restart reopens the new conversation");
+}
+
+#[test]
+fn the_standing_rules_name_this_build_only() {
+    let w = coord_world();
+    for co in [Co::top(&w.socket), Co::project(&w.socket, "proj")] {
+        let t = rules_of(&co, "tern-wingman").to_lowercase();
+        for gone in ["herdr", "codex", "claude", "opencode", "pi/", "board.theme"] { assert!(!t.contains(gone), "{gone} in the rules"); }
+        assert!(t.contains("tern"), "{t}");
+    }
+}
