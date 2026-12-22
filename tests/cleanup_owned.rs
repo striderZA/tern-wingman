@@ -36,3 +36,21 @@ fn clean_up_of_a_done_task_removes_its_own_worktree_and_tw_branch_and_leaves_the
     let rest = git(&w.root, &["branch", "--list", "tw-lookalike", "feat/mine"]);
     assert!(rest.contains("tw-lookalike") && rest.contains("feat/mine"), "{rest}");
 }
+
+#[test]
+fn a_recorded_branch_the_board_did_not_make_is_never_deleted_even_when_merged() {
+    let w = world();
+    let id = w.add("one");
+    git(&w.root, &["branch", "feat/x"]); // merged: at the same commit as main, so `-d` would take it
+    git(&w.root, &["branch", "tw/9-stray"]); // in the board's namespace but made by nobody it knows
+    for branch in ["feat/x", "tw/9-stray"] {
+        let t = obj(json!({ "id": id, "stage": "done", "branch": branch, "repo": w.root_str() }));
+        tw_flow::land::cleanup::cleanup(&t, "always");
+        assert!(git(&w.root, &["branch", "--list", branch]).contains(branch), "{branch} survived");
+    }
+    // The branch the board made for a task is its own to delete.
+    git(&w.root, &["branch", "tw/1-mine"]);
+    let t = obj(json!({ "id": id, "stage": "done", "branch": "tw/1-mine", "ownBranch": true, "repo": w.root_str() }));
+    tw_flow::land::cleanup::cleanup(&t, "always");
+    assert_eq!(git(&w.root, &["branch", "--list", "tw/1-mine"]), "");
+}

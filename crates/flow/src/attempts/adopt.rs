@@ -16,8 +16,8 @@ use crate::store::tasks::{get, update_wait, Change, Task};
 use std::path::Path;
 
 /// What of an attempt is the task's once it is chosen, and who took over from whom in it.
-const TAKEN: [&str; 32] = ["worktree", "branch", "from", "fromNamed", "baseSha", "repoFile", "repoRefused", "agent", "session", "transcript", "said", "summary", "usage", "model", "hooked", "agentVersion", "handled", "terms", "last",
-    "startedAgentAt", "workedAt", "workAt", "armedAt", "ownNote", "stat", "checkedHead", "checkedWith", "syncedTo", "syncSeen", "syncBranch", "fallbacks", "on"];
+const TAKEN: [&str; 33] = ["worktree", "branch", "from", "fromNamed", "baseSha", "repoFile", "repoRefused", "agent", "session", "transcript", "said", "summary", "usage", "model", "hooked", "agentVersion", "handled", "terms", "last",
+    "startedAgentAt", "workedAt", "workAt", "armedAt", "ownNote", "stat", "checkedHead", "checkedWith", "syncedTo", "syncSeen", "syncBranch", "fallbacks", "on", "ownBranch"];
 fn api_of(t: &Obj) -> Option<Tern> { let s = t.at("link").t("socket"); (!s.is_empty() && (crate::tern::cli::fake().is_some() || reachable())).then(|| Tern::new(Some(s))) }
 /// `by`: who chose ("you", "reviewer", or "check" when it was the only one that passed).
 pub fn adopt(id: &str, letter: &str, by: &str) -> Res<Task> {
@@ -67,7 +67,7 @@ pub fn discard(task: &Task, c: &Task) -> String {
     if !unsaved {
         if there && crate::delegate::worktree::owned(std::path::Path::new(wt)) { let _ = git_slow(&root, &["worktree", "remove", "--force", wt], 60000); }
         let _ = git_out(&root, &["worktree", "prune"]);
-        if !c.s("branch").is_empty() { let _ = git_out(&root, &["branch", "-D", c.s("branch")]); }
+        if c.b("ownBranch") && !c.s("branch").is_empty() { let _ = git_out(&root, &["branch", "-D", c.s("branch")]); }
     }
     let _ = std::fs::remove_dir_all(report_folder(c));
     remove_attempt(c.s("id"));

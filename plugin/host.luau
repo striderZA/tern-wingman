@@ -140,6 +140,13 @@ local function on_line(line)
 				tern.log.warn("wingman: the clipboard did not take the text: " .. tostring(err))
 			end
 		end
+	elseif msg.t == "bell" then
+		local cx = blocks[tonumber(msg.pane)]
+		if cx then
+			pcall(function()
+				cx:toast("info", msg.text or "A task needs you")
+			end)
+		end
 	elseif msg.t == "req" then
 		local ok2, err = pcall(request, msg.id, msg.op, msg.params or {})
 		if not ok2 then

@@ -73,6 +73,8 @@ pub fn refuse(reason: &str) -> String { json!({ "t": "refuse", "reason": reason 
 pub fn view_line(pane: &str, view: &Value, title: &str, status: &Value) -> String { json!({ "t": "view", "pane": pane, "view": view, "title": title, "status": status }).to_string() }
 /// The text a board block asks the plugin to put on the clipboard.
 pub fn copy_line(pane: &str, text: &str) -> String { json!({ "t": "copy", "pane": pane, "text": text }).to_string() }
+/// A task newly needs you (`board.notify bell`): the plugin shows it on the board's block as a toast.
+pub fn bell_line(pane: &str) -> String { json!({ "t": "bell", "pane": pane, "text": "A task needs you" }).to_string() }
 pub fn req_line(id: u64, op: &str, params: &Value) -> String { json!({ "t": "req", "id": id, "op": op, "params": params }).to_string() }
 /// A plugin answer as the plugin writes it (the fake peer of the tests, and the Luau half, write exactly this).
 pub fn res_line(id: u64, result: &TernRes<Value>) -> String {

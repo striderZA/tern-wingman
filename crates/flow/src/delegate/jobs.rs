@@ -118,7 +118,7 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
             // The repo's own file, read from the commit the worktree starts from: its facts, and what it was refused.
             let (facts, refused) = repo_file(&root, Some(&base));
             exclude_rule_dir(&root);
-            patch = obj(json!({ "worktree": dir, "branch": branch, "from": from, "fromNamed": named_start(&t), "baseSha": base, "repoFile": facts, "repoRefused": refused, "fresh": true, "ownNote": true }));
+            patch = obj(json!({ "worktree": dir, "branch": branch, "ownBranch": true, "from": from, "fromNamed": named_start(&t), "baseSha": base, "repoFile": facts, "repoRefused": refused, "fresh": true, "ownNote": true }));
             copy = true;
         } else {
             res = api.workspace_create(&root.display().to_string(), &label, &board_env())?;

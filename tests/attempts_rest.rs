@@ -30,7 +30,7 @@ fn the_check_filter_keeps_the_others_worktree_and_branch_and_an_ignored_unsaved_
     std::fs::File::options().write(true).open(dir.join("draft.txt")).unwrap().set_modified(old).unwrap();
     assert_eq!(git(&dir, &["status", "--porcelain"]), "");
     let task9 = obj(json!({ "id": "proj/9" }));
-    let c = obj(json!({ "id": "proj/9a", "letter": "A", "worktree": dir.display().to_string(), "branch": "work/9a-x", "triedAt": tw_flow::clock::now() }));
+    let c = obj(json!({ "id": "proj/9a", "letter": "A", "worktree": dir.display().to_string(), "branch": "work/9a-x", "ownBranch": true, "triedAt": tw_flow::clock::now() }));
     let kept = tw_flow::attempts::adopt::discard(&task9, &c);
     assert!(kept.contains("attempt A: files that were never committed"), "{kept}");
     assert_eq!(read(&dir.join("draft.txt")), "a draft\n");

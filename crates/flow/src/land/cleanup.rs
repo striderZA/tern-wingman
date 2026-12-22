@@ -163,7 +163,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
     } else if in_use() { return used(); } else if !close_space() { return stuck(); }
     let mut kept = vec![];
     if t.b("branch") && tip_of() != tip { kept.push(format!("branch {} (new work arrived during clean-up)", t.s("branch"))); }
-    else if t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
+    else if t.b("ownBranch") && t.b("branch") && git_out(&root, &["rev-parse", "--verify", &format!("refs/heads/{}", t.s("branch"))]).is_ok() {
         let flag = if o.delete_branch == "always" || spent { "-D" } else { "-d" };
         if git_out(&root, &["branch", flag, t.s("branch")]).is_err() { kept.push(format!("branch {} (not merged yet)", t.s("branch"))); }
     }
