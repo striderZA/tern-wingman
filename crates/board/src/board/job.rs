@@ -23,6 +23,11 @@ pub enum Job {
     Archive { id: String, said: String }, Restore { id: String, said: String },
     Clear { id: String, name: String },
     Pick { id: String, letter: String },
+    /// Words for a coordinator (`to`: "" the Coordinator, or `project:<repo>`), with where you were: the folder, and the
+    /// task that was selected (`about`). `delegate`: sent with the start key, so what it adds gets an agent at once.
+    Ask { to: String, cwd: String, text: String, delegate: bool, about: String },
+    /// Go into a coordinator's agent: Tern moves to its tab, which is started first when it is not running.
+    OpenCoordinator { to: String },
     /// Words typed with no task to talk to: a new task (or, with `delegate`, one an agent starts on).
     Add { cwd: String, text: String, delegate: bool },
     Describe { id: String, text: String },
@@ -97,7 +102,7 @@ impl Done {
 pub fn run(job: Job) -> Done {
     let unsent = match &job {
         Job::Tell { id, text, .. } => Some((text.clone(), id.clone())),
-        Job::Add { text, .. } => Some((text.clone(), String::new())),
+        Job::Add { text, .. } | Job::Ask { text, .. } => Some((text.clone(), String::new())),
         Job::Describe { id, text } => Some((text.clone(), id.clone())),
         _ => None,
     };
@@ -164,6 +169,16 @@ fn run_one(job: Job) -> Done {
                 let t = filing::add(std::path::Path::new(&cwd), title, filing::AddOpts { description: rest.into(), ..Default::default() })?;
                 if delegate { start::delegate(t.s("id"), vec![])?; }
                 green(format!("{}: added{}", t.s("id"), if delegate { ", an agent is on it" } else { "" })).and(Then::Sel(t.t("id")))
+            }
+            Job::Ask { to, cwd, text, delegate, about } => {
+                let co = crate::coordinator::co::Co::of(&crate::tern::cli::current_session(), &to);
+                crate::coordinator::requests::send(std::path::Path::new(&cwd), &text, delegate, &about, &co)?;
+                Done::say(format!("Sent to the {}.", co.name()), Ink::Plain)
+            }
+            Job::OpenCoordinator { to } => {
+                let co = crate::coordinator::co::Co::of(&crate::tern::cli::current_session(), &to);
+                crate::coordinator::look::go_in(&co, 30000)?;
+                Done::default()
             }
             Job::Describe { id, text } => {
                 let t = crate::store::tasks::find(&id)?;

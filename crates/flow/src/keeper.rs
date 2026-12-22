@@ -136,6 +136,7 @@ pub fn tick_once(socket: &str) -> Option<Vec<Obj>> {
         crate::finish::cut_off::continue_cut_off(&rs, now());
         // A run at its time limit is stopped; a raised limit carries on (limits/tick.rs).
         crate::limits::tick::limits_tick(&every, now(), Some(&|id: &str| { let _ = crate::actions::limits::carry_on(id, true); }));
+        for co in crate::coordinator::state::all(socket) { crate::coordinator::pump::tick(&co); }
         rows = Some(rs);
         Ok(())
     });

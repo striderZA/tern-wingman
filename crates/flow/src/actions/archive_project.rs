@@ -60,6 +60,7 @@ pub fn archive_project(want: &str) -> Res<(String, Vec<String>)> {
         if live { match stop(&id) { Ok(_) => stopped.push(id.clone()), Err(e) => { failed.push(format!("{id} ({})", e.msg.trim_end_matches('.'))); continue; } } }
         match archive(&id) { Ok(_) => tasks.push(id), Err(e) => failed.push(format!("{id} ({})", e.msg.trim_end_matches('.'))) }
     }
+    stop_coordinator(&repo);
     let mut autos = vec![];
     for a in crate::store::automations::automations().into_iter().filter(|a| a.s("repo") == repo && a.b("on")) {
         if crate::automations::list::turn(a.s("id"), false).is_ok() {
@@ -77,6 +78,10 @@ pub fn archive_project(want: &str) -> Res<(String, Vec<String>)> {
     Ok((said, tasks))
 }
 /// Its project coordinator stops: nothing of it runs while it is archived.
+fn stop_coordinator(repo: &str) {
+    let co = crate::coordinator::co::Co::project(&crate::tern::cli::current_session(), repo);
+    if crate::coordinator::state::get(co.clone()).is_some_and(|c| c.b("run") && !c.b("stopped")) { let _ = crate::coordinator::requests::stop(co); }
+}
 /// Bring the project back: the tasks archived with it, as they were (one stopped then stays stopped), and the
 /// automations turned off with it. Nothing starts.
 pub fn restore_project(want: &str) -> Res<(String, Vec<String>)> {

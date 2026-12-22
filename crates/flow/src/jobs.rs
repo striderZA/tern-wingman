@@ -27,7 +27,8 @@ pub fn run_job(job: &str, id: &str, extra: &[String]) -> i32 {
         "prpoll" => poll_prs(),
         // What ended tasks left behind (leftovers/sweep.rs).
         "sweep" => { crate::leftovers::sweep::sweep(); }
-        // Its id is a herdr session, not a task.
+        // Its id is a Tern session, not a task.
+        "coordinator" => { crate::coordinator::pump::pump(id.as_str()); id = "-".into(); }
 
         _ => { eprintln!("Unknown job {job}"); return 1; }
     }

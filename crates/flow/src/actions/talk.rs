@@ -161,4 +161,6 @@ pub(crate) fn stop_as(id: &str, yours: bool) -> Res<(Task, Ended)> {
     
     Ok((get(&cid).unwrap_or(t), ended))
 }
-pub fn asker() -> &'static str { crate::status_words::who::YOU }
+/// Who runs this command: the Coordinator or a project coordinator when it runs in one's pane (its environment says so),
+/// else you.
+pub fn asker() -> &'static str { if crate::coordinator::requests::env_co().is_some() { "coordinator" } else { crate::status_words::who::YOU } }

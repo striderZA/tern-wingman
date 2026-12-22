@@ -112,6 +112,7 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
             }
         }
     }
+    if role_of(&name) == "coordinator" { talk_write(st, pn, prompt, &step); }
     if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
@@ -127,4 +128,23 @@ pub fn bump(st: &mut Value, pn: usize, status: &str) {
     let a = &mut st["panes"][pn]["agent"];
     a["status"] = json!(status); a["seq"] = json!(seq);
     if status == "done" || status == "idle" { a["completion"] = json!(seq); }
+}
+
+/// What the coordinator's program saves of a turn, as omp does: the prompt it took and (`said`) what it answered, as
+/// `message` lines of its session file (`<agent dir>/sessions/<folder>/<time>_<id>.jsonl`, the id the launch named).
+fn talk_write(st: &Value, pn: usize, prompt: &str, step: &Value) {
+    use std::io::Write;
+    let a = &st["panes"][pn]["agent"];
+    let args: Vec<String> = a.arr("args").iter().map(text).collect();
+    let Some(id) = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone()) else { return };
+    let cwd = Path::new(&st["panes"][pn].t("cwd")).to_path_buf();
+    let root = tw_flow::agents::skills::omp::agent_dir(&tw_flow::store::files::user_home(), &cwd).join("sessions");
+    let want = format!("_{id}.jsonl");
+    let file = tw_flow::agents::read_turn::find_file(&root, &|n| n.ends_with(&want), 1).into_iter().next().unwrap_or_else(|| root.join("folder").join(format!("2026-01-01T00-00-00-000Z{want}")));
+    if let Some(d) = file.parent() { let _ = std::fs::create_dir_all(d); }
+    let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) else { return };
+    let at = tw_flow::clock::now();
+    let n = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+    let _ = writeln!(f, "{}", json!({ "type": "message", "id": format!("u{n}"), "timestamp": at, "message": { "role": "user", "content": [{ "type": "text", "text": prompt }] } }));
+    if step.b("said") { let _ = writeln!(f, "{}", json!({ "type": "message", "id": format!("a{n}"), "timestamp": at + 1, "message": { "role": "assistant", "content": [{ "type": "text", "text": step.s("said") }], "stopReason": "stop" } })); }
 }

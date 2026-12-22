@@ -55,6 +55,15 @@ pub fn holds(folded: usize, autos: usize) -> String {
     let say = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
     [(tasks > 0 || autos == 0).then(|| say(tasks, "task")), (autos > 0).then(|| say(autos, "automation"))].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
+/// The coordinator a selected heading has: the top row's Coordinator (`""`), a repo's project coordinator
+/// (`project:<repo>`), none for a status group's heading.
+pub fn coordinator_of(s: &State) -> Option<String> {
+    match selected(s)? {
+        Row::Head { machine: true, .. } => Some(String::new()),
+        Row::Head { id, name, autos: false, .. } if id.starts_with(&format!("{HEAD}repo\t")) => Some(format!("project:{name}")),
+        _ => None,
+    }
+}
 /// The selected heading, when the selection is on one.
 pub fn selected(s: &State) -> Option<&Row> { if !is_head(&s.sel) { return None; } s.rows.iter().find(|r| matches!(r, Row::Head { id, .. } if *id == s.sel)) }
 /// What enter does on the selected heading, in words: for the hint line ("" nothing: a status group's has no agent).

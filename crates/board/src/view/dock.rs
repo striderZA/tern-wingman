@@ -12,6 +12,7 @@ fn placeholder(s: &State) -> String {
     if let Some(e) = &s.editing { if !e.typing.is_empty() { return format!("New value for {} (enter saves, esc leaves it)", e.typing); } return "Pick a row, then enter to change it".into(); }
     if s.mode == Mode::Find { return "Find: type to show only the tasks that match".into(); }
     if s.reply { if let Some(r) = s.current() { return format!("Message to {}'s agent… (enter sends)", number_tag(r, &s.data.keys)); } }
+    if s.data.ready { return format!("Ask the {}… (enter sends it, {} sends it and starts what it adds)", crate::board::update::actions::asked(s).map(|c| c.name.clone()).unwrap_or_else(|| "Coordinator".into()), name(K::Delegate)); }
     "New task… (enter adds it, ctrl+s adds it and puts an agent on it)".into()
 }
 pub fn editor(s: &State) -> ui::Editor<()> {
@@ -33,8 +34,8 @@ pub fn hints(s: &State) -> Vec<(String, String)> {
     }
     if s.mode == Mode::Find { return vec![p(&name(K::Enter), "keep the filter"), p(&name(K::Back), "cancel")]; }
     if !s.value().is_empty() {
-        let mut v = vec![p(&name(K::Enter), if s.reply { "send to the agent" } else { "add it as a task" })];
-        if !s.reply { v.push(p(&name(K::Delegate), "add it and put an agent on it")); }
+        let mut v = vec![p(&name(K::Enter), if s.reply { "send to the agent" } else if s.data.ready { "send to the coordinator" } else { "add it as a task" })];
+        if !s.reply { v.push(p(&name(K::Delegate), if s.data.ready { "send it and start what it adds" } else { "add it and put an agent on it" })); }
         v.push(p("shift+enter", "new line"));
         v.push(p(&name(K::Back), "put away"));
         return v;
@@ -53,9 +54,26 @@ pub fn legend(s: &State) -> Node<()> {
         .child(ui::text(spans).key("keys"))
         .child(ui::text(ui::span(note).style(style)).key("note")).into()
 }
+/// The chat with the coordinator the box talks to: who it is and how it stands, and its latest message (yours, while it has
+/// not answered). Hidden with the chat key, and while the box talks to a task's agent.
+fn chat(s: &State) -> Option<Node<()>> {
+    if !s.chat_open || s.reply || !s.data.ready { return None; }
+    let line = crate::board::update::actions::asked(s)?;
+    let stands = crate::status_words::coordinator_stands(&line.state, &line.error);
+    let (who, ink) = if !line.error.is_empty() { (line.error.clone(), "error") } else if !line.sent.is_empty() { (format!("You: {}", line.sent), "muted") } else if !line.asks.is_empty() { (line.asks.clone(), "warning") } else { (line.said.clone(), "") };
+    let head = ui::text(vec![ui::span(line.name.clone()).style("strong"), muted(format!(" · {stands}  ({} goes into it, {} hides this)", name(K::Open), name(K::ChatMessage)))]).key("chat-head");
+    let mut c = ui::col().key("chat").gap("xs").child(head);
+    if !who.trim().is_empty() {
+        let cut = if who.chars().count() > 1200 { format!("{}…", who.chars().take(1200).collect::<String>()) } else { who };
+        let said: Node<()> = if ink.is_empty() { ui::md(cut).key("chat-said").into() } else { ui::text(ui::span(cut).style(ink)).key("chat-said").into() };
+        c = c.child(said);
+    }
+    Some(c.into())
+}
 pub fn dock(s: &State) -> Node<()> {
-    ui::col().key("dock").gap("sm")
-        .child(editor(s))
+    let mut d = ui::col().key("dock").gap("sm");
+    if let Some(c) = chat(s) { d = d.child(c); }
+    d.child(editor(s))
         .child(legend(s))
         .into()
 }

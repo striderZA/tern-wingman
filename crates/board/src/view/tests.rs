@@ -262,3 +262,106 @@ fn every_button_in_every_state_names_a_key_of_the_board() {
         for act in found { assert!(super::input::action_key(act).is_some(), "the button `{act}` is no key of the board's"); }
     }
 }
+
+// ---- the coordinators: the dock is the quick-ask ----------------------------------------------------------------------
+fn ran(fx: &[Effect]) -> Vec<crate::board::job::Job> { fx.iter().filter_map(|f| if let Effect::Run(j) = f { Some(j.clone()) } else { None }).collect() }
+fn line(to: &str, state: &str, said: &str) -> crate::board::data::CoLine { crate::board::data::CoLine { to: to.into(), name: if to.is_empty() { "Coordinator".into() } else { "repo coordinator".into() }, state: state.into(), said: said.into(), ..Default::default() } }
+
+#[test]
+fn enter_asks_the_coordinator_with_where_you_were_and_ctrl_s_asks_it_to_start_what_it_adds() {
+    use crate::board::job::Job;
+    let mut s = board();
+    s.data.ready = true;
+    s.data.repo_root = "/work/repo".into();
+    typed(&mut s, "build a login page");
+    let fx = key(&mut s, "enter");
+    assert_eq!(ran(&fx), vec![Job::Ask { to: String::new(), cwd: "/work/repo".into(), text: "build a login page".into(), delegate: false, about: "repo/2".into() }], "the selected task is what 'it' means");
+    assert!(s.value().is_empty());
+    typed(&mut s, "and start it");
+    let fx = key(&mut s, "ctrl+s");
+    assert_eq!(ran(&fx), vec![Job::Ask { to: String::new(), cwd: "/work/repo".into(), text: "and start it".into(), delegate: true, about: "repo/2".into() }]);
+    // nothing selected but the top row: no task is meant
+    s.sel = crate::board::update::heads::machine_id();
+    relist(&mut s);
+    typed(&mut s, "what is waiting");
+    let fx = key(&mut s, "enter");
+    assert_eq!(ran(&fx), vec![Job::Ask { to: String::new(), cwd: "/work/repo".into(), text: "what is waiting".into(), delegate: false, about: String::new() }]);
+}
+
+#[test]
+fn with_no_coordinator_on_the_words_are_a_new_task() {
+    use crate::board::job::Job;
+    let mut s = board();
+    s.data.ready = false;
+    typed(&mut s, "write the notes");
+    assert!(matches!(ran(&key(&mut s, "enter")).as_slice(), [Job::Add { delegate: false, .. }]));
+    typed(&mut s, "and start it");
+    assert!(matches!(ran(&key(&mut s, "ctrl+s")).as_slice(), [Job::Add { delegate: true, .. }]));
+    assert!(view(&s)["dock"].to_string().contains("New task"), "the box says what it is for");
+}
+
+#[test]
+fn space_on_a_projects_heading_talks_to_its_coordinator_follows_the_headings_and_goes_back_to_the_top() {
+    use crate::board::job::Job;
+    let mut s = board();
+    s.data.ready = true;
+    s.by_repo = true;
+    relist(&mut s);
+    s.sel = "head:repo\trepo".into();
+    relist(&mut s);
+    assert_eq!(s.ask_to, "");
+    update(&mut s, Event::Key(Press::char(' ')));
+    assert_eq!(s.ask_to, "project:repo");
+    typed(&mut s, "how is the login");
+    let jobs = ran(&key(&mut s, "enter"));
+    assert!(matches!(jobs.as_slice(), [Job::Ask { to, .. }] if to == "project:repo"), "{jobs:?}");
+    // alt+o goes into its agent
+    assert_eq!(ran(&key(&mut s, "alt+o")), vec![Job::OpenCoordinator { to: "project:repo".into() }]);
+    // the machine's own row is the top-level Coordinator
+    s.sel = crate::board::update::heads::machine_id();
+    relist(&mut s);
+    assert_eq!(ran(&key(&mut s, "alt+o")), vec![Job::OpenCoordinator { to: String::new() }]);
+    assert_eq!(s.ask_to, "", "the chat follows the selection from heading to heading");
+    // space again on a project's heading goes back
+    s.sel = "head:repo\trepo".into();
+    relist(&mut s);
+    update(&mut s, Event::Key(Press::char(' ')));
+    assert_eq!(s.ask_to, "project:repo");
+    update(&mut s, Event::Key(Press::char(' ')));
+    assert_eq!(s.ask_to, "");
+}
+
+#[test]
+fn the_dock_shows_who_the_box_talks_to_and_its_latest_message_until_the_chat_key_hides_it() {
+    let mut s = board();
+    s.data.ready = true;
+    s.data.coords = vec![line("", "idle", "Added repo/6 and started an agent on it."), line("project:repo", "working", "")];
+    let v = view(&s);
+    let said = node(&v["dock"], "chat-said");
+    assert!(said.to_string().contains("Added repo/6 and started an agent on it."), "{said}");
+    assert!(node(&v["dock"], "chat-head").to_string().contains("Coordinator"));
+    assert!(node(&v["dock"], "draft")["p"]["placeholder"].as_str().unwrap().starts_with("Ask the Coordinator"));
+    // what you sent stands in its place until it answers
+    s.data.coords[0].sent = "also dark mode".into();
+    assert!(node(&view(&s)["dock"], "chat-said").to_string().contains("You: also dark mode"));
+    // a message that asks you stands out, an error says why
+    s.data.coords[0].sent.clear(); s.data.coords[0].asks = "Want me to retry #11?".into();
+    assert!(node(&view(&s)["dock"], "chat-said").to_string().contains("Want me to retry #11?"));
+    s.data.coords[0].error = "it could not be started".into();
+    assert!(node(&view(&s)["dock"], "chat-said").to_string().contains("it could not be started"));
+    // alt+c hides it
+    key(&mut s, "alt+c");
+    assert!(!has(&view(&s)["dock"], "chat-said"));
+    // the heading's card says how the coordinator stands
+    s.chat_open = true;
+    s.sel = crate::board::update::heads::machine_id();
+    relist(&mut s);
+    s.side = true;
+    assert!(has(&view(&s)["main"], "coordinator-part"));
+    // and a task's agent is addressed after space: the coordinator's chat steps aside
+    s.sel = "repo/3".into();
+    relist(&mut s);
+    update(&mut s, Event::Key(Press::char(' ')));
+    assert!(s.reply);
+    assert!(!has(&view(&s)["dock"], "chat-head"));
+}

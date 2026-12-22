@@ -4,14 +4,31 @@
 //! where each comes from, its conversation, its plan.
 use crate::flow::{talk::task_talk, task::is_agent_task};
 use crate::json::*;
-use crate::shown::states::as_row;
 use crate::store::{automations::automations, keys::{repo_keys, Keys}, marks::tilde, repos::{branch_of, can_worktree, folder_of, known_repos, repo_of}, settings::{lookup::{in_repo, setting, Scope}, show::{problems, problems_in, rows}}};
 use std::collections::BTreeMap;
 use crate::automations::{list as l, show::{firings, row_of}};
 use tw_core::tern::cli::current_session;
 
+/// What the board shows of one coordinator (flow/coordinator/look.rs): the top-level Coordinator's (`to` empty) or a
+/// project's (`project:<repo>`).
+#[derive(Clone, Debug, Default)]
+pub struct CoLine {
+    pub to: String, pub name: String,
+    /// none, starting, working, blocked, idle, exited.
+    pub state: String,
+    /// Its latest message, what you sent it that it has not answered, what it asks you, its error, how many messages wait.
+    pub said: String, pub sent: String, pub asks: String, pub error: String, pub queue: usize,
+    /// The program it runs, when it began its turn (ms, 0 none), when it last said something (ms, 0 never).
+    pub kind: String, pub began: i64, pub at: i64,
+    /// The conversation: the last things said, oldest first (who, text).
+    pub talk: Vec<(bool, String)>,
+}
 #[derive(Clone, Debug, Default)]
 pub struct Data {
+    /// Every coordinator that has been talked to, and the top-level one always.
+    pub coords: Vec<CoLine>,
+    /// A Coordinator can take your words: it is on (`coordinator.agent`) and its program is installed.
+    pub ready: bool,
     /// This machine's tasks, archived ones too, as rows.
     pub items: Vec<crate::board::state::Rec>,
     /// This machine's automations, each with what its row and panel show (`shown`).
@@ -55,25 +72,10 @@ static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 /// How many reads of the tasks have started: a read numbered higher than this began after now, so it sees what was
 /// just done.
 pub fn reads_started() -> u64 { READS.load(std::sync::atomic::Ordering::SeqCst) }
-/// A task as the board reads it: what `state::show` says of it (state, kind, the words of its row), written on it. An
-/// agent's turn is read from the Tern layer's agent record (`live_of`); no other stage needs the agent.
-fn shown(t: &Obj, now: i64) -> Obj {
-    let live = if t.s("stage") == "working" && is_agent_task(t) { crate::flow::task::live_of(t) } else { Value::Null };
-    let s = crate::state::show(t, &live, now);
-    let mut r = t.clone();
-    r.put("state", s.state);
-    r.put("kind", s.kind.map(Value::from).unwrap_or(Value::Null));
-    r.put("note", s.msg);
-    r.put("shownApp", s.app);
-    r.put("progress", s.progress.map(Value::from).unwrap_or(Value::Null));
-    r.put("eta", s.eta.map(Value::from).unwrap_or(Value::Null));
-    r.put("plain", s.plain);
-    r
-}
 /// One read of everything. `wants`: the tasks to look at closer.
 pub fn load(wants: &Wants) -> Data {
     let seq = READS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    let mut items: Vec<Obj> = crate::store::tasks::list(crate::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(|t| as_row(&shown(t, crate::clock::now()))).collect();
+    let mut items: Vec<Obj> = crate::shown::states::rows(true);
     for r in items.iter_mut() { if wants.ids.iter().any(|w| w == r.s("id")) { let s = snap(r); r.put("snap", s); } }
     let now = crate::clock::now();
     let roots: BTreeMap<String, String> = known_repos().iter().map(|(k, v)| (k.clone(), text(v))).collect();
@@ -84,7 +86,12 @@ pub fn load(wants: &Wants) -> Data {
     let autos: Vec<Obj> = automations().into_iter().filter(|a| !archived.iter().any(|r| r == a.s("repo"))).map(|a| shown_auto(a, now)).collect();
     let here = repo_here(&wants.cwd);
     let skills = crate::board::skills::read(&wants.skills);
+    let session = current_session();
+    let mut coords: Vec<CoLine> = crate::coordinator::state::all(&session).iter().map(co_line).collect();
+    // A project the board is in has its coordinator to talk to, before anything was said to it.
+    if !here.0.is_empty() && !coords.iter().any(|c| c.to == format!("project:{}", here.0)) { coords.push(co_line(&crate::coordinator::co::Co::project(&session, &here.0))); }
     Data {
+        coords, ready: crate::coordinator::who::ready(&session),
         items, autos, keys: repo_keys(), repos: roots.keys().cloned().collect(), roots, lately, archived, pins: crate::store::pins::pins(),
         session: current_session(), notify: setting("board.notify", None).as_str().unwrap_or("").to_string(),
         repo: here.0, repo_root: here.1, host: crate::util::hostname(),
@@ -136,4 +143,11 @@ pub fn snap(t: &Obj) -> Value {
         "folder": tilde(&folder.display().to_string()), "root": folder.display().to_string(), "tree": tilde(&tree), "treePath": tree, "branch": branch_of(&at),
         "settings": rows(&Scope::task(t)).iter().map(|r| r.json()).collect::<Vec<_>>(), "problems": problems(Some(t)), "canWorktree": can_worktree(&folder), "repo": in_repo(t),
         "worktreeGone": t.b("worktree") && tree.is_empty() })
+}
+
+/// One coordinator as the board shows it.
+fn co_line(co: &crate::coordinator::co::Co) -> CoLine {
+    let v = crate::coordinator::look::look(co);
+    CoLine { to: co.to(), name: co.name(), state: v.state.clone(), said: v.said.clone(), sent: v.sent.clone(), asks: v.asks.clone(), error: v.error.clone(), queue: v.queue,
+        kind: v.run.as_ref().map(|r| r.t("kind")).unwrap_or_default(), began: v.began, at: v.at, talk: v.talk.iter().map(|m| (m.you, m.text.clone())).collect() }
 }

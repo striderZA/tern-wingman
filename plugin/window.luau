@@ -106,3 +106,14 @@ tern.command({
 		end
 	end,
 })
+
+tern.command({
+	id = "coordinator",
+	title = "Go to the Wingman Coordinator",
+	icon = "sparkle",
+	keys = { "ctrl+alt+c" },
+	run = function(cx)
+		-- Its tab is started first when it is not running; Tern then moves to it.
+		tell(cx, { op = "open_coordinator" })
+	end,
+})

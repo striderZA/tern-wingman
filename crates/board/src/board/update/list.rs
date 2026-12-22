@@ -157,6 +157,8 @@ fn first_row(ids: &[String]) -> String { ids.iter().find(|i| !is_head(i)).or(ids
 /// While you talk to a task's agent the chat follows the selection; the task you talk to going away is put back to the
 /// list, never on to a neighbour's agent. On a row with no task, `reply_id` is empty.
 pub fn sync_reply(s: &mut State) {
+    // Talking to a project's coordinator follows the selection from heading to heading.
+    if !s.ask_to.is_empty() { if let Some(to) = super::heads::coordinator_of(s) { s.ask_to = to; } }
     if !s.reply || s.sel == s.reply_id { return; }
     if !s.reply_id.is_empty() && !s.items.iter().any(|r| r.s("id") == s.reply_id) { s.reply = false; s.full = false; s.panel_top = 0; }
     else { s.reply_id = if s.current().is_some() { s.sel.clone() } else { String::new() }; s.panel_top = 0; }
