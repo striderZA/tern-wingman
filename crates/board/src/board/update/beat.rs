@@ -41,7 +41,7 @@ fn left_chats(s: &State, fx: &mut Vec<Effect>) {
     }
 }
 pub fn ink_of(kind: &str) -> Ink { match kind { "red" => Ink::Red, "green" => Ink::Green, "yellow" => Ink::Yellow, "peach" => Ink::Peach, _ => Ink::Muted } }
-/// `board.notify: bell`: the terminal bell, once for each task that newly needs you, is ready to approve or failed.
+/// `board.notify: bell`: a notice on the open board block (the terminal bell elsewhere), once for each task that newly needs you, is ready to approve or failed.
 /// What was already so when the board opened rings nothing.
 fn ring(s: &mut State, first: bool, fx: &mut Vec<Effect>) {
     let newest = s.data.items.iter().filter(|r| !r.b("host") && !r.b("archivedAt")).map(|r| r.at("notice").i("at")).max().unwrap_or(0);

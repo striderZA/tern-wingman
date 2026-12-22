@@ -117,3 +117,25 @@ fn update_closing_hint_runs_out_on_a_tick() {
     assert!(s.closing.is_none(), "the hint is gone at its time");
     assert!(fx.is_empty());
 }
+
+fn with_notice(s: &mut State, notify: &str, id: &str, at: i64) -> Vec<Effect> {
+    let mut d = s.data.clone();
+    d.notify = notify.into();
+    for r in d.items.iter_mut() { if r.s("id") == id { std::sync::Arc::make_mut(r).put("notice", json!({ "event": "needs you", "stage": "asks", "at": at })); } }
+    update(s, Event::Loaded(Box::new(d)))
+}
+fn bells(fx: &[Effect]) -> usize { fx.iter().filter(|e| matches!(e, Effect::Bell)).count() }
+
+#[test]
+fn bell_rings_once_for_what_happens_while_the_board_is_open_and_not_for_what_was_already_so() {
+    let mut s = board();
+    // The first load after opening: what already needs you rings nothing.
+    assert_eq!(bells(&with_notice(&mut s, "bell", "repo/a", 1_000_001)), 0);
+    // A newer event rings once, however often the loader looks again.
+    s.now = 1_000_010;
+    assert_eq!(bells(&with_notice(&mut s, "bell", "repo/b", 1_000_020)), 1);
+    assert_eq!(bells(&with_notice(&mut s, "bell", "repo/b", 1_000_020)), 0);
+    // A command or `none` as the setting: the board never rings (the command runs in the pass).
+    assert_eq!(bells(&with_notice(&mut s, "tell-me", "repo/c", 1_000_030)), 0);
+    assert_eq!(bells(&with_notice(&mut s, "none", "repo/c", 1_000_040)), 0);
+}

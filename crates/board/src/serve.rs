@@ -99,6 +99,8 @@ fn drive(pane: &str, b: &mut Board, events: Vec<Event>, mut effects: Vec<Effect>
             Effect::Close => { if !pane.is_empty() { let (l, p) = (link.clone(), pane.to_string()); std::thread::spawn(move || { if let Err(e) = l.request("block.exit", &json!({ "pane": p })) { eprintln!("tern-wingman serve: the board's pane did not close: {e:?}"); } }); } }
             // The board copies with the terminal's clipboard code; Tern's block copies with the plugin: the text goes there.
             Effect::Osc(seq) => if let Some(text) = copied(&seq) { if link.send_line(&wire::copy_line(pane, &text)).is_err() { return false; } },
+            // The terminal bell has no terminal here: the plugin shows a toast on the block.
+            Effect::Bell => { if link.send_line(&wire::bell_line(pane)).is_err() { return false; } }
             // The rest are of a terminal and a popup: Tern's block has neither.
             _ => {}
         }

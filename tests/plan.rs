@@ -77,3 +77,22 @@ fn plan_approve_reviewer_sends_a_failing_plan_back_and_builds_one_that_passes() 
     assert_eq!(t.at("plan").at("review").at("pass"), &json!(true));
     assert!(!t.b("reviewRound") && !t.b("review"));
 }
+
+#[test]
+fn a_plan_that_fans_out_into_attempts_hands_attempt_a_the_branch_with_its_ownership() {
+    let w = plan_world(json!({ "plan.approve": "you", "worker.agent": "omp" }));
+    w.script(json!({ "worker": [{ "plan": PLAN, "note": "The plan is written." }, { "status": "working" }, { "status": "working" }] }));
+    let id = w.add("Work");
+    delegate_with(&id, json!({ "attempts.by": 2 }));
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "plan", "{}", t.at("failure"));
+    assert!(t.b("ownBranch"), "the branch the plan was written on is the board's");
+    tw_flow::actions::plan::approve_plan(&id).unwrap();
+    let t = settle_all(&id);
+    assert!(!t.b("ownBranch") && !t.b("branch"), "the task holds no branch of its own while its attempts work");
+    let a = kid(&id, "A");
+    assert!(a.b("ownBranch") && git(&w.root, &["branch", "--list", a.s("branch")]).contains(a.s("branch")), "{a:?}");
+    // Thrown away, it takes its board-made branch with it.
+    assert_eq!(tw_flow::attempts::adopt::discard(&t, &a), "");
+    assert_eq!(git(&w.root, &["branch", "--list", a.s("branch")]), "");
+}

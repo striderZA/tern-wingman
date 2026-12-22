@@ -437,6 +437,8 @@ Counts: 338 paths: 108 verbatim, 36 renamed, 178 adapted, 16 new.
 | `tests/turn_end.rs` | adapted |
 | `tests/turns.rs` | adapted |
 | `tests/waiting.rs` | adapted |
+| `tests/notify.rs` | adapted (the bell half is `crates/board/src/board/update/tests.rs`, new) |
+| `tests/cleanup_owned.rs` | new |
 | `tests/workspace_start.rs` | adapted |
 
 ## v1.0.0 test files not in this repository

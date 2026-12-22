@@ -203,3 +203,9 @@ fn a_child_that_inherits_stdout_cannot_write_into_the_wire() {
     assert!(text.contains("{\"t\":\"hello\"}"), "the wire got its line: {text}");
     assert!(!text.contains("JUNK"), "nothing a child printed reached the wire: {text}");
 }
+
+#[test]
+fn the_bell_goes_to_the_plugin_as_a_line_for_the_block_s_pane() {
+    let v: serde_json::Value = serde_json::from_str(&tw_core::tern::wire::bell_line("7")).unwrap();
+    assert_eq!((v["t"].as_str(), v["pane"].as_str(), v["text"].as_str()), (Some("bell"), Some("7"), Some("A task needs you")));
+}
