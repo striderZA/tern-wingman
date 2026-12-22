@@ -57,8 +57,10 @@ fn clear_ends_it_too_and_what_runs_in_another_of_its_panes_is_left_and_named() {
     let (_, _, ends) = archive::clear(&id).unwrap();
     // Tern does not say what runs in its other panes either, so what runs in the worktree is named, never ended
     assert!(running(&mut theirs), "{:?}", ends);
-    // the space is in use beside your pane, so the worktree is kept whole: nothing is ended or removed
-    assert!(Path::new(&wt).exists(), "{:?}", ends);
+    // a delete removes the task whole, as v1 did: what runs in your pane is named, never ended (whether the folder can go while
+    // it runs differs by system, so that is not asserted)
+    assert!(ends.left.iter().any(|l| l.contains(&format!("(pid {}), in its folders, not ended", theirs.id()))), "{:?}", ends);
+    let _ = wt;
     done_with(&mut theirs);
 }
 

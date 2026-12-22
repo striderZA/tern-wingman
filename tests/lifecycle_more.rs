@@ -8,7 +8,7 @@ use tw_flow::json::*;
 
 
 #[test]
-fn a_task_outside_git_works_in_place_in_a_plain_herdr_workspace_and_is_simply_done() {
+fn a_task_outside_git_works_in_place_in_a_plain_tern_workspace_and_is_simply_done() {
     let w = world_with(Opts { repo: false, ..Default::default() });
     w.script(json!({ "worker": [{ "files": { "notes.md": "x\n" }, "note": "Wrote the notes." }] }));
     let id = w.add("Plain folder");
