@@ -1,0 +1,247 @@
+{
+  "main": {
+    "k": "col",
+    "p": {
+      "key": "page",
+      "gap": "md"
+    },
+    "c": [
+      {
+        "k": "row",
+        "p": {
+          "key": "head",
+          "justify": "between",
+          "align": "center",
+          "gap": "sm",
+          "wrap": true
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "Wingman",
+                  "s": "title"
+                },
+                {
+                  "t": "  "
+                },
+                {
+                  "t": "archive · 0 archived",
+                  "s": "muted"
+                }
+              ],
+              "key": "title"
+            }
+          },
+          {
+            "k": "row",
+            "p": {
+              "key": "end",
+              "gap": "sm",
+              "align": "center",
+              "wrap": true
+            },
+            "c": [
+              {
+                "k": "button",
+                "p": {
+                  "text": "Back to the board",
+                  "key": "k:archiveView",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:archiveView"
+                  },
+                  "keys": [
+                    "alt+a"
+                  ]
+                }
+              },
+              {
+                "k": "button",
+                "p": {
+                  "text": "?",
+                  "key": "k:menu",
+                  "variant": "quiet",
+                  "actions": {
+                    "click": "k:menu"
+                  },
+                  "keys": [
+                    "?"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "k": "stats",
+        "p": {
+          "items": [
+            {
+              "label": "Needs you",
+              "value": "1",
+              "tone": "error"
+            },
+            {
+              "label": "Ready",
+              "value": "1",
+              "tone": "success"
+            },
+            {
+              "label": "Working",
+              "value": "1",
+              "tone": "warning"
+            },
+            {
+              "label": "To do",
+              "value": "1"
+            }
+          ],
+          "key": "stats"
+        }
+      },
+      {
+        "k": "row",
+        "p": {
+          "key": "body",
+          "align": "stretch",
+          "gap": "lg",
+          "wrap": true
+        },
+        "c": [
+          {
+            "k": "col",
+            "p": {
+              "key": "list",
+              "gap": "sm",
+              "grow": 1.0,
+              "min": {
+                "w": "46ch"
+              }
+            },
+            "c": [
+              {
+                "k": "table",
+                "p": {
+                  "key": "table",
+                  "selectable": true,
+                  "empty": "No tasks yet. Type one below and press enter.",
+                  "cols": [
+                    {
+                      "id": "n",
+                      "head": "#",
+                      "priority": 2.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "task",
+                      "head": "Task",
+                      "priority": 9.0,
+                      "grow": 2.0
+                    },
+                    {
+                      "id": "says",
+                      "head": "What it says",
+                      "priority": 3.0,
+                      "grow": 3.0
+                    },
+                    {
+                      "id": "stage",
+                      "head": "Stage",
+                      "priority": 8.0
+                    },
+                    {
+                      "id": "done",
+                      "head": "Progress",
+                      "priority": 4.0
+                    },
+                    {
+                      "id": "rev",
+                      "head": "R",
+                      "priority": 1.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "pr",
+                      "head": "PR",
+                      "priority": 1.0,
+                      "mono": true
+                    },
+                    {
+                      "id": "age",
+                      "head": "Age",
+                      "align": "end",
+                      "priority": 5.0,
+                      "mono": true
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "dock": {
+    "k": "col",
+    "p": {
+      "key": "dock",
+      "gap": "sm"
+    },
+    "c": [
+      {
+        "k": "editor",
+        "p": {
+          "key": "draft",
+          "text": "",
+          "cursor": 0,
+          "placeholder": "New task… (enter adds it, ctrl+s adds it and puts an agent on it)",
+          "maxLines": 8
+        }
+      },
+      {
+        "k": "row",
+        "p": {
+          "key": "legend",
+          "justify": "between",
+          "align": "center",
+          "gap": "md"
+        },
+        "c": [
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "?",
+                  "s": "key"
+                },
+                {
+                  "t": " all keys   ",
+                  "s": "muted"
+                }
+              ],
+              "key": "keys"
+            }
+          },
+          {
+            "k": "text",
+            "p": {
+              "spans": [
+                {
+                  "t": "",
+                  "s": "muted"
+                }
+              ],
+              "key": "note"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

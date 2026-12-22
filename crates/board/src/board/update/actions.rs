@@ -168,6 +168,12 @@ pub fn archive_selected(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
     let local = if archiving { Job::Archive { id: r.t("id"), said } } else { Job::Restore { id: r.t("id"), said } };
     go(s, local, fx);
 }
+/// Go into the selected task's agent: its tab comes to the front.
+pub fn open_agent(s: &mut State, r: Option<&Obj>, fx: &mut Vec<Effect>) {
+    let Some(r) = r else { return s.flash("Nothing here has an agent to go into.", Ink::Muted) };
+    if !has_agent(r) || !r.at("link").b("pane") { return s.flash("This task has no agent to go into.", Ink::Muted); }
+    go(s, Job::OpenAgent { id: r.t("id") }, fx);
+}
 pub fn pin(s: &mut State, r: &Obj, fx: &mut Vec<Effect>) {
     if r.b("archivedAt") { return s.flash(read_only(), Ink::Yellow); }
     let n = name(s, r);

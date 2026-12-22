@@ -4,9 +4,12 @@
 //!
 //! plugin to serve:
 //!   {"t":"hello","protocol":1,"plugin":"0.1.0"}            first line, once
-//!   {"t":"open","window":"","cwd":"C:/repo","cols":120,"rows":30}         the board block started (or was restored) in this window
-//!   {"t":"key","key":{name,text,ctrl,alt,shift,meta},"window":""}   a key press or paste in the board block
-//!   {"t":"event","ev":{ev,id,act,item,...},"window":""}     a user event of the block's nodes (select, action, focus)
+//!   {"t":"open","window":"","cwd":"C:/repo","cols":120,"rows":30,"pane":"7","from":"3"}   the board block started (or was restored) in this window; `pane` is the block's own, `from` the pane it was opened beside (both optional)
+//!   {"t":"key","key":{name,text,ctrl,alt,shift,meta},"window":"","pane":"7"}   a key press or paste in the board block `pane`
+//!   {"t":"event","ev":{ev,id,act,item,...},"window":"","pane":"7"}     a user event of the nodes of block `pane` (select, action, focus)
+//!   {"t":"resize","pane":"7","cols":120,"rows":30}           the block's size in cells changed
+//!   {"t":"close","pane":"7"}                                 the block ended: serve drops that board's state
+//! Every board block has its own state in serve, keyed by `pane` (absent: the one board of "").
 //!   {"t":"signal","name":"agent_state","data":{...}}        a Tern event the host or the window half heard
 //!   {"t":"message","data":{"op":"approve_pane","pane":"7"}}  what the window half asked of the board
 //!   {"t":"res","id":3,"ok":true,"result":{...}}              the answer to a request of serve's
@@ -14,7 +17,8 @@
 //! serve to plugin:
 //!   {"t":"hello","protocol":1,"binary":"0.1.0"}              the answer to hello
 //!   {"t":"refuse","reason":"..."}                            the versions do not agree: serve then ends
-//!   {"t":"view","view":{main,dock,layer},"title":"...","status":{"state":"blocked","kind":"question","msg":"..."}}
+//!   {"t":"view","pane":"7","view":{main,dock,layer},"title":"...","status":{"state":"blocked","kind":"question","msg":"..."}}
+//!   {"t":"copy","pane":"7","text":"..."}                      put the text on the clipboard (the block's `cx:copy`)
 //!   {"t":"req","id":3,"op":"pane.write","params":{...}}      a request the plugin answers with `res`
 use super::cli::{err, TernError, TernRes};
 use crate::json::*;
@@ -25,9 +29,11 @@ pub const PROTOCOL: u32 = 1;
 #[derive(Debug, Clone, PartialEq)]
 pub enum In {
     Hello { protocol: u32, plugin: String },
-    Open { window: String, cwd: String, cols: i64, rows: i64 },
-    Key { key: Value, window: String },
-    Event { ev: Value, window: String },
+    Open { window: String, cwd: String, cols: i64, rows: i64, pane: String, from: String },
+    Key { key: Value, window: String, pane: String },
+    Event { ev: Value, window: String, pane: String },
+    Resize { pane: String, cols: i64 },
+    Close { pane: String },
     Signal { name: String, data: Value },
     Message { data: Value },
     Res { id: u64, result: Result<Value, TernError> },
@@ -41,9 +47,11 @@ pub fn parse_in(line: &str) -> Result<In, String> {
     let window = || v.t("window");
     match v.s("t") {
         "hello" => Ok(In::Hello { protocol: v.i("protocol") as u32, plugin: v.t("plugin") }),
-        "open" => Ok(In::Open { window: window(), cwd: v.t("cwd"), cols: v.i("cols"), rows: v.i("rows") }),
-        "key" if v.at("key").is_object() => Ok(In::Key { key: v.at("key").clone(), window: window() }),
-        "event" if v.at("ev").is_object() => Ok(In::Event { ev: v.at("ev").clone(), window: window() }),
+        "open" => Ok(In::Open { window: window(), cwd: v.t("cwd"), cols: v.i("cols"), rows: v.i("rows"), pane: v.t("pane"), from: v.t("from") }),
+        "key" if v.at("key").is_object() => Ok(In::Key { key: v.at("key").clone(), window: window(), pane: v.t("pane") }),
+        "event" if v.at("ev").is_object() => Ok(In::Event { ev: v.at("ev").clone(), window: window(), pane: v.t("pane") }),
+        "resize" => Ok(In::Resize { pane: v.t("pane"), cols: v.i("cols") }),
+        "close" => Ok(In::Close { pane: v.t("pane") }),
         "signal" if !v.s("name").is_empty() => Ok(In::Signal { name: v.t("name"), data: v.at("data").clone() }),
         "message" => Ok(In::Message { data: v.at("data").clone() }),
         "res" if v.at("id").is_u64() => {
@@ -62,7 +70,9 @@ pub fn answer_hello(hello: &In, binary: &str) -> Result<String, String> {
     Ok(json!({ "t": "hello", "protocol": PROTOCOL, "binary": binary }).to_string())
 }
 pub fn refuse(reason: &str) -> String { json!({ "t": "refuse", "reason": reason }).to_string() }
-pub fn view_line(view: &Value, title: &str, status: &Value) -> String { json!({ "t": "view", "view": view, "title": title, "status": status }).to_string() }
+pub fn view_line(pane: &str, view: &Value, title: &str, status: &Value) -> String { json!({ "t": "view", "pane": pane, "view": view, "title": title, "status": status }).to_string() }
+/// The text a board block asks the plugin to put on the clipboard.
+pub fn copy_line(pane: &str, text: &str) -> String { json!({ "t": "copy", "pane": pane, "text": text }).to_string() }
 pub fn req_line(id: u64, op: &str, params: &Value) -> String { json!({ "t": "req", "id": id, "op": op, "params": params }).to_string() }
 /// A plugin answer as the plugin writes it (the fake peer of the tests, and the Luau half, write exactly this).
 pub fn res_line(id: u64, result: &TernRes<Value>) -> String {

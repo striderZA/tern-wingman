@@ -15,8 +15,12 @@ pub enum Event {
     Key(Press),
     Paste(String),
     /// The wheel (lines, up negative) or a click, at a cell of the screen.
-    Wheel { x: u16, y: u16, by: i64 },
-    Click { x: u16, y: u16 },
+    /// A row of the list picked, or activated (a double click); a filter of the row of tabs picked.
+    Pick(String),
+    Activate(String),
+    Show(usize),
+    /// A row of a page picked: a line of the `?` menu, a row of the settings page, a firing, a skill.
+    At(String),
     Tick(i64),
     Loaded(Box<Data>),
     Done(Done),
@@ -54,8 +58,10 @@ pub fn update(s: &mut State, ev: Event) -> Vec<Effect> {
     match ev {
         Event::Key(p) => keys::handle(s, &p, &mut fx),
         Event::Paste(text) => paste(s, &text),
-        Event::Wheel { y, by, .. } => mouse::wheel(s, y as usize, by, &mut fx),
-        Event::Click { x, y } => mouse::click(s, x as usize, y as usize, &mut fx),
+        Event::Pick(id) => mouse::pick(s, &id, &mut fx),
+        Event::Activate(id) => mouse::open(s, &id, &mut fx),
+        Event::Show(n) => mouse::show(s, n, &mut fx),
+        Event::At(id) => mouse::at(s, &id),
         Event::Tick(now) => beat::tick(s, now, &mut fx),
         Event::Loaded(d) => beat::loaded(s, *d, &mut fx),
         Event::Done(d) => done::apply(s, d, &mut fx),

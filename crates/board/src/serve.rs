@@ -6,11 +6,11 @@
 //! reloaded), so there is never an orphan. One `serve` runs per home: a second says so and ends.
 use crate::board::data::{load, Data, Wants};
 use crate::board::job::{run as run_job, Done};
-use crate::board::keys::Press;
 use crate::board::state::{Ctx, State};
 use crate::board::update::{update, Effect, Event};
 use crate::json::*;
 use crate::view::{input, summary, view};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -28,8 +28,7 @@ pub struct Opts {
     /// Listen for the board's other processes (detached runners, `exec`) and write `serve.json`.
     pub relay: bool,
 }
-enum Msg { In(In), Bad(String), Eof, Tick, Done(Done), Loaded(Box<Data>) }
-
+enum Msg { In(In), Bad(String), Eof, Tick, Done(String, Done), Loaded(String, Box<Data>) }
 fn reader(input: impl Read + Send + 'static, tx: Sender<Msg>, link: Arc<Link>) {
     std::thread::spawn(move || {
         for line in BufReader::new(input).lines() {
@@ -66,9 +65,51 @@ pub fn run(input: impl Read + Send + 'static, output: impl Write + Send + 'stati
     if o.relay { relay::stop(); }
     code
 }
+/// One board block: its own state (so its own repo, selection, draft and layer), and what was last sent for it.
+struct Board { s: State, sent: Value, loading: Arc<AtomicBool> }
+fn new_board() -> Board {
+    let mut s = State::new(Ctx { cwd: std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default(), ..Default::default() }, Data::default());
+    s.side = true; // beside the list, the selected row's card: a window has the room
+    s.input.layout_width = 100;
+    crate::board::prefs::restore(&mut s);
+    Board { s, sent: Value::Null, loading: Arc::new(AtomicBool::new(false)) }
+}
+/// The text of an OSC 52 clipboard write in what the board wrote, if there is one (the other codes are for a terminal's title bar).
+fn copied(seq: &str) -> Option<String> {
+    let at = seq.find("\x1b]52;c;")? + "\x1b]52;c;".len();
+    let end = seq[at..].find('\x07')? + at;
+    String::from_utf8(crate::util::unbase64(&seq[at..end])?).ok()
+}
+/// The width a text box wraps at, from the block's width in cells (the board's side margins are off it).
+fn wrap_width(cols: i64) -> usize { (cols.max(0) as usize).saturating_sub(8).max(20) }
+fn read(pane: &str, b: &Board, tx: &Sender<Msg>) {
+    if b.loading.swap(true, Ordering::SeqCst) { return; }
+    let (wants, tx, loading, pane) = (Wants { ids: vec![b.s.sel.clone()], cwd: b.s.ctx.cwd.clone(), ..Default::default() }, tx.clone(), b.loading.clone(), pane.to_string());
+    std::thread::spawn(move || { let d = load(&wants); loading.store(false, Ordering::SeqCst); let _ = tx.send(Msg::Loaded(pane, Box::new(d))); });
+}
+/// Runs the events and effects of one board and sends its view when it changed. False when the wire is gone.
+fn drive(pane: &str, b: &mut Board, events: Vec<Event>, mut effects: Vec<Effect>, link: &Arc<Link>, tx: &Sender<Msg>) -> bool {
+    for ev in events { effects.extend(update(&mut b.s, ev)); }
+    for fx in effects {
+        match fx {
+            Effect::Run(job) => { let (tx, pane) = (tx.clone(), pane.to_string()); std::thread::spawn(move || { let _ = tx.send(Msg::Done(pane, run_job(job))); }); }
+            Effect::Load => read(pane, b, tx),
+            Effect::Save => crate::board::prefs::save(&b.s),
+            // Closing the board closes its own pane: the work goes on in this process, which the plugin keeps.
+            Effect::Close => { if !pane.is_empty() { let (l, p) = (link.clone(), pane.to_string()); std::thread::spawn(move || { if let Err(e) = l.request("block.exit", &json!({ "pane": p })) { eprintln!("tern-wingman serve: the board's pane did not close: {e:?}"); } }); } }
+            // The board copies with the terminal's clipboard code; Tern's block copies with the plugin: the text goes there.
+            Effect::Osc(seq) => if let Some(text) = copied(&seq) { if link.send_line(&wire::copy_line(pane, &text)).is_err() { return false; } },
+            // The rest are of a terminal and a popup: Tern's block has neither.
+            _ => {}
+        }
+    }
+    let now = view(&b.s);
+    if now != b.sent { let (title, status) = summary(&b.s); if link.send_line(&wire::view_line(pane, &now, &title, &status)).is_err() { return false; } b.sent = now; }
+    true
+}
 fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> i32 {
     let ending = Arc::new(AtomicBool::new(false));
-    let (loading, session) = (Arc::new(AtomicBool::new(false)), cli::current_session());
+    let session = cli::current_session();
     let beat = |ending: Arc<AtomicBool>, tx: Sender<Msg>, ms: u64| std::thread::spawn(move || { while !ending.load(Ordering::SeqCst) { std::thread::sleep(Duration::from_millis(ms)); if tx.send(Msg::Tick).is_err() { break; } } });
     beat(ending.clone(), tx.clone(), o.tick_ms);
     if o.keeper {
@@ -76,56 +117,42 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
         let ms = o.tick_ms;
         std::thread::spawn(move || { while !e.load(Ordering::SeqCst) { let _ = tw_flow::keeper::tick_once(&s); std::thread::sleep(Duration::from_millis(ms)); } });
     }
-    let mut s = State::new(Ctx { cwd: std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default(), ..Default::default() }, Data::default());
-    let mut sent = Value::Null;
-    let mut window = String::new();
-    let read = |s: &State, loading: &Arc<AtomicBool>, tx: &Sender<Msg>| {
-        if loading.swap(true, Ordering::SeqCst) { return; }
-        let (wants, tx, loading) = (Wants { ids: vec![s.sel.clone()], cwd: s.ctx.cwd.clone(), ..Default::default() }, tx.clone(), loading.clone());
-        std::thread::spawn(move || { let d = load(&wants); loading.store(false, Ordering::SeqCst); let _ = tx.send(Msg::Loaded(Box::new(d))); });
-    };
-    read(&s, &loading, tx);
-    let code = loop {
+    // One state per board block (a block's pane is its key): two boards beside two repos never share a repo or a draft.
+    let mut boards: HashMap<String, Board> = HashMap::new();
+    let code = 'run: loop {
         let Ok(m) = rx.recv_timeout(Duration::from_secs(60)).or_else(|e| if e == RecvTimeoutError::Timeout { Ok(Msg::Tick) } else { Err(e) }) else { break 0 };
-        let mut events: Vec<Event> = vec![];
-        let mut effects: Vec<Effect> = vec![];
+        // What each board is told this turn: its events and effects.
+        let mut todo: Vec<(String, Vec<Event>, Vec<Effect>)> = vec![];
         match m {
             Msg::Eof => break 0,
             Msg::Bad(e) => eprintln!("tern-wingman serve: a bad line from the plugin: {e}"),
-            Msg::Tick => { ops::apply_relinks(); events.push(Event::Tick(tw_core::clock::now())); read(&s, &loading, tx); }
-            Msg::Done(d) => events.push(Event::Done(d)),
-            Msg::Loaded(d) => events.push(Event::Loaded(d)),
-            Msg::In(In::Open { window: w, cwd, .. }) => { window = w; if !cwd.is_empty() { s.ctx.cwd = cwd; } sent = Value::Null; }
-            Msg::In(In::Key { key, .. }) => { if let Some(t) = input::pasted(&key) { events.push(Event::Paste(t)); } else if let Some(p) = input::press(&key) { events.push(Event::Key(p)); } }
-            Msg::In(In::Event { ev, .. }) => events.extend(from_event(&mut s, &ev)),
+            Msg::Tick => { ops::apply_relinks(); for (p, b) in &boards { read(p, b, tx); todo.push((p.clone(), vec![Event::Tick(tw_core::clock::now())], vec![])); } }
+            Msg::Done(p, d) => todo.push((p, vec![Event::Done(d)], vec![])),
+            Msg::Loaded(p, d) => todo.push((p, vec![Event::Loaded(d)], vec![])),
+            Msg::In(In::Open { cwd, cols, pane, from, .. }) => {
+                let b = boards.entry(pane.clone()).or_insert_with(new_board);
+                if !cwd.is_empty() { b.s.ctx.cwd = cwd; }
+                b.s.ctx.pane = from; b.s.ctx.own_pane = pane.clone();
+                if cols > 0 { b.s.input.layout_width = wrap_width(cols); }
+                b.sent = Value::Null;
+                read(&pane, b, tx);
+                todo.push((pane, vec![], vec![]));
+            }
+            Msg::In(In::Resize { pane, cols }) => { if let Some(b) = boards.get_mut(&pane) { if cols > 0 { b.s.input.layout_width = wrap_width(cols); } } }
+            Msg::In(In::Close { pane }) => { boards.remove(&pane); }
+            Msg::In(In::Key { key, pane, .. }) => { if let Some(t) = input::pasted(&key) { todo.push((pane, vec![Event::Paste(t)], vec![])); } else if let Some(p) = input::press(&key) { todo.push((pane, vec![Event::Key(p)], vec![])); } }
+            Msg::In(In::Event { ev, pane, .. }) => { if let Some(b) = boards.get(&pane) { let events = input::from_event(&b.s, &ev); todo.push((pane, events, vec![])); } }
             Msg::In(In::Signal { name, data }) => { if let Some(pane) = ops::signal(&name, &data) { let sess = session.clone(); std::thread::spawn(move || tw_flow::hook::on_pane(&sess, &pane)); } }
-            Msg::In(In::Message { data }) => effects.extend(from_message(&mut s, &data)),
+            Msg::In(In::Message { data }) => { for (p, b) in boards.iter_mut() { let fx = from_message(&mut b.s, &data); if !fx.is_empty() { todo.push((p.clone(), vec![], fx)); break; } } }
             Msg::In(In::Hello { .. }) | Msg::In(In::Res { .. }) => {}
         }
-        for ev in events { effects.extend(update(&mut s, ev)); }
-        for fx in effects {
-            match fx {
-                Effect::Run(job) => { let tx = tx.clone(); std::thread::spawn(move || { let _ = tx.send(Msg::Done(run_job(job))); }); }
-                Effect::Load => read(&s, &loading, tx),
-                // The rest are of a terminal and a popup: Tern's block has neither.
-                _ => {}
-            }
+        for (p, events, effects) in todo {
+            let Some(b) = boards.get_mut(&p) else { continue };
+            if !drive(&p, b, events, effects, link, tx) { break 'run 0; }
         }
-        let now = view(&s);
-        if now != sent { let (title, status) = summary(&s); if link.send_line(&wire::view_line(&now, &title, &status)).is_err() { break 0; } sent = now; }
     };
-    let _ = &window; // kept for the layout requests of actions the board starts by itself (a later step)
     ending.store(true, Ordering::SeqCst);
     code
-}
-/// A user event of the block's nodes: a row picked is the selection; a button or a row menu entry is the key it stands for.
-fn from_event(s: &mut State, ev: &Value) -> Vec<Event> {
-    let pick = |s: &mut State, id: &str| { if !id.is_empty() && s.sel != id && s.items.iter().any(|r| r.s("id") == id) { s.sel = id.to_string(); crate::board::update::list::relist(s); crate::board::update::list::sync_reply(s); } };
-    match ev.s("ev") {
-        "select" | "activate" => { pick(s, ev.s("item")); vec![] }
-        "action" => { pick(s, ev.s("item")); input::action_press(ev.s("act")).map(|p: Press| vec![Event::Key(p)]).unwrap_or_default() }
-        _ => vec![],
-    }
 }
 /// What the window half asked: `approve_pane`, the focused agent's task is approved (it asks first, as the key does).
 fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {
@@ -137,4 +164,15 @@ fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {
     crate::board::update::list::relist(s);
     crate::board::update::actions::yes(s, &r, &mut fx);
     fx
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_clipboard_write_is_found_among_the_other_codes_and_read_back() {
+        let Effect::Osc(copy) = crate::board::update::link::copy("https://x.y/z é") else { panic!("copy is an Osc") };
+        let seq = format!("\x1b]7501;state=clear:id=a\x1b\\{copy}");
+        assert_eq!(copied(&seq).as_deref(), Some("https://x.y/z é"));
+        assert_eq!(copied("\x1b]7501;state=clear:id=a\x1b\\"), None);
+    }
 }

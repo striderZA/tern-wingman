@@ -34,6 +34,8 @@ pub enum Job {
     /// A task's link (`what`: its report, its pull request) in this machine's browser; copied where none opens it.
     OpenLink { link: String, what: String },
     FreeSize { pids: Vec<i64> },
+    /// Go to the task's agent: Tern focuses its tab.
+    OpenAgent { id: String },
     Nothing,
 }
 impl Job {
@@ -182,6 +184,13 @@ fn run_one(job: Job) -> Done {
                 let ended = pids.iter().filter(|p| crate::sys::send_signal(**p, crate::sys::TERM_SIGNAL)).count();
                 if ended > 0 { Done::say(format!("Ended {}. The board has its own size again in a moment.", if ended == 1 { "the remote view of this pane".to_string() } else { format!("{ended} remote views of this pane") }), Ink::Green) }
                 else { Done::say("The remote view could not be ended from here: close it where it runs.", Ink::Yellow) }
+            }
+            Job::OpenAgent { id } => {
+                let t = crate::store::tasks::find(&id)?;
+                let pane = t.at("link").t("pane");
+                if pane.is_empty() { return Ok(Done::fail("This task has no agent to go into.")); }
+                crate::flow::task::h(&t).agent_focus(&pane)?;
+                Done::default().and(Then::Opened(id))
             }
             Job::Nothing => Done::default(),
         })

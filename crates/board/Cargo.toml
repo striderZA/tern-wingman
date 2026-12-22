@@ -13,4 +13,5 @@ tw-core.workspace = true
 tw-flow.workspace = true
 tern-sdk.workspace = true
 regex.workspace = true
+unicode-segmentation.workspace = true
 serde_json.workspace = true

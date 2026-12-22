@@ -7,10 +7,9 @@ local VERSION = "0.1.0"
 
 local child = nil
 local unloading = false
-local view = nil -- the last view serve sent, decoded
-local title = "Wingman"
-local status = nil
+local views = {} -- pane -> what serve last sent for that board block: { view, title, status }
 local blocks = {} -- pane -> BlockCx of a running board block
+local opens = {} -- pane -> the `open` message serve was told of it, told again whenever a new serve starts
 local fx = nil -- an EffectCx of a window half that spoke lately, kept to ask it to lay out tabs; nil when none is there
 local lapse = nil -- the timer that forgets it: a window half beats every 2 s, so 6 s of silence is a closed window
 local window = "" -- the key of the window that last spoke
@@ -38,16 +37,21 @@ local function enc(s)
 	end))
 end
 
+local function render_one(pane, cx)
+	local v = views[pane]
+	pcall(function()
+		cx:render()
+		if v and v.status then
+			cx:status(v.status.state, { msg = v.status.msg, kind = v.status.kind })
+		else
+			cx:status(nil)
+		end
+	end)
+end
+
 local function render_all()
 	for pane, cx in blocks do
-		pcall(function()
-			cx:render()
-			if status then
-				cx:status(status.state, { msg = status.msg, kind = status.kind })
-			else
-				cx:status(nil)
-			end
-		end)
+		render_one(pane, cx)
 	end
 end
 
@@ -74,6 +78,18 @@ local function request(id, op, p)
 		else
 			answer(id, true, {})
 		end
+	elseif op == "block.exit" then
+		-- The board closes its own pane: a block that says it is blocked asks before its pane closes, so it says nothing first.
+		local cx = blocks[tonumber(p.pane)]
+		if not cx then
+			tern.log.warn("wingman: block.exit for a pane with no board block", tostring(p.pane))
+			return answer(id, false, nil, "no_block", "no such board block")
+		end
+		pcall(function()
+			cx:status(nil)
+		end)
+		answer(id, true, {})
+		cx:exit(0)
 	elseif string.sub(op, 1, 7) == "layout." then
 		if not fx then
 			return answer(id, false, nil, "no_window", "no window has spoken to this plugin yet")
@@ -108,10 +124,22 @@ local function on_line(line)
 	elseif msg.t == "refuse" then
 		tern.log.warn("wingman: serve refused: " .. tostring(msg.reason))
 	elseif msg.t == "view" then
-		view = msg.view
-		title = msg.title or title
-		status = msg.status
-		render_all()
+		local pane = tonumber(msg.pane)
+		views[pane or 0] = { view = msg.view, title = msg.title, status = msg.status }
+		local cx = pane and blocks[pane]
+		if cx then
+			render_one(pane, cx)
+		end
+	elseif msg.t == "copy" then
+		local cx = blocks[tonumber(msg.pane)]
+		if cx then
+			local ok2, err = pcall(function()
+				cx:copy(msg.text or "")
+			end)
+			if not ok2 then
+				tern.log.warn("wingman: the clipboard did not take the text: " .. tostring(err))
+			end
+		end
 	elseif msg.t == "req" then
 		local ok2, err = pcall(request, msg.id, msg.op, msg.params or {})
 		if not ok2 then
@@ -135,7 +163,10 @@ local function ensure_child()
 			waiting = {}
 			tern.log.warn("wingman: serve ended with " .. tostring(r.status))
 			if r.status == 2 or r.status == 3 then
-				status = { state = "error", msg = "Wingman is not running: " .. (r.status == 2 and "plugin and binary disagree on the protocol" or "another Tern Wingman serve has this home"), kind = "error" }
+				local down = { state = "error", msg = "Wingman is not running: " .. (r.status == 2 and "plugin and binary disagree on the protocol" or "another Tern Wingman serve has this home"), kind = "error" }
+				for pane, _ in blocks do
+					views[pane] = { view = nil, title = nil, status = down }
+				end
 				render_all()
 			elseif not unloading then
 				tern.timer(3000, ensure_child)
@@ -143,40 +174,76 @@ local function ensure_child()
 		end,
 	})
 	send({ t = "hello", protocol = PROTOCOL, plugin = VERSION })
+	-- A serve that starts after the blocks did (it was restarted, or the plugin reloaded) is told what each block is.
+	for _, msg in opens do
+		send(msg)
+	end
+end
+
+-- The folder of a pane: the repo the board works in is the folder of the pane it was opened beside.
+local function pane_cwd(id)
+	if id == nil or id == "" then
+		return nil
+	end
+	for _, pane in tern.pane.list() do
+		if tostring(pane.pane) == tostring(id) then
+			return pane.cwd
+		end
+	end
+	return nil
 end
 
 tern.block.define("board", {
 	font = "sans",
-	init = function(cx, _args, _saved)
+	init = function(cx, args, saved)
 		blocks[cx.pane] = cx
 		ensure_child()
-		send({ t = "open", window = window, cwd = cx.cwd or "", cols = cx.cols, rows = cx.rows })
-		return { pane = cx.pane }
+		-- The pane the board was opened beside (the window half's `--from <pane>` argument; a restored block keeps it).
+		local from = saved and saved.from or ""
+		if args then
+			for i, a in args do
+				if a == "--from" and args[i + 1] then
+					from = args[i + 1]
+				end
+			end
+		end
+		opens[cx.pane] = { t = "open", window = window, cwd = pane_cwd(from) or cx.cwd or "", cols = cx.cols, rows = cx.rows, pane = tostring(cx.pane), from = from }
+		send(opens[cx.pane])
+		return { pane = cx.pane, from = from }
 	end,
-	view = function(_state, _cx)
-		return view or { main = tern.ui.col({ tern.ui.text("Starting Wingman…") }) }
+	view = function(state, _cx)
+		local v = views[state.pane]
+		return v and v.view or { main = tern.ui.col({ tern.ui.text("Starting Wingman…") }) }
 	end,
-	title = function(_state)
-		return title
+	title = function(state)
+		local v = views[state.pane]
+		return v and v.title or "Wingman"
 	end,
-	key = function(_state, key, _cx)
-		send({ t = "key", key = key, window = window })
+	key = function(state, key, _cx)
+		send({ t = "key", key = key, window = window, pane = tostring(state.pane) })
 		return false -- the view that comes back renders
 	end,
-	event = function(_state, ev, cx)
+	-- The block's width is what the draft wraps at: serve is told whenever it changes.
+	resize = function(state, cols, rows, _cx)
+		send({ t = "resize", pane = tostring(state.pane), cols = cols, rows = rows })
+	end,
+	event = function(state, ev, cx)
 		if ev.window then
 			window = ev.window
 		end
 		if ev.ev == "focus" then
 			cx:frame({ { "focus", ev.id } })
 		end
-		send({ t = "event", ev = ev, window = window })
+		send({ t = "event", ev = ev, window = window, pane = tostring(state.pane) })
 	end,
 	unmount = function(state, _cx)
 		blocks[state.pane] = nil
+		opens[state.pane] = nil
+		views[state.pane] = nil
+		send({ t = "close", pane = tostring(state.pane) })
 	end,
-	save = function(_state)
-		return { v = 1 }
+	save = function(state)
+		return { v = 1, from = state and state.from or "" }
 	end,
 })
 

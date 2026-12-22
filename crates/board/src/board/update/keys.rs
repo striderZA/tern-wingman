@@ -113,7 +113,7 @@ pub fn run_as(s: &mut State, k: K, p: &Press, r: Option<&Obj>, fx: &mut Vec<Effe
         K::Up => act::move_by(s, -1),
         K::Down => act::move_by(s, 1),
         K::Fold => super::heads::fold_key(s, true, fx),
-        K::Open => s.flash("Nothing here has an agent to go into.", Ink::Muted),
+        K::Open => act::open_agent(s, r, fx),
         K::Unfold => super::heads::fold_key(s, false, fx),
         K::PageUp => act::move_by(s, -10),
         K::PageDown => act::move_by(s, 10),
