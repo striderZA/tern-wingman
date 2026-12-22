@@ -210,9 +210,8 @@ end)
 
 
 -- A task's tab runs its agent's program and arguments as the board wrote them (`omp --session-id …`), so Tern knows the pane
--- for omp and runs it again after a restart. What the task's own environment is, Tern is told as the tab spawns: the board
--- keeps the launch of each session in <home>/data/launch/<session>.json, and the session is found on the line (the first
--- start has `--session-id`, a restart `--resume '<file>'` whose name ends in the same id).
+-- for omp and runs the same line again after a restart (omp opens the session its `--session-id` names). What the task's own environment is, Tern is told as the tab spawns: the board
+-- keeps the launch of each session in <home>/data/launch/<session>.json, and the session is found on the line.
 local home_dir = nil
 local function launch_env(session)
 	if home_dir == nil then
@@ -230,12 +229,18 @@ local function launch_env(session)
 	return ok2 and type(launch) == "table" and launch.env or nil
 end
 local UUID = "%x+%-%x+%-%x+%-%x+%-%x+"
+-- The session a line names: `--session-id <uuid>`, `--resume <uuid>` or `--resume '<dir>/<time>_<uuid>.jsonl'`.
+local function session_of(line)
+	return string.match(line, "%-%-session%-id%s+['\"]?(" .. UUID .. ")")
+		or string.match(line, "%-%-resume%s+['\"]?(" .. UUID .. ")")
+		or string.match(line, "_(" .. UUID .. ")%.jsonl")
+end
 tern.on("spawn", function(spec)
 	local line = table.concat(spec.args, " ")
 	if not string.find(line, "omp ", 1, true) then
 		return nil
 	end
-	local session = string.match(line, "%-%-session%-id%s+'?(" .. UUID .. ")") or string.match(line, "_(" .. UUID .. ")%.jsonl")
+	local session = session_of(line)
 	local env = session and launch_env(session)
 	if not env then
 		return nil
@@ -244,16 +249,6 @@ tern.on("spawn", function(spec)
 		spec.env[k] = v
 	end
 	return spec
-end)
-
--- Tern opens the session again with `--resume <file>` added to the pane's own command, and omp takes one session flag only.
-tern.on("reopen", function(ev)
-	-- Only a session the board launched (it keeps its launch): any other omp pane of the user's Tern comes back as it was.
-	local session = ev.agent == "omp" and string.match(ev.command, "%-%-session%-id%s+(" .. UUID .. ")")
-	if session and launch_env(session) then
-		return (string.gsub(ev.command, "%s%-%-session%-id%s+%S+", ""))
-	end
-	return nil
 end)
 
 tern.on("unload", function(_cx)

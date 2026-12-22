@@ -133,6 +133,7 @@ pub fn tick_once(socket: &str) -> Option<Vec<Obj>> {
         let rs: Vec<Obj> = crate::store::tasks::shared(crate::store::tasks::ListOpts { include_archived: false, ..Default::default() }).iter().map(|t| t.as_ref().clone()).collect();
         let every: Vec<Obj> = rs.iter().flat_map(|t| std::iter::once(t.clone()).chain(t.arr("tries").iter().filter_map(|x| x.as_object().cloned()))).collect();
         refresh_said(&every, now());
+        crate::finish::cut_off::continue_cut_off(&rs, now());
         // A run at its time limit is stopped; a raised limit carries on (limits/tick.rs).
         crate::limits::tick::limits_tick(&every, now(), Some(&|id: &str| { let _ = crate::actions::limits::carry_on(id, true); }));
         rows = Some(rs);

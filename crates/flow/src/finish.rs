@@ -5,6 +5,7 @@ pub mod already;
 pub mod auto_merge;
 pub mod chat;
 pub mod chat_only;
+pub mod cut_off;
 pub mod check_again;
 pub mod check_run;
 pub mod commit;
