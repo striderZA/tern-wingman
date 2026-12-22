@@ -35,6 +35,7 @@ fn run(cmd: &str, a: &Args) -> Res<i32> {
     match cmd {
         "help" => { print!("{}", help::HELP); return Ok(0); }
         _ if a.flags.b("help") => { print!("{}", help::HELP); return Ok(0); }
+        "doctor" => return Ok(tw_flow::doctor::doctor_main(crate::PLUGIN_FILES)),
         "version" => { println!("tern-wingman {} ({})", tw_flow::store::files::VERSION, tw_flow::store::files::bin().display()); return Ok(0); }
         _ => {}
     }

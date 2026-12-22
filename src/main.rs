@@ -6,10 +6,6 @@ use tern_wingman::cli;
 use std::io::Write;
 use tw_board::serve::{run, Opts};
 
-const MANIFEST: &str = include_str!("../plugin/plugin.toml");
-const HOST: &str = include_str!("../plugin/host.luau");
-const WINDOW: &str = include_str!("../plugin/window.luau");
-
 fn flag(a: &[String], name: &str) -> String { a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned().unwrap_or_default() }
 
 /// Writes the plugin package for this binary into `dir`: its three files, and `binary.txt` naming this program, which the
@@ -17,7 +13,7 @@ fn flag(a: &[String], name: &str) -> String { a.iter().position(|x| x == name).a
 fn write_plugin(dir: &str) -> std::io::Result<()> {
     let dir = std::path::Path::new(dir);
     std::fs::create_dir_all(dir)?;
-    for (name, text) in [("plugin.toml", MANIFEST), ("host.luau", HOST), ("window.luau", WINDOW)] { std::fs::write(dir.join(name), text)?; }
+    for (name, text) in tern_wingman::PLUGIN_FILES { std::fs::write(dir.join(name), text)?; }
     // Where the board keeps what each task's tab is to run with: the host half reads the environment of a session there.
     std::fs::write(dir.join("home.txt"), tw_core::store::files::absolute(&tw_core::store::files::home_dir()).display().to_string())?;
     std::fs::write(dir.join("binary.txt"), tw_core::store::files::bin().display().to_string())

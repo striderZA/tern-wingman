@@ -14,7 +14,7 @@ fn tern() -> TernRes<String> {
         None => Ok("tern".into()),
     }
 }
-fn run(args: &[String]) -> TernRes<String> {
+pub fn run(args: &[String]) -> TernRes<String> {
     let child = Command::new(tern()?).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| err("tern_missing", format!("the Tern command line could not start: {e}")))?;
     let ran = crate::proc::wait_with_timeout(child, 20000).map_err(|e| err("tern_cli", e.message))?;
     if ran.status != 0 { return Err(err("tern_cli", format!("`tern {}` failed: {}", args.join(" "), ran.stderr.trim()))); }

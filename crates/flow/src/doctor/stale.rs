@@ -1,0 +1,102 @@
+//! Leftovers `doctor` could clean, each with its size and the command that removes it: the worktree of a task that is
+//! done or archived (a clean-up keeps one that holds unsaved work), a worktree on a task branch no task has, one git
+//! still lists whose folder is gone, and a kept warm build no longer used, and the record of a `serve` that is no longer running. Nothing is removed
+//! here: you look first.
+use super::Found;
+use crate::json::*;
+use crate::store::marks::tilde;
+use crate::store::repos::{git_out, is_repo, known_repos};
+use crate::store::settings::lookup::{setting, setting_text};
+use crate::store::tasks::{list, ListOpts};
+use crate::disk::size;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// What it is: the worktree of a finished task, one no task has, one whose folder is gone, an old build, a dead serve's record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Why { Finished(String), NoTask(String), Gone, OldBuild, DeadServe }
+#[derive(Clone, Debug)]
+pub struct Left { pub path: PathBuf, pub repo: PathBuf, pub why: Why, pub bytes: u64, pub more: bool }
+
+pub use crate::store::files::cache_dir;
+/// The starts of the branches a pattern names (`work/` of `work/{n}-{slug}`, each kind of `{type}/…`): a branch that
+/// starts so is the board's.
+fn branch_starts() -> Vec<String> {
+    crate::store::settings::branch::starts(&setting_text("workspace.branch", None)).into_iter().filter(|s| !s.is_empty()).collect()
+}
+/// Kept warm builds no longer `current`, an hour after they last changed (the setup removes them only when it runs).
+pub fn old_builds(cache: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for set in std::fs::read_dir(cache.join("warm")).into_iter().flatten().flatten().map(|e| e.path()) {
+        let current = std::fs::read_to_string(set.join("current")).unwrap_or_default().trim().to_string();
+        for s in std::fs::read_dir(&set).into_iter().flatten().flatten() {
+            let (name, old) = (s.file_name().to_string_lossy().to_string(), s.metadata().and_then(|m| m.modified()).map(|t| t.elapsed().unwrap_or_default() > Duration::from_secs(3600)).unwrap_or(false));
+            if name.starts_with("seed-") && name != current && old { out.push(s.path()); }
+        }
+    }
+    out
+}
+/// `serve.json` of this home when the `serve` it names is gone: it is only the way the relay finds a live one, and the
+/// next `serve` writes it again, so it is harmless, and said so.
+pub fn dead_serve() -> Option<PathBuf> {
+    let f = crate::store::files::data_dir().join("serve.json");
+    let o = crate::store::files::read_obj(&f)?;
+    (!crate::store::files::marker_alive(&Value::Object(o))).then_some(f)
+}
+/// Every leftover, sizes measured for at most a few seconds in all.
+pub fn ask(cache: &Path) -> Vec<Left> {
+    let mut out: Vec<Left> = vec![];
+    let tasks = list(ListOpts { include_archived: true, attempts: true, ..Default::default() });
+    let real = |p: &str| crate::sys::plain_path(crate::sys::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p)));
+    let owned: Vec<PathBuf> = tasks.iter().filter(|t| t.b("worktree")).map(|t| real(t.s("worktree"))).collect();
+    for t in &tasks {
+        let wt = crate::sync::tree_of(t);
+        let finished = t.s("stage") == "done" || t.b("archivedAt");
+        // A clean-up still to come (`tidy`), or one you turned off, is no leftover.
+        if wt.is_empty() || !finished || t.b("tidy") || setting("workspace.cleanup", Some(t)) != json!(true) { continue; }
+        let id = crate::store::keys::say_id(t.s("id"), &crate::store::keys::repo_keys());
+        out.push(Left { path: PathBuf::from(&wt), repo: crate::store::repos::folder_of(t.s("id")), why: Why::Finished(format!("{id}, which is {}", if t.b("archivedAt") { "archived" } else { "done" })), bytes: 0, more: false });
+    }
+    let starts = branch_starts();
+    for (_, f) in known_repos() {
+        let repo = PathBuf::from(text(&f));
+        if !is_repo(&repo) { continue; }
+        let Ok(said) = git_out(&repo, &["worktree", "list", "--porcelain"]) else { continue };
+        for (i, w) in said.split("\n\n").enumerate() {
+            let get = |k: &str| w.lines().find_map(|l| l.strip_prefix(k)).map(str::to_string);
+            let (Some(path), false) = (get("worktree "), i == 0) else { continue };
+            let branch = get("branch refs/heads/").unwrap_or_default();
+            if w.lines().any(|l| l.starts_with("prunable")) { out.push(Left { path: path.into(), repo: repo.clone(), why: Why::Gone, bytes: 0, more: false }); continue; }
+            if starts.is_empty() || !starts.iter().any(|s| branch.starts_with(s)) || owned.contains(&real(&path)) { continue; }
+            out.push(Left { path: path.into(), repo: repo.clone(), why: Why::NoTask(branch), bytes: 0, more: false });
+        }
+    }
+    if let Some(f) = dead_serve() { out.push(Left { path: f, repo: PathBuf::new(), why: Why::DeadServe, bytes: 0, more: false }); }
+    out.extend(old_builds(cache).into_iter().map(|path| Left { path, repo: PathBuf::new(), why: Why::OldBuild, bytes: 0, more: false }));
+    out.dedup_by(|a, b| a.path == b.path);
+    let until = Instant::now() + Duration::from_secs(3);
+    for l in out.iter_mut() { (l.bytes, l.more) = size(&l.path, until); }
+    out
+}
+/// How many are said one by one; the rest in one line.
+pub const SHOWN: usize = 8;
+pub fn check(left: &[Left]) -> Vec<Found> {
+    if left.is_empty() { return vec![Found::ok("No leftover worktrees or build caches to clean")]; }
+    let gb = |l: &Left| format!("{}{}", if l.more { "at least " } else { "" }, super::disk::gb(l.bytes));
+    let mut out: Vec<Found> = left.iter().take(SHOWN).map(|l| {
+        let (p, r) = (tilde(&l.path.display().to_string()), tilde(&l.repo.display().to_string()));
+        let remove = format!("Look at it, then: git -C {r} worktree remove {p}  (add --force to drop what is unsaved in it)");
+        match &l.why {
+            Why::Finished(who) => Found::bad(format!("The worktree of {who}, is still on disk: {p} ({})", gb(l)), remove),
+            Why::NoTask(branch) => Found::bad(format!("No task has the worktree on {branch}: {p} ({})", gb(l)), remove),
+            Why::Gone => Found::bad(format!("Git still lists the worktree {p}, whose folder is gone"), format!("Run: git -C {r} worktree prune")),
+            Why::OldBuild => Found::bad(format!("An old warm build nothing uses: {p} ({})", gb(l)), format!("Run: rm -rf {p}")),
+            Why::DeadServe => Found::bad(format!("{p} names a tern-wingman serve that is no longer running"), format!("Delete the file: {p}  (harmless; the next serve writes it again)")),
+        }
+    }).collect();
+    if left.len() > SHOWN {
+        let rest = &left[SHOWN..];
+        out.push(Found::bad(format!("And {} more leftovers ({})", rest.len(), super::disk::gb(rest.iter().map(|l| l.bytes).sum())), "Each the same way as the ones above."));
+    }
+    out
+}
