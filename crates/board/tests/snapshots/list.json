@@ -220,7 +220,7 @@
                 {
                   "id": "pr",
                   "head": "PR",
-                  "priority": 5.0,
+                  "priority": 7.0,
                   "mono": true
                 },
                 {
@@ -366,7 +366,7 @@
                     "task": {
                       "text": [
                         {
-                          "t": "▸ Fix the login",
+                          "t": "› Fix the login",
                           "s": "strong"
                         }
                       ],

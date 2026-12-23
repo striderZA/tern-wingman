@@ -37,7 +37,7 @@ pub fn table(s: &State) -> ui::Table<()> {
         .col(Column::new("stage", "Stage").priority(6.5))
         .col(Column::new("done", "Progress").priority(3.0))
         .col(Column::new("rev", "R").mono(true).priority(2.0))
-        .col(Column::new("pr", "PR").mono(true).priority(5.0))
+        .col(Column::new("pr", "PR").mono(true).priority(7.0))
         .col(Column::new("age", "Age").align(TextAlign::End).mono(true).priority(5.0));
     if !s.sel.is_empty() && s.rows.iter().any(|r| row_id(r, 0) == s.sel) { t = t.selected(s.sel.clone()); }
     for (i, r) in s.rows.iter().enumerate() {
@@ -62,7 +62,7 @@ pub fn table(s: &State) -> ui::Table<()> {
                 let group = group_of(o);
                 let attention = group == "needs you" || group == "ready to approve";
                 let pin = if o.b("pinned") { " ★" } else { "" };
-                let mark = if s.sel == o.t("id") { "▸ " } else { "" };
+                let mark = if s.sel == o.t("id") { "› " } else { "" };
                 let name: ui::Text = if attention || !mark.is_empty() { tern_sdk::spans![ui::span(format!("{mark}{title}{pin}")).style(if attention { "strong" } else { "accent" })].into() } else { format!("{title}{pin}").into() };
                 // What to press, first, on a row that waits for you; what the row says after it.
                 let says: Cell = match acts::acts(s, o).first().filter(|a| a.variant == "primary" && attention) {
