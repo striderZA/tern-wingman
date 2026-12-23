@@ -127,17 +127,12 @@ mod tests {
         assert!(runs(&parse("x.yml", "on: {pull_request: [unclosed\n"), &pr(&["a"])), "unreadable: waited for, never missed");
         assert!(glob("**/*.js", "a.js") && glob("**/*.js", "x/y/a.js") && !glob("*.js", "x/a.js") && glob("feature/*", "feature/a") && !glob("feature/*", "feature/a/b"));
     }
-    // The repo's own workflow: a change to its docs or to its workflows starts no run of it, a change to code does.
+    // The repo's own workflow runs for release tags only: no pull request and no branch push starts it.
     #[test]
-    fn the_repos_own_check_skips_doc_and_ci_only_changes() {
-        let ci = parse(".github/workflows/ci.yml", include_str!("../../../../.github/workflows/ci.yml"));
-        let on = |base: &str, branch: &str, files: &[&str]| runs_for(&ci, &Pr { base, branch, files: Some(files.iter().map(|s| s.to_string()).collect()) });
-        assert_eq!(on("master", "work/1-x", &["docs/keys.md", "README.md"]), Runs::Never, "a pull request of docs only");
-        assert_eq!(on("master", "work/1-x", &["LICENSE", "assets/tern-wingman-launch.webp"]), Runs::Never, "and of the license and pictures");
-        assert_eq!(on("master", "master", &["docs/windows.md"]), Runs::Never, "a push of docs only");
-        assert_eq!(on("master", "work/1-x", &["docs/keys.md", "crates/flow/src/board/keys.rs"]), Runs::Always, "a code change runs it");
-        assert_eq!(on("master", "work/1-x", &[".github/workflows/ci.yml"]), Runs::Never, "and nor does a change to the workflow alone");
-        assert_eq!(on("master", "work/1-x", &[".github/workflows/ci.yml", "crates/flow/src/x.rs"]), Runs::Always, "but with code in it, it runs");
-        assert_eq!(on("master", "master", &["scripts/check.sh"]), Runs::Always, "and a push of code");
+    fn the_repos_own_workflow_runs_for_release_tags_only() {
+        let release = parse(".github/workflows/release.yml", include_str!("../../../../.github/workflows/release.yml"));
+        let on = |base: &str, branch: &str, files: &[&str]| runs_for(&release, &Pr { base, branch, files: Some(files.iter().map(|s| s.to_string()).collect()) });
+        assert_eq!(on("main", "work/1-x", &["crates/flow/src/x.rs"]), Runs::Never, "a pull request");
+        assert_eq!(on("main", "main", &["crates/flow/src/x.rs"]), Runs::Never, "a push to a branch");
     }
 }
