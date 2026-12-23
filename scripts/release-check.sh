@@ -71,18 +71,30 @@ for t in windows-x64:zip linux-x64:tar.gz; do
   done
   printf '%s\n' "$list" | grep -qx "\(\./\)\{0,1\}tern-wingman\(\.exe\)\{0,1\}" || bad "$a lacks the program"
 done
+# The install scripts published beside the archives are the repo's current ones.
+for s in install.sh install.ps1; do
+  a="dist/$s"; src="scripts/install/$s"
+  [ -f "$a" ] || { bad "missing $a (copy scripts/install/$s into dist/)"; continue; }
+  cmp -s "$src" "$a" || bad "$a differs from $src"
+done
 # Nothing in dist/ may be named for another version.
 for f in dist/tern-wingman-*; do
   [ -e "$f" ] || continue
   case "$(basename "$f")" in tern-wingman-"$ver"-*) ;; *) bad "$f is not for $ver" ;; esac
 done
-# SHA256SUMS is exactly the archives' .sha256 lines: present, complete, nothing stale.
+# SHA256SUMS is exactly the archives' .sha256 lines plus the installers' lines: present, complete, nothing stale.
 if [ -f dist/SHA256SUMS ]; then
   have=$(tr -d '\r' < dist/SHA256SUMS | sort)
-  want=$(for t in windows-x64:zip linux-x64:tar.gz; do cat "dist/tern-wingman-$ver-${t%%:*}.${t#*:}.sha256" 2>/dev/null; done | sort)
-  [ "$have" = "$want" ] || bad "dist/SHA256SUMS is not exactly the lines of the .sha256 files (cd dist && cat *.sha256 > SHA256SUMS)"
+  want=$(
+    for t in windows-x64:zip linux-x64:tar.gz; do cat "dist/tern-wingman-$ver-${t%%:*}.${t#*:}.sha256" 2>/dev/null; done
+    for s in install.sh install.ps1; do
+      if [ -f "dist/$s" ]; then (cd dist && sha256sum "$s"); fi
+    done
+  )
+  want=$(printf '%s\n' "$want" | sort)
+  [ "$have" = "$want" ] || bad "dist/SHA256SUMS is not exactly the .sha256 lines and sha256sum of install.sh, install.ps1"
 else
-  bad "dist/SHA256SUMS is missing (cd dist && cat *.sha256 > SHA256SUMS)"
+  bad "dist/SHA256SUMS is missing (cd dist && cat *.sha256 > SHA256SUMS && sha256sum install.sh install.ps1 >> SHA256SUMS)"
 fi
 [ "$fail" = 0 ] || exit 1
-echo "release-check: ok: $found archive(s) for $ver in dist/"
+echo "release-check: ok: $found archive(s) and install.sh/install.ps1 for $ver in dist/"

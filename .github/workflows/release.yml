@@ -1,7 +1,8 @@
 # Release: the only workflow. It runs only when a release tag vX.Y.Z is pushed (no branch, pull request or manual trigger;
 # run scripts/check.sh locally). It builds the Windows and Linux archives with the pinned Rust,
 # `--locked`, after the full check and the licence check; each archive carries LICENSE, THIRD-PARTY-NOTICES and README.md. The
-# publish job joins the checksums into SHA256SUMS and makes the GitHub release, which `tern-wingman update` reads.
+# publish job attaches install.sh and install.ps1, joins the checksums into SHA256SUMS and makes the GitHub release, which
+# `tern-wingman update` reads and the documented one-liners fetch.
 # The version in Cargo.toml, the plugin manifest and the host half must be the tag's.
 name: release
 
@@ -51,14 +52,23 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # The installers are published beside the archives, checksummed like every other asset: the documented one-liners
+      # pull releases/latest/download/install.sh and install.ps1.
+      - name: Attach install scripts
+        run: cp scripts/install/install.sh scripts/install/install.ps1 dist/
       - name: SHA256SUMS
-        run: cd dist && cat *.sha256 > SHA256SUMS && cat SHA256SUMS
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS
+          sha256sum install.sh install.ps1 >> SHA256SUMS
+          cat SHA256SUMS
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.tar.gz dist/SHA256SUMS --repo "${GITHUB_REPOSITORY}" --verify-tag --title "Tern Wingman ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.tar.gz dist/SHA256SUMS dist/install.sh dist/install.ps1 --repo "${GITHUB_REPOSITORY}" --verify-tag --title "Tern Wingman ${GITHUB_REF_NAME#v}" --generate-notes
