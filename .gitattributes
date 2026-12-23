@@ -1,0 +1,4 @@
+# The published install.sh is piped to a POSIX shell; CRLF breaks its shebang and
+# commands (bash: $'\r': command not found). Keep it LF in every checkout, even
+# with core.autocrlf=true on Windows.
+scripts/install/*.sh text eol=lf

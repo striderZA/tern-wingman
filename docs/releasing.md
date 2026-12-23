@@ -37,9 +37,12 @@ must be built on Linux (a Linux machine, VM or WSL); Windows archives on Windows
 4. **Licences and notices**: `sh scripts/licenses.sh` (cargo-deny, then writes `THIRD-PARTY-NOTICES`; not committed).
 5. **Package** (on Windows and on Linux): `sh scripts/package.sh` → `dist/tern-wingman-X.Y.Z-windows-x64.zip` /
    `…-linux-x64.tar.gz`, each with a `.sha256`. Copy the Linux files into the same `dist/` as the Windows ones.
-6. **Join checksums**: `cd dist && cat *.sha256 > SHA256SUMS`, then `sh scripts/release-check.sh X.Y.Z --dist`
-   (both platform archives present and named for the version, checksums match, archives hold the program, LICENSE, THIRD-PARTY-NOTICES, README.md, and `SHA256SUMS` is exactly their `.sha256` lines).
-   Both archives are required.
+6. **Attach the installers and join checksums**: `cp scripts/install/install.sh scripts/install/install.ps1 dist/`, then
+   `cd dist && cat *.sha256 > SHA256SUMS && sha256sum install.sh install.ps1 >> SHA256SUMS`, then
+   `sh scripts/release-check.sh X.Y.Z --dist` (both platform archives present and named for the version, checksums match,
+   archives hold the program, LICENSE, THIRD-PARTY-NOTICES, README.md, `dist/install.sh` and `dist/install.ps1` equal the
+   repo's scripts, and `SHA256SUMS` is exactly the `.sha256` lines plus the installers' lines).
+   Both archives and both installers are required.
 7. **Draft the notes**: `sh scripts/release-notes.sh X.Y.Z > dist/notes.md` (previous tag is found automatically; pass one as second argument to override).
    The script fills New / Fixes / Other from the merged pull requests since the previous tag. Hand-write only the Highlights, Compatibility and
    Known issues (format: `docs/release-notes-template.md`), and delete the placeholder comments. Do not copy the lists anywhere else.
@@ -47,12 +50,13 @@ must be built on Linux (a Linux machine, VM or WSL); Windows archives on Windows
    `git tag -a vX.Y.Z -m "Tern Wingman X.Y.Z" && git push origin vX.Y.Z`.
    (Only with Actions disabled: a pushed tag would start the optional workflow otherwise.)
 9. **Create a draft release** and review it before anyone sees it:
-   `gh release create vX.Y.Z dist/*.zip dist/*.tar.gz dist/SHA256SUMS --verify-tag --draft --title "Tern Wingman X.Y.Z" --notes-file dist/notes.md`
-   Review the draft on GitHub: title, notes render, no placeholders, all three assets present, sizes sensible.
+   `gh release create vX.Y.Z dist/*.zip dist/*.tar.gz dist/SHA256SUMS dist/install.sh dist/install.ps1 --verify-tag --draft --title "Tern Wingman X.Y.Z" --notes-file dist/notes.md`
+   Review the draft on GitHub: title, notes render, no placeholders, both archives, both installers and `SHA256SUMS` present, sizes sensible.
 10. **Publish**: `gh release edit vX.Y.Z --draft=false --latest`.
 11. **Verify after publishing** (on a scratch home, not your working install):
-    - `gh release view vX.Y.Z --json assets -q '.assets[].name'` lists the two archives and `SHA256SUMS`.
+    - `gh release view vX.Y.Z --json assets -q '.assets[].name'` lists the two archives, `SHA256SUMS`, `install.sh` and `install.ps1`.
     - `gh release download vX.Y.Z -D $TMPDIR/v && cd $TMPDIR/v && sha256sum -c SHA256SUMS` passes.
+    - `curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh` installs on a scratch home.
     - Unpack the archive for your platform; `./tern-wingman --version` says `tern-wingman X.Y.Z`.
     - `tern-wingman update` from the previous version reaches X.Y.Z, and `tern-wingman doctor` is clean.
 
@@ -79,6 +83,6 @@ Decide by how far it got.
 ## Optional: the tag workflow (only if Actions is re-enabled)
 
 `release.yml` runs on a pushed `vX.Y.Z` tag: it checks the tag equals the `Cargo.toml` version, runs `scripts/check.sh`,
-`scripts/licenses.sh`, `scripts/package.sh` on Windows and Linux, joins `SHA256SUMS`, and creates the release (published immediately,
-with `--generate-notes`). To use it: do steps 1–3 and 7, push the tag (step 8), let it run, then replace the generated notes with
+`scripts/licenses.sh`, `scripts/package.sh` on Windows and Linux, attaches `install.sh` and `install.ps1`, joins `SHA256SUMS`,
+and creates the release (published immediately, with `--generate-notes`). To use it: do steps 1–3 and 7, push the tag (step 8), let it run, then replace the generated notes with
 `gh release edit vX.Y.Z --notes-file notes.md` and do step 11. Skip steps 4–6 and 9–10. Re-enabling Actions and any change to the workflow are separate decisions.
