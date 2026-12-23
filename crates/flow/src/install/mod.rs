@@ -165,7 +165,11 @@ pub fn update(o: &Opts) -> Res<Vec<String>> {
 fn remove_all(dir: &Path, left: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
-        if p.is_dir() { remove_all(&p, left); let _ = std::fs::remove_dir(&p); } else if std::fs::remove_file(&p).is_err() { left.push(p); }
+        let t = match e.file_type() { Ok(t) => t, Err(_) => { left.push(p); continue; } };
+        // A link (symlink, or a Windows junction) is removed itself, never followed: it may point out of the home.
+        if t.is_symlink() { if std::fs::remove_file(&p).is_err() && std::fs::remove_dir(&p).is_err() { left.push(p); } }
+        else if t.is_dir() { remove_all(&p, left); let _ = std::fs::remove_dir(&p); }
+        else if std::fs::remove_file(&p).is_err() { left.push(p); }
     }
 }
 /// Unlinks the plugin and removes the skill, and the home when `confirm` says so; the lines to say.

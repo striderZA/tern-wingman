@@ -178,6 +178,30 @@ fn uninstall_removes_the_home_only_for_an_installed_one_and_after_yes() {
 }
 
 #[test]
+fn uninstall_never_follows_a_link_out_of_the_home() {
+    let w = world();
+    assert_eq!(run(&["install", "--no-link"]).0, 0);
+    let outside = w.base.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "mine").unwrap();
+    let inner = home().join("worktrees/repo/1-x/node_modules");
+    std::fs::create_dir_all(&inner).unwrap();
+    let link = inner.join("linked");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    #[cfg(windows)]
+    {
+        // A junction needs no privilege, a symlink does.
+        let st = Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link.to_string_lossy().replace('/', "\\")).arg(outside.to_string_lossy().replace('/', "\\")).output().unwrap();
+        assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stdout));
+    }
+    let (code, said) = run(&["uninstall", "--yes"]);
+    assert_eq!(code, 0, "{said}");
+    assert!(!home().exists(), "{said}");
+    assert_eq!(std::fs::read_to_string(outside.join("keep.txt")).unwrap(), "mine");
+}
+
+#[test]
 fn herdr_wingmans_home_is_never_touched() {
     let w = world();
     let old = w.base.join(".herdr-wingman");
