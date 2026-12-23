@@ -2,6 +2,18 @@
 
 The board is a Tern block drawn by `tern-wingman serve`, which the plugin runs. The keys and groups below are those of the current build (`crates/flow/src/board/keys.rs`); `?` on the board shows the same list, with any chords you remapped.
 
+## Tern shortcuts
+
+The plugin adds three commands to Tern itself, in the command palette and on these chords (they work from any pane, not only in the board):
+
+| Chord | Command | Does |
+|---|---|---|
+| `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder |
+| `Ctrl+Alt+A` | Approve the task of the focused agent | approves the task whose agent tab is focused (it asks first, as `Ctrl+L` does); "Focus a task's agent first" otherwise |
+| `Ctrl+Alt+K` | Go to the Wingman Coordinator | goes to the Coordinator's tab, starting it first when it is not running |
+
+`Ctrl+Alt+W` and `Ctrl+Alt+K` were checked on a real Tern; `Ctrl+Alt+A` was not run live. Tern's own presets bind some other chords (for example `Ctrl+Alt+C`), which is why these are used.
+
 ## The list
 
 Rows are grouped by status: **needs you**, **ready to approve**, **working**, **to do**, **done**. `Alt+S` regroups by repo. The filter row (`Tab` / `Shift+Tab`) is All · Needs you · Working · Ready · To do · Done · Automations · Pinned, each with a count. A row's mark: `◐` an agent works, `◑` its reviewer works, `◇` the board's own step, `◷` queued, `◆` ready to approve, `✓` done, `○` to do, `?` asks you, `!` asks for your OK, `@` needs a login, `✗` went wrong.
