@@ -3,7 +3,7 @@
 # rust-toolchain.toml), LICENSE, THIRD-PARTY-NOTICES (run scripts/licenses.sh first) and README.md, as
 # tern-wingman-<version>-<target>.zip (Windows) or .tar.gz (Linux), with <archive>.sha256 beside it. The release workflow joins the
 # .sha256 files into the release's SHA256SUMS, which `tern-wingman update` checks. Runs on Windows (git-bash) and Linux.
-# Usage: sh scripts/package.sh
+# CARGO_TARGET_DIR, if set, is where the program is taken from. Usage: sh scripts/package.sh
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -21,7 +21,7 @@ cargo build --release --locked
 name="tern-wingman-$version-$target"
 rm -rf "dist/$name" "dist/$name.$ext" "dist/$name.$ext.sha256"
 mkdir -p "dist/$name"
-cp "target/release/$exe" LICENSE THIRD-PARTY-NOTICES README.md "dist/$name/"
+cp "${CARGO_TARGET_DIR:-target}/release/$exe" LICENSE THIRD-PARTY-NOTICES README.md "dist/$name/"
 
 # The program says the version the archive is named for.
 said=$("dist/$name/$exe" --version)

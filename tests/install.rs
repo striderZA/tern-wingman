@@ -7,6 +7,8 @@ use std::process::Command;
 use tw_flow::install::{fetch, layout, schema};
 
 const BIN: &str = env!("CARGO_BIN_EXE_tern-wingman");
+/// The version this build is: the one the program installs, so a version bump needs no edit here.
+const V: &str = env!("CARGO_PKG_VERSION");
 /// The program with the world's environment, and a Tern that is not there (so nothing is linked in anyone's Tern).
 fn run(args: &[&str]) -> (i32, String) {
     let out = Command::new(BIN).args(args).env("TERN_WINGMAN_TERN", "tern-that-is-not-there").env("TERN_WINGMAN_GH", "gh-that-is-not-there").output().unwrap();
@@ -84,7 +86,7 @@ fn install_keeps_the_program_and_its_matching_plugin_in_the_home() {
     let (code, said) = run(&["install", "--no-link"]);
     assert_eq!(code, 0, "{said}");
     assert!(said.contains("Not linked (--no-link). Run: tern plugin link"), "{said}");
-    let (exe, pkg) = (layout::exe("0.1.0"), layout::plugin_dir("0.1.0"));
+    let (exe, pkg) = (layout::exe(V), layout::plugin_dir(V));
     assert!(exe.is_file());
     assert_eq!(std::fs::read_to_string(pkg.join("binary.txt")).unwrap(), exe.display().to_string());
     assert_eq!(std::fs::read_to_string(pkg.join("home.txt")).unwrap(), home().display().to_string());
@@ -93,7 +95,7 @@ fn install_keeps_the_program_and_its_matching_plugin_in_the_home() {
     let skill = w.base.join("pi/skills/tern-wingman/SKILL.md");
     assert!(std::fs::read_to_string(&skill).unwrap().contains("name: tern-wingman"), "skill in {skill:?}");
     // The kept program is the one that is installed: its doctor finds the package its own.
-    assert_eq!(layout::kept(), ["0.1.0"]);
+    assert_eq!(layout::kept(), [V]);
     // Again: the same result, nothing duplicated.
     assert_eq!(run(&["install", "--no-link"]).0, 0);
 }
@@ -104,7 +106,7 @@ fn a_link_that_fails_says_how_to_do_it_by_hand() {
     let (code, said) = run(&["install"]);
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("the files are in place, link them with: tern plugin link"), "{said}");
-    assert!(layout::exe("0.1.0").is_file());
+    assert!(layout::exe(V).is_file());
 }
 
 #[test]
@@ -127,17 +129,17 @@ fn update_keeps_a_checked_archive_and_runs_its_own_install() {
     let sha = fetch::sha256(&a).unwrap();
     let (code, said) = run(&["update", "--archive", &a.display().to_string(), "--sha256", &sha, "--no-link"]);
     assert_eq!(code, 0, "{said}");
-    assert!(said.contains("tern-wingman 0.1.0 is kept in") && said.contains("0.1.0 → 0.1.0"), "{said}");
-    assert!(layout::exe("0.1.0").is_file() && layout::bin_dir("0.1.0").join("LICENSE").is_file());
-    assert!(layout::plugin_dir("0.1.0").join("binary.txt").is_file());
+    assert!(said.contains(&format!("tern-wingman {V} is kept in")) && said.contains(&format!("{V} → {V}")), "{said}");
+    assert!(layout::exe(V).is_file() && layout::bin_dir(V).join("LICENSE").is_file());
+    assert!(layout::plugin_dir(V).join("binary.txt").is_file());
     // A version that is kept is switched to without fetching (gh is not there): the rollback.
-    let (code, said) = run(&["update", "--to", "0.1.0", "--no-link"]);
+    let (code, said) = run(&["update", "--to", V, "--no-link"]);
     assert_eq!(code, 0, "{said}");
     // A version that is not kept needs the release (gh is not there): refused, and the installed one stays.
     let (code, said) = run(&["update", "--to", "0.0.1", "--no-link"]);
     assert_eq!(code, 1);
     assert!(said.contains("gh-that-is-not-there"), "{said}");
-    assert_eq!(layout::kept(), ["0.1.0"]);
+    assert_eq!(layout::kept(), [V]);
     assert_eq!(run(&["update", "--to", "../x"]).0, 1);
 }
 
@@ -147,14 +149,14 @@ fn a_new_version_that_fails_to_install_leaves_the_installed_one_in_place() {
     use std::os::unix::fs::PermissionsExt;
     let _w = world();
     assert_eq!(run(&["install", "--no-link"]).0, 0);
-    let bad = layout::exe("0.2.0");
+    let bad = layout::exe("99.0.0");
     std::fs::create_dir_all(bad.parent().unwrap()).unwrap();
     std::fs::write(&bad, "#!/bin/sh\nexit 1\n").unwrap();
     std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let (code, said) = run(&["update", "--to", "0.2.0", "--no-link"]);
+    let (code, said) = run(&["update", "--to", "99.0.0", "--no-link"]);
     assert_eq!(code, 1);
-    assert!(said.contains("0.2.0 could not be installed; 0.1.0 is installed again"), "{said}");
-    assert_eq!(std::fs::read_to_string(layout::plugin_dir("0.1.0").join("binary.txt")).unwrap(), layout::exe("0.1.0").display().to_string());
+    assert!(said.contains(&format!("99.0.0 could not be installed; {V} is installed again")), "{said}");
+    assert_eq!(std::fs::read_to_string(layout::plugin_dir(V).join("binary.txt")).unwrap(), layout::exe(V).display().to_string());
 }
 
 #[test]
