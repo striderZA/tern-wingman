@@ -66,7 +66,9 @@ pub fn read_turn_of(k: &str, file: Option<&Path>, session: &str, cwd: &Path, who
 /// Was this text submitted to the agent since a moment: do the words stand in its saved conversation? None: nothing to read.
 pub fn said_to(k: &str, file: Option<&Path>, session: &str, cwd: &Path, text: &str, since: i64) -> Option<bool> {
     if !kind(k).map(|a| a.reads_turn).unwrap_or(false) { return None; }
-    let f = file_for(k, file, session, cwd)?;
+    // A program that saves its conversation only once it has a prompt (omp) has no file for a session never prompted:
+    // the words are not in it. No session id known: nothing to read.
+    let Some(f) = file_for(k, file, session, cwd) else { return if file.is_none() && !session.is_empty() { Some(false) } else { None } };
     holds(&f, &super::hand_limits::as_typed(text), since).ok() // a long one went in as a line naming its file
 }
 /// The key that stops a turn in the program (`esc` where the kind says nothing).

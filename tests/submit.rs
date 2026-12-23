@@ -28,14 +28,14 @@ fn shows(w: &World, id: &str, screen: &str, moved: bool) {
 fn lost_brief(title: &str) -> (World, String, String) {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
     waits(0, 0);
-    w.patch(|s| s["swallow"] = json!(1));
+    w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); }); // enter never gets through
     let id = w.add(title);
     delegate(&id);
     tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
     let typed = task(&id).at("sent").t("text");
     assert!(!typed.is_empty());
     shows(&w, &id, EMPTY_BOX, true);
-    pass(&w);
+    pass(&w); pass(&w); // the first pass presses the one enter a counters-only move earns; the second takes the counters at their word
     let c = task(&id);
     assert!(c.at("sent").is_null() && c.at("unconfirmed").is_object() && c.s("stage") == "working", "{}", c.at("sent"));
     (w, id, typed)
