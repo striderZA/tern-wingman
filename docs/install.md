@@ -8,7 +8,7 @@ folder is refused by every command here.
 
 Outside the home: the plugin's link in Tern, the how-to skill in omp's agent folder, and a cache in `$XDG_CACHE_HOME/tern-wingman` (else `~/.cache/tern-wingman`). `uninstall` does not remove the cache; delete it by hand if you want it gone.
 
-Needs: Tern 1.0.1 or newer (older Terns, such as 0.9.60, lack `cx.hosts:send`, which the plugin's window half needs; `doctor` says so), omp, git. The GitHub CLI (`gh`, signed in) for `update` from a release.
+Needs: Tern 1.0.1 or newer (older Terns, such as 0.9.60, lack `cx.hosts:send`, which the plugin's window half needs; `doctor` says so), omp, git. The GitHub CLI (`gh`, signed in) for `update` from a release. On Windows, PowerShell 7 (`pwsh`) for the one-line installer.
 
 ## Install
 
@@ -20,10 +20,10 @@ Linux:
 curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh
 ```
 
-Windows (PowerShell):
+Windows (PowerShell 7):
 
 ```
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
+pwsh -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
 ```
 
 The scripts download the release archive and `SHA256SUMS`, verify the checksum, unpack the archive, and run its

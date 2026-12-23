@@ -8,7 +8,7 @@ From nothing to a merged task. About ten minutes.
 - **omp**, on your `PATH` and signed in to its provider. Tern Wingman starts no other agent program.
 - **git**, and a repository with an `origin` remote (without one nothing is pushed and no pull request is opened).
 - **`gh`, signed in,** for pull requests on GitHub and for `tern-wingman update`. A Bitbucket Server repo uses `bb` instead (`repo.cli bb`).
-- Windows x64 or Linux x64. On Windows also Git for Windows (a repo's set-up and check commands run through `sh`).
+- Windows x64 or Linux x64. On Windows also Git for Windows (a repo's set-up and check commands run through `sh`) and PowerShell 7 (`pwsh`) for the install script.
 
 ## 1. Install
 
@@ -19,7 +19,7 @@ curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/in
 ```
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
+pwsh -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
 ```
 
 Or download the archive for your platform from the [releases](https://github.com/striderZA/tern-wingman/releases) (`tern-wingman-<version>-windows-x64.zip` or `…-linux-x64.tar.gz`), unpack it and, from the unpacked folder, run `tern-wingman install`. Then:

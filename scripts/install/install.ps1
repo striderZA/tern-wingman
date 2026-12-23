@@ -5,7 +5,7 @@
 # and plugin in ~/.tern-wingman, links the plugin in Tern, and writes the
 # how-to skill for omp.
 #
-# Runs on Windows PowerShell 5.1 or later.
+# Runs on PowerShell 7 or later (pwsh).
 
 param(
     [string]$Version = "",
@@ -50,6 +50,10 @@ if ($Help) {
     exit 0
 }
 
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    Die "PowerShell 7 or later is required: run this with pwsh, not Windows PowerShell $($PSVersionTable.PSVersion)."
+}
+
 if ($Version) {
     if ($Version -notmatch '^[vV]?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$') {
         Die "'$Version' is not a release version like 1.2.3."
@@ -57,16 +61,10 @@ if ($Version) {
     $Version = $Version -replace '^[vV]', ''
 }
 
-# Windows PowerShell 5.1 defaults to TLS 1.0/1.1 for some configurations;
-# GitHub requires TLS 1.2. Force it before any download.
-if (-not ([Net.ServicePointManager]::SecurityProtocol -band [Net.SecurityProtocolType]::Tls12)) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-}
-
 function Download([string]$Url, [string]$Destination) {
     Write-Host "Downloading $Url ..."
     try {
-        Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
+        Invoke-WebRequest -Uri $Url -OutFile $Destination
     }
     catch {
         Die "Could not download $Url. $($_.Exception.Message)"
@@ -124,23 +122,7 @@ try {
         Die "SHA256SUMS has no entry for $Asset."
     }
 
-    # Hashed through the .NET API rather than Get-FileHash: the cmdlet lives in
-    # Microsoft.PowerShell.Utility, which some machines' PSModulePath shadows with
-    # the PowerShell 7 copy that PowerShell 5.1 cannot load. Streamed, like
-    # Get-FileHash, so a large archive is not held in memory whole.
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $stream = [System.IO.File]::OpenRead($Archive)
-        try {
-            $actual = ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace("-", "").ToLowerInvariant()
-        }
-        finally {
-            $stream.Dispose()
-        }
-    }
-    finally {
-        $sha.Dispose()
-    }
+    $actual = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $expected.ToLowerInvariant()) {
         Die "Checksum mismatch for ${Asset}: the download is corrupt. Nothing was changed."
     }
