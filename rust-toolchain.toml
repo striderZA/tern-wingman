@@ -1,0 +1,4 @@
+# The Rust the release is built with: pinned, so a release can be built again as it was. Raise it on purpose, in a commit of its own.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
