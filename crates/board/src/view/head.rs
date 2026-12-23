@@ -23,7 +23,7 @@ pub fn head(s: &State) -> Node<()> {
             .child(button(if s.by_repo { "By status" } else { "By repo" }, "k:byRepo", "quiet", &chord(K::ByRepo)))
             .child(button(if s.all_done { "Hide done" } else { "All done" }, "k:allDone", "quiet", &chord(K::AllDone)));
     }
-    end = end.child(button("?", "k:menu", "quiet", ""));
+    end = end.child(button("Keys", "k:menu", "quiet", ""));
     if !s.archive_view { end = end.child(button("Delegate", "k:delegate", "primary", &chord(K::Delegate))); }
     ui::row().key("head").justify("between").align("center").gap("sm").wrap(true)
         .child(ui::text(tern_sdk::spans![ui::span("Wingman").style("title"), "  ", muted(meta)]).key("title"))

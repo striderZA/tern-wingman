@@ -61,7 +61,7 @@
               {
                 "k": "button",
                 "p": {
-                  "text": "?",
+                  "text": "Keys",
                   "key": "k:menu",
                   "variant": "quiet",
                   "actions": {
@@ -77,110 +77,69 @@
         ]
       },
       {
-        "k": "stats",
-        "p": {
-          "items": [
-            {
-              "label": "Needs you",
-              "value": "1",
-              "tone": "error"
-            },
-            {
-              "label": "Ready",
-              "value": "1",
-              "tone": "success"
-            },
-            {
-              "label": "Working",
-              "value": "1",
-              "tone": "warning"
-            },
-            {
-              "label": "To do",
-              "value": "1"
-            }
-          ],
-          "key": "stats"
-        }
-      },
-      {
-        "k": "row",
+        "k": "split",
         "p": {
           "key": "body",
-          "align": "stretch",
-          "gap": "lg",
-          "wrap": true
+          "variant": "gutter",
+          "grow": 1.0
         },
         "c": [
           {
-            "k": "col",
+            "k": "table",
             "p": {
-              "key": "list",
-              "gap": "sm",
-              "grow": 1.0,
-              "min": {
-                "w": "46ch"
-              }
-            },
-            "c": [
-              {
-                "k": "table",
-                "p": {
-                  "key": "table",
-                  "selectable": true,
-                  "empty": "No tasks yet. Type one below and press enter.",
-                  "cols": [
-                    {
-                      "id": "n",
-                      "head": "#",
-                      "priority": 2.0,
-                      "mono": true
-                    },
-                    {
-                      "id": "task",
-                      "head": "Task",
-                      "priority": 9.0,
-                      "grow": 2.0
-                    },
-                    {
-                      "id": "says",
-                      "head": "What it says",
-                      "priority": 3.0,
-                      "grow": 3.0
-                    },
-                    {
-                      "id": "stage",
-                      "head": "Stage",
-                      "priority": 8.0
-                    },
-                    {
-                      "id": "done",
-                      "head": "Progress",
-                      "priority": 4.0
-                    },
-                    {
-                      "id": "rev",
-                      "head": "R",
-                      "priority": 1.0,
-                      "mono": true
-                    },
-                    {
-                      "id": "pr",
-                      "head": "PR",
-                      "priority": 1.0,
-                      "mono": true
-                    },
-                    {
-                      "id": "age",
-                      "head": "Age",
-                      "align": "end",
-                      "priority": 5.0,
-                      "mono": true
-                    }
-                  ]
+              "key": "table",
+              "selectable": true,
+              "empty": "No tasks yet. Type one below and press enter.",
+              "cols": [
+                {
+                  "id": "n",
+                  "head": "#",
+                  "priority": 4.5,
+                  "mono": true
+                },
+                {
+                  "id": "task",
+                  "head": "Task",
+                  "priority": 9.0,
+                  "grow": 2.0
+                },
+                {
+                  "id": "says",
+                  "head": "Status",
+                  "priority": 3.0,
+                  "grow": 3.0
+                },
+                {
+                  "id": "stage",
+                  "head": "Stage",
+                  "priority": 8.0
+                },
+                {
+                  "id": "done",
+                  "head": "Progress",
+                  "priority": 4.0
+                },
+                {
+                  "id": "rev",
+                  "head": "R",
+                  "priority": 1.0,
+                  "mono": true
+                },
+                {
+                  "id": "pr",
+                  "head": "PR",
+                  "priority": 1.0,
+                  "mono": true
+                },
+                {
+                  "id": "age",
+                  "head": "Age",
+                  "align": "end",
+                  "priority": 5.0,
+                  "mono": true
                 }
-              }
-            ]
+              ]
+            }
           }
         ]
       }

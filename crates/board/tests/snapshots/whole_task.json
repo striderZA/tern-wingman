@@ -66,113 +66,123 @@
         ]
       },
       {
-        "k": "card",
+        "k": "split",
         "p": {
-          "key": "detail",
-          "tone": "warning",
-          "head": "#3  Tidy the docs",
-          "meta": "working",
-          "max": {
-            "w": "110ch"
-          }
+          "key": "whole",
+          "variant": "gutter",
+          "grow": 1.0
         },
         "c": [
           {
-            "k": "kv",
+            "k": "card",
             "p": {
-              "key": "kv",
-              "items": [
-                {
-                  "k": "State",
-                  "v": [
-                    {
-                      "t": "◐ working · for 10m"
-                    }
-                  ]
-                },
-                {
-                  "k": "Progress",
-                  "v": [
-                    {
-                      "t": "40% · 12m left"
-                    }
-                  ]
-                },
-                {
-                  "k": "Now",
-                  "v": [
-                    {
-                      "t": "Running the tests"
-                    }
-                  ]
-                },
-                {
-                  "k": "On it",
-                  "v": [
-                    {
-                      "t": "omp"
-                    }
-                  ]
-                },
-                {
-                  "k": "Task",
-                  "v": [
-                    {
-                      "t": "repo/3",
-                      "s": "mono"
-                    }
-                  ]
-                }
-              ]
-            }
-          },
-          {
-            "k": "row",
-            "p": {
-              "key": "bar",
-              "gap": "sm",
-              "wrap": true
+              "key": "detail",
+              "tone": "warning",
+              "head": "#3  Tidy the docs",
+              "meta": "working",
+              "max": {
+                "w": "110ch"
+              }
             },
             "c": [
               {
-                "k": "button",
+                "k": "row",
                 "p": {
-                  "text": "Stop",
-                  "key": "k:stop",
-                  "variant": "danger",
-                  "actions": {
-                    "click": "k:stop"
+                  "key": "bar",
+                  "gap": "sm",
+                  "wrap": true
+                },
+                "c": [
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Stop",
+                      "key": "k:stop",
+                      "variant": "danger",
+                      "actions": {
+                        "click": "k:stop"
+                      },
+                      "keys": [
+                        "ctrl+x"
+                      ]
+                    }
                   },
-                  "keys": [
-                    "ctrl+x"
-                  ]
-                }
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Pin",
+                      "key": "k:pin",
+                      "variant": "quiet",
+                      "actions": {
+                        "click": "k:pin"
+                      },
+                      "keys": [
+                        "ctrl+p"
+                      ]
+                    }
+                  },
+                  {
+                    "k": "button",
+                    "p": {
+                      "text": "Archive",
+                      "key": "k:archive",
+                      "variant": "quiet",
+                      "actions": {
+                        "click": "k:archive"
+                      },
+                      "keys": [
+                        "ctrl+a"
+                      ]
+                    }
+                  }
+                ]
               },
               {
-                "k": "button",
+                "k": "kv",
                 "p": {
-                  "text": "Pin",
-                  "key": "k:pin",
-                  "variant": "quiet",
-                  "actions": {
-                    "click": "k:pin"
-                  },
-                  "keys": [
-                    "ctrl+p"
-                  ]
-                }
-              },
-              {
-                "k": "button",
-                "p": {
-                  "text": "Archive",
-                  "key": "k:archive",
-                  "variant": "quiet",
-                  "actions": {
-                    "click": "k:archive"
-                  },
-                  "keys": [
-                    "ctrl+a"
+                  "key": "kv",
+                  "items": [
+                    {
+                      "k": "State",
+                      "v": [
+                        {
+                          "t": "◐ working · for 10m"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "Progress",
+                      "v": [
+                        {
+                          "t": "40% · 12m left"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "Now",
+                      "v": [
+                        {
+                          "t": "Running the tests"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "On it",
+                      "v": [
+                        {
+                          "t": "omp"
+                        }
+                      ]
+                    },
+                    {
+                      "k": "Task",
+                      "v": [
+                        {
+                          "t": "repo/3",
+                          "s": "mono"
+                        }
+                      ]
+                    }
                   ]
                 }
               }
