@@ -32,11 +32,10 @@ Generated from the working tree by comparing each path with `v1.0.0` (rename sub
 - **adapted**: differs beyond those renames.
 - **new**: not in v1.0.0.
 
-Counts: 338 paths: 108 verbatim, 36 renamed, 178 adapted, 16 new.
+Counts: 337 paths: 108 verbatim, 36 renamed, 177 adapted, 16 new.
 
 | Path | Status |
 |---|---|
-| `.github/workflows/ci.yml` | adapted |
 | `LICENSE` | adapted |
 | `crates/board/Cargo.toml` | adapted |
 | `crates/board/src/board/data.rs` | adapted |

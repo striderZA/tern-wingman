@@ -8,7 +8,7 @@ Unpack a release archive and run `tern-wingman install` (it links the plugin in 
 
 ## Build and check
 
-`sh scripts/check.sh` runs `cargo check` over every target, then `cargo test` for the workspace. An optional argument filters the tests by name. CI runs the same script on Windows and Linux.
+`sh scripts/check.sh` runs `cargo check` over every target, then `cargo test` for the workspace. An optional argument filters the tests by name. The release workflow runs the same script on Windows and Linux, only when a release tag `vX.Y.Z` is pushed, so run it yourself before merging.
 
 [PROVENANCE.md](PROVENANCE.md) names the seed this code was copied from (herdr-wingman v1.0.0) and what changed.
 
