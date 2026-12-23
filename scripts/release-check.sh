@@ -56,7 +56,7 @@ found=0
 for t in windows-x64:zip linux-x64:tar.gz; do
   target=${t%%:*}; ext=${t#*:}
   a="dist/tern-wingman-$ver-$target.$ext"
-  [ -f "$a" ] || continue
+  [ -f "$a" ] || { bad "missing $a (a release needs both platforms: tern-wingman update reads the one for the user's system)"; continue; }
   found=$((found + 1))
   [ -f "$a.sha256" ] || { bad "$a has no .sha256"; continue; }
   want=$(awk '{print $1}' "$a.sha256"); name=$(awk '{print $2}' "$a.sha256")
@@ -71,17 +71,18 @@ for t in windows-x64:zip linux-x64:tar.gz; do
   done
   printf '%s\n' "$list" | grep -qx "\(\./\)\{0,1\}tern-wingman\(\.exe\)\{0,1\}" || bad "$a lacks the program"
 done
-[ "$found" -gt 0 ] || bad "no tern-wingman-$ver-<target> archive in dist/"
 # Nothing in dist/ may be named for another version.
 for f in dist/tern-wingman-*; do
   [ -e "$f" ] || continue
   case "$(basename "$f")" in tern-wingman-"$ver"-*) ;; *) bad "$f is not for $ver" ;; esac
 done
+# SHA256SUMS is exactly the archives' .sha256 lines: present, complete, nothing stale.
 if [ -f dist/SHA256SUMS ]; then
-  for f in dist/tern-wingman-"$ver"-*.zip dist/tern-wingman-"$ver"-*.tar.gz; do
-    [ -e "$f" ] || continue
-    grep -qxF "$(cat "$f.sha256")" dist/SHA256SUMS || bad "SHA256SUMS lacks the line of $(basename "$f")"
-  done
+  have=$(tr -d '\r' < dist/SHA256SUMS | sort)
+  want=$(for t in windows-x64:zip linux-x64:tar.gz; do cat "dist/tern-wingman-$ver-${t%%:*}.${t#*:}.sha256" 2>/dev/null; done | sort)
+  [ "$have" = "$want" ] || bad "dist/SHA256SUMS is not exactly the lines of the .sha256 files (cd dist && cat *.sha256 > SHA256SUMS)"
+else
+  bad "dist/SHA256SUMS is missing (cd dist && cat *.sha256 > SHA256SUMS)"
 fi
 [ "$fail" = 0 ] || exit 1
 echo "release-check: ok: $found archive(s) for $ver in dist/"

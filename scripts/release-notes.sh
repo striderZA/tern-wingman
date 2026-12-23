@@ -1,6 +1,6 @@
 #!/bin/sh
 # Draft release notes from the merged changes since the previous tag, in the format of docs/release-notes-template.md.
-# The merged pull requests come from git history (first-parent subjects ending in "(#N)"), so nothing is kept by hand twice.
+# The merged pull requests come from git history (first-parent commit subjects; a squash-merged pull request keeps its "(#N)"), so nothing is kept by hand twice.
 # Usage: sh scripts/release-notes.sh <version> [previous-tag] [> notes.md]
 # Writes Markdown to stdout. Edit the draft (highlights, compatibility, known issues), then use it as the release body.
 # Runs on Windows (git-bash) and Linux. Changes nothing.
@@ -15,7 +15,7 @@ slug=$(git remote get-url origin 2>/dev/null | sed -e 's#\.git$##' -e 's#.*githu
 
 list() { # list <subject-regex>: "* subject" lines of the merged changes whose type matches
   git log --first-parent --no-merges --format='%s' "$prev..HEAD" | grep -E "$1" |
-    sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/\(#([0-9]+)\)$/(#\1)/; s/^/* /' || true
+    sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/^/* /' || true
 }
 other() {
   git log --first-parent --no-merges --format='%s' "$prev..HEAD" | grep -Ev '^(feat|fix)(\([^)]*\))?!?: ' |

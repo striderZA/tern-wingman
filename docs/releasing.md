@@ -9,7 +9,7 @@ it against `SHA256SUMS`. Names and the checksum file are therefore a contract, n
 
 ## Version sources
 
-The release version `X.Y.Z` lives in exactly these places, and all must equal it at the tagged commit:
+The release version `X.Y.Z` is set in these places, and all must equal it at the tagged commit:
 
 | Source | Field |
 | --- | --- |
@@ -17,6 +17,8 @@ The release version `X.Y.Z` lives in exactly these places, and all must equal it
 | `Cargo.lock` | the workspace crates (`tern-wingman`, `tw-*`), updated by `cargo build` |
 | `plugin/plugin.toml` | `version` |
 | `plugin/host.luau` | `local VERSION` |
+
+Tests take the version from `CARGO_PKG_VERSION`, so no other file needs editing; if `sh scripts/check.sh` fails after a bump on a hard-coded old version, that is a bug to fix before releasing.
 
 The git tag is `vX.Y.Z`; the archive names, `--version` output (`tern-wingman X.Y.Z`) and the release title (`Tern Wingman X.Y.Z`)
 derive from it. `sh scripts/release-check.sh X.Y.Z` validates the sources, `package.sh` validates `--version` against the archive name.
@@ -36,8 +38,8 @@ must be built on Linux (a Linux machine, VM or WSL); Windows archives on Windows
 5. **Package** (on Windows and on Linux): `sh scripts/package.sh` → `dist/tern-wingman-X.Y.Z-windows-x64.zip` /
    `…-linux-x64.tar.gz`, each with a `.sha256`. Copy the Linux files into the same `dist/` as the Windows ones.
 6. **Join checksums**: `cd dist && cat *.sha256 > SHA256SUMS`, then `sh scripts/release-check.sh X.Y.Z --dist`
-   (names for the version, checksums match, archives hold the program, LICENSE, THIRD-PARTY-NOTICES, README.md, SHA256SUMS complete).
-   A published release should have both platform archives and `SHA256SUMS`.
+   (both platform archives present and named for the version, checksums match, archives hold the program, LICENSE, THIRD-PARTY-NOTICES, README.md, and `SHA256SUMS` is exactly their `.sha256` lines).
+   Both archives are required.
 7. **Draft the notes**: `sh scripts/release-notes.sh X.Y.Z > dist/notes.md` (previous tag is found automatically; pass one as second argument to override).
    The script fills New / Fixes / Other from the merged pull requests since the previous tag. Hand-write only the Highlights, Compatibility and
    Known issues (format: `docs/release-notes-template.md`), and delete the placeholder comments. Do not copy the lists anywhere else.
