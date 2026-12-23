@@ -148,7 +148,24 @@ pub fn marker() -> Obj {
 }
 pub fn marker_alive(m: &Value) -> bool {
     let (pid, start) = (m.i("pid"), m.t("start"));
-    pid > 0 && pid_alive(pid) && (start.is_empty() || proc_start(pid).map_or(cfg!(target_os = "macos"), |now| now == start)) // macOS: a start time `ps` will not say is unknown, not a different process (Linux and Windows keep their rule)
+    pid > 0 && pid_alive(pid) && start_matches(&start, proc_start(pid), cfg!(target_os = "macos"))
+}
+/// A recorded start time against the one read now. A start the system will not say is unknown, not a different process,
+/// on macOS only (`ps` can fail there); Linux and Windows keep their rule.
+fn start_matches(recorded: &str, now: Option<String>, unknown_is_alive: bool) -> bool {
+    recorded.is_empty() || now.map_or(unknown_is_alive, |n| n == recorded)
+}
+#[cfg(test)]
+mod marker_tests {
+    use super::*;
+    #[test]
+    fn start_identity_rule() {
+        assert!(start_matches("", None, false) && start_matches("", None, true));
+        assert!(start_matches("t1", Some("t1".into()), false) && start_matches("t1", Some("t1".into()), true));
+        assert!(!start_matches("t1", Some("t2".into()), false) && !start_matches("t1", Some("t2".into()), true));
+        assert!(!start_matches("t1", None, false), "Linux and Windows: an unreadable start is not the same process");
+        assert!(start_matches("t1", None, true), "macOS: an unreadable start is unknown, so alive");
+    }
 }
 
 // ---- locks ---------------------------------------------------------------------------------------------------------
