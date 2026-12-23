@@ -10,9 +10,9 @@ It checks Tern (version, daemon), the plugin package against the program, omp, t
 
 | Symptom | Cause and fix |
 |---|---|
-| The board block is empty, or "no `tern-wingman serve` of this home runs" | The plugin is linked but its program is not running. `tern plugin reload wingman`, then open the Wingman board from the palette again. |
+| The board block is empty, or "no `tern-wingman serve` of this home runs" | The plugin is linked but its program is not running. `tern plugin reload wingman`, then open the board again (`Ctrl+Alt+W`). |
 | `doctor` says Tern is too old, or the window half fails | Tern older than 1.0.1 lacks `cx.hosts:send`. Update Tern. |
-| The Wingman board is not in the palette | The plugin is not linked on that host. Run `tern-wingman install` again; add `--window KEY` for the window whose daemon should take it. |
+| `Ctrl+Alt+W` and the palette entry "Open Wingman board" are missing | The plugin is not linked on that host. Run `tern-wingman install` again; add `--window KEY` for the window whose daemon should take it. |
 | Windows: install worked but the window does not see it | Tern keeps one daemon for normal and one for elevated processes. Run `install` from a shell of the same elevation as the Tern window. |
 | A message to the Coordinator "waits in the queue" | No board is running to deliver it. Open the board block; see the first row. |
 | `doctor`: "No sh is found" (Windows) | Install Git for Windows, or put its `bin` on `PATH`; repo set-up and check commands run through `sh`. |

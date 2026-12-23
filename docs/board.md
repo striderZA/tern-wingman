@@ -37,11 +37,17 @@ At most `board.agents` agents (default 4) work at once; the rest queue.
 | `Alt+C`, `Alt+K`, `Alt+J` | the chat's latest message; scroll it |
 | `Alt+D` | show or hide done tasks |
 
-Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` setting.
+Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` setting, written as `name=chord` pairs separated by commas, for example:
+
+```
+tern-wingman set board.keys "chatMessage=ctrl+g, menu=f1"
+```
+
+A chord is a key (a letter, `f1` to `f12`, `up`, `enter`, `space`, …) after `ctrl`, `alt` or `shift`, joined by `+`. The names are: `up` `down` `fold` `unfold` `pageUp` `pageDown` `filter` `enter` `talk` `back` `menu` `sayYes` `sayNo` `yes` (Ctrl+L) `sendBack` (Ctrl+R) `nextAttempt` `delegate` `stop` `archive` `pin` `openLink` `settings` `putBack` `undo` `find` `free` `close` `chatMessage` `chatScrollUp` `chatScrollDown` `side` `panel` `archiveView` `byRepo` `allDone` `open`. `none` takes your chords back to the defaults. `set` accepts any name; a name that is not in this list has no effect.
 
 ## The Coordinator
 
-The Coordinator is an omp agent behind the text box (`coordinator.agent`, default `omp`; `none` turns it off). Say what you want; it adds tasks and, when you ask, starts them. A project can have its own coordinator, reached from the shell with `--project REPO` (the board has no Coordinators filter and no key on a heading to start or stop one):
+The Coordinator is an omp agent behind the text box (`coordinator.agent`, default `omp`; `none` turns it off). Say what you want; it adds tasks and, when you ask, starts them. A project can have its own coordinator: `Space` on a repo's heading talks to it and `Alt+O` goes into its tab (the board has no Coordinators filter and no key on a heading to start or stop one). `Ctrl+Alt+K` goes to the main Coordinator from anywhere in Tern. From a shell:
 
 ```
 tern-wingman coordinator                       # who it is, how it stands

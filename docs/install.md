@@ -73,6 +73,6 @@ Repositories keep their git history; `git worktree prune` clears the entries of 
 
 `scripts/check.sh` (the full check), `scripts/licenses.sh` (cargo-deny allows only MIT-compatible licences; cargo-about writes
 `THIRD-PARTY-NOTICES`), `scripts/package.sh` (the archive and its `.sha256` in `dist/`). The Rust version is pinned in
-`rust-toolchain.toml` and the build is `--locked`. The `release` workflow does the same on Windows and Linux for a `v<version>` tag
+`rust-toolchain.toml` and the build is `--locked`. GitHub Actions is currently switched off for this repository, so run the three scripts by hand. When it is on, the `release` workflow does the same on Windows and Linux for a `v<version>` tag
 and publishes the archives with a joined `SHA256SUMS`. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau`
 must be the same (a test checks it).

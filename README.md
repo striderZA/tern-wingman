@@ -21,7 +21,7 @@ Want more control? Ask for a plan first (`plan.approve`), several attempts and o
 ## Open the board in three steps
 
 1. **Install.** Unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install`. It links the plugin in Tern. You need Tern 1.0.1+, omp and git.
-2. **Open the board.** In a Tern window, open the command palette and pick the Wingman board (search "wingman"), in the folder of a git repository. This is how the board was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
+2. **Open the board.** In a Tern window on a git repository, press `Ctrl+Alt+W` (or pick "Open Wingman board" from the command palette). It opens beside the focused pane, in that pane's folder. This is how the board was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
 3. **Type what needs doing.** `Enter` has the Coordinator make it a task, `Ctrl+S` puts an agent on the one you select, and `?` shows every key.
 
 [Getting started](docs/get-started.md) has the same steps with the details; [Install, update, roll back, uninstall](docs/install.md) covers what each step touches.
@@ -56,7 +56,7 @@ sh scripts/licenses.sh           # licence check and THIRD-PARTY-NOTICES
 sh scripts/package.sh            # the archive and its checksum in dist/
 ```
 
-The Rust version is pinned in `rust-toolchain.toml`; the release is built `--locked`. The `release` workflow runs the check, licences and packaging on Windows and Linux only when a tag `vX.Y.Z` is pushed, so run `scripts/check.sh` yourself before merging. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau` must be the same. More: [install.md](docs/install.md#building-a-release).
+The Rust version is pinned in `rust-toolchain.toml`; the release is built `--locked`. The `release` workflow (`.github/workflows/release.yml`) is meant to run the check, licences and packaging on Windows and Linux when a tag `vX.Y.Z` is pushed, but GitHub Actions is currently switched off for the repository, so nothing runs automatically: run `scripts/check.sh` before merging, and run the three scripts above to build a release by hand. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau` must be the same. More: [install.md](docs/install.md#building-a-release).
 
 ## Questions
 
