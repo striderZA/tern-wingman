@@ -184,3 +184,13 @@ fn ctrl_d_on_a_task_with_no_report_or_pull_request_says_there_is_nothing_to_open
     assert!(fx.is_empty(), "nothing runs: {fx:?}");
     assert_eq!(s.msg, "This task has no report or pull request to open yet.");
 }
+
+#[test]
+fn ctrl_d_with_words_in_the_box_still_shows_the_report_and_keeps_the_words() {
+    let link = r"C:\Users\x y\reports\tern-wingman\22\report.md";
+    let mut s = with_row(finished(Some(link), None, None));
+    s.input.set_text("hello");
+    let fx = chord(&mut s, "ctrl+d");
+    assert!(matches!(fx.as_slice(), [Effect::Show { path, what }] if path == link && what == "report"), "shown with words in the box: {fx:?}");
+    assert_eq!(s.value(), "hello", "the words are kept");
+}

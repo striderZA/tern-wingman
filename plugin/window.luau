@@ -16,8 +16,8 @@ end
 -- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
 -- A timer callback gets a fresh cx; a cx is valid only during the call that received it, so none is kept for later.
 local function beat(cx)
-	tell(cx, { op = "signal", name = "window", data = {} })
 	tern.timer(2000, beat)
+	tell(cx, { op = "signal", name = "window", data = {} })
 end
 tern.on("window_start", beat)
 
@@ -69,17 +69,62 @@ end
 
 -- A report shown in Tern: an HTML page in a browser block docked beside the board (its relative assets load from its
 -- folder), anything else in a file block as a preview. Answers `show_done` with what Tern did.
--- The browser call answers later: its callback gets a fresh cx (the route's cx is dead by then), and that one answers.
+-- A browser op answers `{ ok = answer }` or `{ error = {kind, message} }`. Each callback gets the fresh cx it is given: the
+-- route's cx is dead by then, so it is never kept.
+local function answer_of(res)
+	return type(res) == "table" and res.ok or nil
+end
+local function failure(err, res)
+	local e = err or (type(res) == "table" and res.error) or nil
+	if not e then
+		return nil
+	end
+	return type(e) == "table" and tostring(e.message or e) or tostring(e)
+end
+-- Closes the browser blocks in `blocks` one after another, then calls `after` with the fresh cx of the last answer.
+local function close_all(c, blocks, i, after)
+	if i > #blocks then
+		return after(c)
+	end
+	c.browser:call({ op = "close", block = blocks[i] }):next(function(_, _, c2)
+		close_all(c2, blocks, i + 1, after)
+	end)
+end
+-- Opens the page beside the board, then hands its block back to the user, so no script keeps driving it.
+local function open_page(c, p, done)
+	c.browser:call({ op = "open", url = p.url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, c2)
+		local why = failure(err, res)
+		if why then
+			return done(c2, false, why)
+		end
+		local block = (answer_of(res) or {}).block
+		if not block then
+			return done(c2, true)
+		end
+		c2.browser:call({ op = "release", block = block }):next(function(_, _, c3)
+			done(c3, true)
+		end)
+	end)
+end
+-- A page of this address already open in a browser block is closed first: a report pressed twice shows once, not stacked
+-- beside the board until it is too narrow to read.
+local function show_page(c, p, done)
+	c.browser:call({ op = "blocks" }):next(function(res, _, c2)
+		local stale = {}
+		for _, b in ipairs((answer_of(res) or {}).blocks or {}) do
+			if b.url == p.url then
+				table.insert(stale, b.block)
+			end
+		end
+		close_all(c2, stale, 1, function(c3)
+			open_page(c3, p, done)
+		end)
+	end)
+end
+
 local function show(p, cx, done)
 	if p.html then
-		cx.browser:call({ op = "open", url = p.url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, fresh)
-			local e = err or (type(res) == "table" and res.error) or nil
-			if e then
-				done(fresh, false, type(e) == "table" and tostring(e.message or e) or tostring(e))
-			else
-				done(fresh, true)
-			end
-		end)
+		show_page(cx, p, done)
 	else
 		local ok, err = pcall(function()
 			cx:open(p.path, "preview")
