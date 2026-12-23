@@ -104,6 +104,8 @@ pub type LocalStream = std::os::unix::net::UnixStream;
 pub fn connect_local(path: &str) -> io::Result<LocalStream> { LocalStream::connect(path) }
 /// Whether a Tern socket is there: a socket file at this path.
 pub fn socket_exists(path: &str) -> bool { use std::os::unix::fs::FileTypeExt; std::fs::metadata(path).map(|m| m.file_type().is_socket()).unwrap_or(false) }
+/// Whether this process runs as root (the nearest thing to elevated here).
+pub fn elevated() -> bool { uid() == 0 }
 /// Whether a path is a program that runs: a file with an execute bit set.
 pub fn is_program(p: &Path) -> bool { use std::os::unix::fs::PermissionsExt; std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false) }
 /// A file's mode bits, as the research check records them.

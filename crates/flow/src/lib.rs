@@ -8,6 +8,7 @@ pub mod attempts;
 pub mod automations;
 pub mod coordinator;
 pub mod delegate;
+pub mod doctor;
 pub mod exec;
 pub mod finish;
 pub mod flow;

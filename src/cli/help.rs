@@ -72,5 +72,7 @@ pub const HELP: &str = r#"tern-wingman: a work board for omp on Tern
   tern-wingman sweep [--dry]                 remove what ended tasks left behind now: their temporary files, agents'
                                                 files for worktrees that are gone, old build output (docs/disk-space.md);
                                                 --dry: only say what would go
+  tern-wingman doctor                        check Tern, the plugin, omp, the home and its worktrees, disk space and leftovers;
+                                                says what to do for each problem, changes nothing; exits 1 on a problem
   tern-wingman version                       this program's version, and where it is
 "#;

@@ -16,6 +16,8 @@ mod check_progress;
 mod check_progress_rest;
 mod detached_jobs;
 mod disk_space_kept;
+mod doctor;
+mod doctor_leftovers;
 mod disk_space_sweep;
 mod gate_rest;
 mod merge;

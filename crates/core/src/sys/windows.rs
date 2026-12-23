@@ -152,6 +152,21 @@ pub fn socket_exists(path: &str) -> bool {
     let name: Vec<u16> = pipe_name(path).encode_utf16().chain(std::iter::once(0)).collect();
     unsafe { WaitNamedPipeW(name.as_ptr(), 0) != 0 || io::Error::last_os_error().raw_os_error() == Some(121) }
 }
+/// Whether this process runs elevated (an administrator's full token). Tern keeps a separate daemon for elevated
+/// processes, so which one a `tern` command reaches depends on this.
+pub fn elevated() -> bool {
+    use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    unsafe {
+        let mut token = std::ptr::null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 { return false; }
+        let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut n = 0u32;
+        let ok = GetTokenInformation(token, TokenElevation, &mut e as *mut TOKEN_ELEVATION as *mut _, std::mem::size_of::<TOKEN_ELEVATION>() as u32, &mut n) != 0;
+        CloseHandle(token);
+        ok && e.TokenIsElevated != 0
+    }
+}
 /// Whether a path is a program that runs: a file of a program's kind (Windows has no execute bit).
 pub fn is_program(p: &Path) -> bool {
     if !std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false) { return false; }
