@@ -28,7 +28,7 @@ fn shows(w: &World, id: &str, screen: &str, moved: bool) {
 fn lost_brief(title: &str) -> (World, String, String) {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
     waits(0, 0);
-    w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); }); // the brief stays a draft: enter never gets through
+    w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); s["saves"] = json!(true); }); // the brief stays a draft: enter never gets through
     let id = w.add(title);
     delegate(&id);
     tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });

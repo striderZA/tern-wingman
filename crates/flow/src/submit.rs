@@ -110,8 +110,8 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     let Ok(a) = api.agent_get(pane) else { return "wait" };
     if mark.b("busy") { if let Some(a) = &a { *mark = rest(mark, a); return "wait"; } }
     // Counters that moved alone are no proof: the conversation is read first (below) before they are believed.
-    match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::only_moved(mark, a)) => return "took", None => return "unknown", _ => {} }
-    if a.as_ref().is_some_and(|a| unconfirmed::only_moved(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
+    match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) => return "took", None => return "unknown", _ => {} }
+    if a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
     let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
@@ -182,7 +182,7 @@ pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
     }
     // Only Tern's counters moved: they are no proof (a program still starting moves them), so it waits like a text
     // that has shown nothing, and the saved conversation decides.
-    let moved = unconfirmed::only_moved(&m, a);
+    let moved = unconfirmed::counters_only(&m, a);
     match took(&m, Some(a), None) {
         Some(false) => {}
         Some(true) if moved => {}

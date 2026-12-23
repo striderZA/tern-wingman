@@ -117,8 +117,8 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
     }
     if role_of(&name) == "coordinator" { talk_write(st, pn, prompt, &step); }
     else if step.at("ends").is_object() { ends_write(st, pn, &first, prompt, &role_of(&name), &step); }
-    // A program that saves its conversation (omp) has a session file once it has taken a prompt, whatever the turn does.
-    else if let Some((file, _)) = session_of(st, pn) { session_write(&file, prompt, None, None); }
+    // `saves`: a program that saves its conversation (omp) has a session file once it has taken a prompt.
+    else if st.b("saves") { if let Some((file, _)) = session_of(st, pn) { session_write(&file, prompt, None, None); } }
     if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
