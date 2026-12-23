@@ -99,7 +99,7 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
         if status == "working" { t.put("workedAt", now()); t.del("owedTurn"); } // Tern has seen it work: an idle after this is the end of a turn, not the wait before one (state.rs)
         // What the board typed in has been taken: the agent works, or has worked since.
         if t.at("sent").b("busy") { let r = rest(t.at("sent"), a); t.put("sent", r); } // typed into a running turn: only what it does once at rest says
-        else if t.at("sent").is_object() && took(t.at("sent"), Some(a), None) == Some(true) { taken(t, a); } // on the counters' word alone, confirmed later (submit/unconfirmed.rs)
+        else if t.at("sent").is_object() && took(t.at("sent"), Some(a), None) == Some(true) && !crate::submit::unconfirmed::counters_only(t.at("sent"), a) { taken(t, a); } // work seen: taken. Counters alone are no proof (a program still starting moves them): the housekeeping pass decides (submit.rs check_sent)
         // Told "not started", and now it works: you pressed enter in its terminal yourself.
         if t.b("unsent") && status == "working" && t.s("stage") == "failed" && t.at("failure").s("stage") == "send" { t.put("unsent", Value::Null); t.put("failure", Value::Null); }
         if a.at("agent_session").b("value") { let v = a.at("agent_session").at("value").clone(); t.put("session", v); }
