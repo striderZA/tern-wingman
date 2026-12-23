@@ -157,8 +157,7 @@ fn an_agent_the_board_cannot_classify_is_checked_like_any_other() {
     tell(&id, "FOLLOW UP");
     assert!(task(&id).b("sent"));
     for _ in 0..2 { pass(&w); settle(&id); }
-    // One enter for the first prompt (counters moved with nothing to read: it may be a draft), one for the follow-up.
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 2);
+    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 1);
     assert_eq!(said_times(&w, &id, "FOLLOW UP"), 1);
     assert!(the_agent(&w, &id).at("box").is_null() && !task(&id).b("sent"));
     // And when no enter gets through: not started, with the text for retry.

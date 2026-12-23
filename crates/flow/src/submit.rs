@@ -111,14 +111,12 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     if mark.b("busy") { if let Some(a) = &a { *mark = rest(mark, a); return "wait"; } }
     // Counters that moved alone are no proof: the conversation is read first (below) before they are believed.
     match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::only_moved(mark, a)) => return "took", None => return "unknown", _ => {} }
+    if a.as_ref().is_some_and(|a| unconfirmed::only_moved(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
     let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
-    // Counters moved, Tern never saw work or a finished turn, and nothing can be read (a fresh omp writes no session file
-    // until it has a prompt): the text may be a draft. One enter is pressed (it does nothing to an empty box); counters that move after it are its doing.
-    let unproven = proof.is_none() && a.as_ref().is_some_and(|a| !working(a) && a.at("completion_seq") == mark.at("comp"));
-    if took(mark, a.as_ref(), proof) == Some(true) && !(unproven && mark.i("tries") == 0) { return "took"; }
-    if mark.i("tries") >= TRIES { return if unproven { "unknown" } else { "lost" }; }
+    if took(mark, a.as_ref(), proof) == Some(true) { return "took"; }
+    if mark.i("tries") >= TRIES { return "lost"; }
     if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
     let _ = api.agent_keys(pane, &["enter"]);
     "pressed"
@@ -190,12 +188,12 @@ pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
         Some(true) if moved => {}
         _ => return clear(),
     }
+    if moved && said() == Some(true) { return clear(); } // its saved conversation holds the words: no waiting
     let pressed = if m.b("pressedAt") { m.i("pressedAt") } else { m.i("at") };
     if now() - pressed < wait_ms(Some(&m)) { return; }
     let proof = said();
-    let unproven = moved && proof.is_none() && a.at("completion_seq") == m.at("comp");
-    if took(&m, Some(a), proof) == Some(true) && !(unproven && m.i("tries") == 0) {
-        // Counters alone, nothing to read and enter pressed once already: a light mark is kept to confirm it (submit/unconfirmed.rs).
+    if took(&m, Some(a), proof) == Some(true) {
+        // Counters alone and nothing to read: a light mark is kept to confirm it (submit/unconfirmed.rs).
         if moved && proof.is_none() { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } unconfirmed::taken(c, a); Ok(Change::Write) }); return; }
         return clear();
     }
@@ -273,23 +271,5 @@ mod tests {
         assert_eq!(look(&Tern::new(None), "p1", &mut m, Some(&yes)), "took");
         crate::tern::cli::set_fake(None);
         assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.keys")));
-    }
-    #[test]
-    fn a_fresh_agent_with_no_session_file_still_gets_enter() {
-        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") });
-        crate::tern::cli::set_fake(Some(fake.clone()));
-        let api = Tern::new(None);
-        let mut m = mark();
-        let unreadable = || None; // omp writes no session file until it has a prompt
-        let mut seen = vec![];
-        for _ in 0..6 {
-            let r = look(&api, "p1", &mut m, Some(&unreadable));
-            seen.push(r);
-            if r == "unknown" || r == "took" { break; }
-            m.as_object_mut().unwrap().insert("pressedAt".into(), json!(1));
-        }
-        crate::tern::cli::set_fake(None);
-        assert_eq!(seen, ["pressed", "took"]);
-        assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.prompt") || o.starts_with("pane.send_text")));
     }
 }
