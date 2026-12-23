@@ -148,7 +148,7 @@ pub fn marker() -> Obj {
 }
 pub fn marker_alive(m: &Value) -> bool {
     let (pid, start) = (m.i("pid"), m.t("start"));
-    pid > 0 && pid_alive(pid) && (start.is_empty() || proc_start(pid).map_or(true, |now| now == start)) // a start time the system will not say is unknown, not a different process
+    pid > 0 && pid_alive(pid) && (start.is_empty() || proc_start(pid).map_or(cfg!(target_os = "macos"), |now| now == start)) // macOS: a start time `ps` will not say is unknown, not a different process (Linux and Windows keep their rule)
 }
 
 // ---- locks ---------------------------------------------------------------------------------------------------------
