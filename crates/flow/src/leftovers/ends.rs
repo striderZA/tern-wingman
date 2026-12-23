@@ -111,6 +111,8 @@ pub fn end_started(t: &Obj, api: &Tern, agent: Option<&str>, closing: bool) -> (
     let own = super::procs::own_line();
     let launched: Vec<i32> = match (&s.tree, agent) { (Some(tr), Some(_)) => tr.launched.iter().map(|p| *p as i32).filter(|p| !own.contains(p)).collect(), _ => vec![] };
     let mut loose = std::mem::take(&mut s.loose);
+    // Where the system cannot say what runs from a folder, an empty list proves nothing: it is named, and cleanup keeps the folders (cleanup.rs, leftovers::remove).
+    if !super::procs::folders_known() { out.left.push("what runs from its folders, as this system does not say".into()); }
     if let Some(why) = s.unsaid {
         // A clean-up closes the tab (`closing`), and with it an agent Tern reports at rest and whatever it left (`pane.children`,
         // see tern/ops.rs): nothing to say about its terminal. A stop keeps the tab, so what runs there stays unsaid.

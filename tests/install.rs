@@ -27,7 +27,18 @@ fn archive(into: &Path, name: &str) -> PathBuf {
 
 #[test]
 fn a_release_is_named_listed_and_checked() {
-    assert!(fetch::asset("0.1.0").starts_with("tern-wingman-0.1.0-") && (fetch::asset("0.1.0").ends_with(".zip") || fetch::asset("0.1.0").ends_with(".tar.gz")));
+    for (os, arch, want) in [("windows", "x86_64", "windows-x64"), ("linux", "x86_64", "linux-x64"), ("macos", "aarch64", "macos-arm64"), ("macos", "x86_64", "macos-x64")] {
+        assert_eq!(fetch::target_of(os, arch), Some(want));
+    }
+    // An unreleased combination is refused, never answered with another platform's archive.
+    for (os, arch) in [("linux", "aarch64"), ("windows", "aarch64"), ("macos", "x86"), ("freebsd", "x86_64"), ("macos", "")] {
+        assert_eq!(fetch::target_of(os, arch), None, "{os} {arch}");
+    }
+    assert_eq!(fetch::asset_for("0.1.0", "windows-x64"), "tern-wingman-0.1.0-windows-x64.zip");
+    assert_eq!(fetch::asset_for("0.1.0", "linux-x64"), "tern-wingman-0.1.0-linux-x64.tar.gz");
+    assert_eq!(fetch::asset_for("0.1.0", "macos-arm64"), "tern-wingman-0.1.0-macos-arm64.tar.gz");
+    assert_eq!(fetch::asset_for("0.1.0", "macos-x64"), "tern-wingman-0.1.0-macos-x64.tar.gz");
+    assert!(fetch::asset("0.1.0").map(|a| a.starts_with("tern-wingman-0.1.0-")).unwrap_or(true));
     let sums = "AAA  other.zip\nabc123 *tern-wingman-0.1.0-linux-x64.tar.gz\n";
     assert_eq!(fetch::listed(sums, "tern-wingman-0.1.0-linux-x64.tar.gz").as_deref(), Some("abc123"));
     assert_eq!(fetch::listed(sums, "missing.zip"), None);

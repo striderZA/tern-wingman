@@ -9,10 +9,28 @@ use std::process::{Command, Stdio};
 
 /// The GitHub repository releases come from (`--repo` names another).
 pub const REPO: &str = "striderZA/tern-wingman";
-/// The platform as a release names it.
-pub fn target() -> &'static str { if cfg!(windows) { "windows-x64" } else { "linux-x64" } }
+/// The platform a release names for an operating system and an architecture (`std::env::consts::{OS, ARCH}`), or None
+/// where no release is made: `windows-x64`, `linux-x64`, `macos-arm64`, `macos-x64`.
+pub fn target_of(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("windows", "x86_64") => Some("windows-x64"),
+        ("linux", "x86_64") => Some("linux-x64"),
+        ("macos", "aarch64") => Some("macos-arm64"),
+        ("macos", "x86_64") => Some("macos-x64"),
+        _ => None,
+    }
+}
+/// The platform as a release names it, for the machine this runs on.
+pub fn target() -> Res<&'static str> {
+    match target_of(std::env::consts::OS, std::env::consts::ARCH) {
+        Some(t) => Ok(t),
+        None => fail!("no release is made for {} on {}: build it from source, or give the archive with --archive", std::env::consts::OS, std::env::consts::ARCH),
+    }
+}
+/// The archive of a release for a platform of `target_of`.
+pub fn asset_for(version: &str, target: &str) -> String { format!("tern-wingman-{version}-{target}.{}", if target.starts_with("windows") { "zip" } else { "tar.gz" }) }
 /// The archive of a release for this platform.
-pub fn asset(version: &str) -> String { format!("tern-wingman-{version}-{}.{}", target(), if cfg!(windows) { "zip" } else { "tar.gz" }) }
+pub fn asset(version: &str) -> Res<String> { Ok(asset_for(version, target()?)) }
 /// The checksum list every release carries: `<sha256>  <file>` a line.
 pub const SUMS: &str = "SHA256SUMS";
 
@@ -47,7 +65,7 @@ pub fn latest(repo: &str) -> Res<String> {
 }
 /// The release's archive and checksum list, downloaded into `dir`; the archive is verified against the list.
 pub fn download(repo: &str, version: &str, dir: &Path) -> Res<PathBuf> {
-    let name = asset(version);
+    let name = asset(version)?;
     gh_run(&["release", "download", &format!("v{version}"), "--repo", repo, "--pattern", &name, "--pattern", SUMS, "--dir", &dir.display().to_string(), "--clobber"])?;
     let sums = std::fs::read_to_string(dir.join(SUMS)).unwrap_or_default();
     let Some(hex) = listed(&sums, &name) else { fail!("{SUMS} of release v{version} does not list {name}: it is not kept") };

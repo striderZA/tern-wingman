@@ -151,6 +151,7 @@ pub fn cleanup_with(t: &Task, o: Opts) -> Cleanup {
         if in_use() { return used(); }
         if !flow::git::dirty(Path::new(wt)).is_empty() { return keep(format!("{wt_short} (uncommitted changes)")); }
         if moved() { return keep(format!("{wt_short} (new work arrived during clean-up)")); }
+        if !crate::leftovers::procs::folders_known() { return keep(format!("{wt_short} (this system does not say what runs from it)")); }
         ends = super::cleanup_ends::before_removal(t); // what it left running from its folders goes first
         // Its space closes first: a checkout with a terminal open in it is not removed under that terminal.
         if let (Some(_), true) = (&api, link.b("ownsWorkspace")) { if !close_space() { return Cleanup { ends, ..stuck() }; } }
