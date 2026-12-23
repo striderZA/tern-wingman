@@ -28,16 +28,14 @@ fn shows(w: &World, id: &str, screen: &str, moved: bool) {
 fn lost_brief(title: &str) -> (World, String, String) {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
     waits(0, 0);
-    w.patch(|s| s["swallow"] = json!(1));
+    w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); s["saves"] = json!(true); }); // the brief stays a draft: enter never gets through
     let id = w.add(title);
     delegate(&id);
     tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
     let typed = task(&id).at("sent").t("text");
     assert!(!typed.is_empty());
     shows(&w, &id, EMPTY_BOX, true);
-    pass(&w);
-    let c = task(&id);
-    assert!(c.at("sent").is_null() && c.at("unconfirmed").is_object() && c.s("stage") == "working", "{}", c.at("sent"));
+    assert!(task(&id).at("sent").is_object(), "the text stands as sent until something proves it taken");
     (w, id, typed)
 }
 
@@ -110,23 +108,15 @@ fn an_agent_that_never_starts_is_shown_as_not_started_and_retry_starts_it_again_
 }
 
 #[test]
-fn a_brief_that_never_reached_the_agent_is_not_started_once_the_bound_passes_though_its_state_counters_moved() {
+fn a_draft_a_fresh_omp_never_submitted_gets_enter_a_bounded_number_of_times_and_is_then_not_started() {
+    // Tern's counters moved as omp drew its screen, and omp has no session file: nothing proves the text taken.
     let (w, id, typed) = lost_brief("Never reached");
-    let enters = count(&w, r"^agent send-keys .* enter$");
-    tw_flow::clock::set(Some(task(&id).at("unconfirmed").i("seen")));
-    for _ in 0..3 { pass(&w); }
-    tw_flow::clock::advance(180_000 - 1);
-    pass(&w);
-    assert_eq!((task(&id).t("stage"), task(&id).at("unconfirmed").is_object()), ("working".into(), true), "not before the bound");
-    tw_flow::clock::advance(1);
-    pass(&w);
+    for _ in 0..(TRIES + 3) { pass(&w); }
     let c = task(&id);
     assert_eq!((c.t("stage"), row(&id).t("note"), c.at("failure").t("stage")), ("failed".into(), NOT_STARTED.to_string(), "send".into()));
-    assert_eq!((c.at("unsent").t("text"), c.at("unsent").b("typed"), c.at("unconfirmed").is_null()), (typed, true, true));
-    let d = c.at("failure").t("detail");
-    assert!(d.contains("never reached the agent") && d.ends_with("The last lines of its terminal:\nClaude Code v2.1.296\n╭──────────────────────────────╮\n│ >                            │\n╰──────────────────────────────╯\n  ? for shortcuts"), "{d}");
-    assert!(!c.at("failure").s("next").contains("agent prompt"));
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), enters, "no more enters into an empty box");
+    assert_eq!((c.at("unsent").t("text"), c.at("unsent").b("typed")), (typed, true));
+    assert_eq!(count(&w, r"^agent send-keys .* enter$"), TRIES as usize, "enter, a bounded number of times, and never the text again");
+    assert_eq!(count(&w, r"^agent prompt"), 1);
     tw_flow::clock::set(None);
     tw_flow::actions::finish_line::retry(&id).unwrap();
     settle(&id);
@@ -143,7 +133,7 @@ fn a_start_whose_saved_conversation_holds_the_brief_is_not_failed_though_only_th
     std::fs::write(&file, format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": typed }, "timestamp": tw_flow::clock::iso(tw_flow::clock::now()) }))).unwrap();
     tw_flow::store::tasks::patch(&id, |t| { t.put("transcript", file.display().to_string()); }).unwrap();
     pass(&w);
-    assert!(task(&id).at("unconfirmed").is_null(), "its saved conversation proves it took the text");
+    assert!(task(&id).at("unconfirmed").is_null() && !task(&id).b("sent"), "its saved conversation proves it took the text");
     tw_flow::clock::set(Some(tw_flow::clock::now() + 600_000));
     for _ in 0..2 { pass(&w); }
     let c = task(&id);

@@ -99,6 +99,9 @@ pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool>
     if mark.b("busy") { return None; }
     if mark.b("term") && a.b("terminal_id") && a.at("terminal_id") != mark.at("term") { return None; } // Tern restarted
     if said == Some(true) || working(a) { return Some(true); }
+    // A readable conversation without the words vetoes Tern's state counters: a program still starting moves them
+    // without ever taking the text (a draft left in its box). Only a finished turn (completion) still counts.
+    if said == Some(false) { return Some(a.at("completion_seq") != mark.at("comp")); }
     Some(a.at("state_change_seq") != mark.at("seq") || a.at("completion_seq") != mark.at("comp"))
 }
 /// One look at a prompt typed a while ago, for a sender that keeps the mark itself (the reviewer, the Coordinator):
@@ -106,7 +109,9 @@ pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool>
 pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
     let Ok(a) = api.agent_get(pane) else { return "wait" };
     if mark.b("busy") { if let Some(a) = &a { *mark = rest(mark, a); return "wait"; } }
-    match took(mark, a.as_ref(), None) { Some(true) => return "took", None => return "unknown", Some(false) => {} }
+    // Counters that moved alone are no proof: the conversation is read first (below) before they are believed.
+    match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) => return "took", None => return "unknown", _ => {} }
+    if a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
     let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
@@ -175,15 +180,23 @@ pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
         if at_rest(a) { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } let r = rest(c.at("sent"), a); c.put("sent", r); Ok(Change::Write) }); }
         return;
     }
+    // Only Tern's counters moved: they are no proof (a program still starting moves them), so it waits like a text
+    // that has shown nothing, and the saved conversation decides.
+    let moved = unconfirmed::counters_only(&m, a);
     match took(&m, Some(a), None) {
         Some(false) => {}
-        // Only Tern's counters moved: a light mark is kept to confirm it (submit/unconfirmed.rs).
-        Some(true) if unconfirmed::only_moved(&m, a) => { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } unconfirmed::taken(c, a); Ok(Change::Write) }); return; }
+        Some(true) if moved => {}
         _ => return clear(),
     }
+    if moved && said() == Some(true) { return clear(); } // its saved conversation holds the words: no waiting
     let pressed = if m.b("pressedAt") { m.i("pressedAt") } else { m.i("at") };
     if now() - pressed < wait_ms(Some(&m)) { return; }
-    if took(&m, Some(a), said()) == Some(true) { return clear(); }
+    let proof = said();
+    if took(&m, Some(a), proof) == Some(true) {
+        // Counters alone and nothing to read: a light mark is kept to confirm it (submit/unconfirmed.rs).
+        if moved && proof.is_none() { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } unconfirmed::taken(c, a); Ok(Change::Write) }); return; }
+        return clear();
+    }
     if m.i("tries") < TRIES {
         // Counted before the key goes out: a pass that dies here presses once less, never without end.
         let mut go = false;
@@ -200,4 +213,63 @@ pub fn took_after_all(t: &Task) -> Option<bool> {
     if !u.is_object() { return None; }
     let since = if u.b("typed") { u.i("at") } else { (if u.b("at") { u.i("at") } else { i64::MAX }).min(t.i("startedAgentAt")) };
     said_to(t.s("agent"), t.so("transcript").map(Path::new), t.s("session"), &cwd_of(t), u.s("text"), since)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn mark() -> Value { json!({ "at": 1, "seq": 5, "comp": 2, "term": "t1", "tries": 0, "busy": false }) }
+    fn agent(seq: i64, comp: i64, status: &str) -> Value { json!({ "agent_status": status, "state_change_seq": seq, "completion_seq": comp, "terminal_id": "t1" }) }
+    #[test]
+    fn startup_counters_alone_with_no_words_in_the_conversation_are_not_taken() {
+        // omp still drawing its screen moves state_change_seq; the text sits as a draft (issue #13).
+        let a = agent(6, 2, "idle");
+        assert_eq!(took(&mark(), Some(&a), Some(false)), Some(false));
+        assert_eq!(took(&mark(), Some(&a), None), Some(true)); // nothing readable: the counters keep their word
+        assert!(unconfirmed::only_moved(&mark(), &a));
+    }
+    #[test]
+    fn real_proof_still_counts() {
+        assert_eq!(took(&mark(), Some(&agent(6, 2, "idle")), Some(true)), Some(true));
+        assert_eq!(took(&mark(), Some(&agent(6, 2, "working")), Some(false)), Some(true));
+        assert_eq!(took(&mark(), Some(&agent(7, 3, "idle")), Some(false)), Some(true)); // a turn finished
+        assert_eq!(took(&mark(), Some(&agent(5, 2, "idle")), Some(false)), Some(false));
+    }
+    struct Fake { ops: std::cell::RefCell<Vec<String>>, agent: Value }
+    impl crate::tern::cli::Peer for Fake {
+        fn answer(&self, op: &str, _args: &[String], input: &str) -> crate::tern::cli::TernRes<Value> {
+            self.ops.borrow_mut().push(format!("{op} {input}"));
+            Ok(if op == "agent.get" { json!({ "agent": self.agent }) } else { json!({}) })
+        }
+    }
+    #[test]
+    fn a_draft_after_startup_gets_enter_only_never_the_text_again_and_then_fails_explicitly() {
+        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") }); // counters moved, never worked
+        crate::tern::cli::set_fake(Some(fake.clone()));
+        let api = Tern::new(None);
+        let mut m = mark();
+        let none = || Some(false); // conversation readable, words not in it
+        let mut seen = vec![];
+        for _ in 0..6 {
+            let r = look(&api, "p1", &mut m, Some(&none));
+            seen.push(r);
+            if r == "lost" { break; }
+            m.as_object_mut().unwrap().insert("pressedAt".into(), json!(1)); // the wait has run out
+        }
+        crate::tern::cli::set_fake(None);
+        assert_eq!(seen, ["pressed", "pressed", "pressed", "lost"]);
+        let ops = fake.ops.borrow();
+        assert_eq!(ops.iter().filter(|o| o.starts_with("agent.keys") && o.contains("enter")).count(), 3);
+        assert!(!ops.iter().any(|o| o.starts_with("agent.prompt") || o.starts_with("pane.send_text")), "the text is never typed again: {ops:?}");
+    }
+    #[test]
+    fn a_text_the_conversation_shows_is_taken_without_any_key() {
+        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") });
+        crate::tern::cli::set_fake(Some(fake.clone()));
+        let mut m = mark();
+        let yes = || Some(true);
+        assert_eq!(look(&Tern::new(None), "p1", &mut m, Some(&yes)), "took");
+        crate::tern::cli::set_fake(None);
+        assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.keys")));
+    }
 }

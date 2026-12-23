@@ -14,6 +14,8 @@ use crate::store::tasks::{update_wait, Change, Task};
 fn bound_ms() -> i64 { super::ms("TERN_WINGMAN_CONFIRM_MS", 180_000) }
 /// Only Tern's counters moved since the text was typed: no work seen, nothing read.
 pub fn only_moved(m: &Value, a: &Value) -> bool { !working(a) && took(m, Some(a), None) == Some(true) }
+/// Only the state counter moved: no work seen and no turn finished. A program still starting moves it without taking the text.
+pub fn counters_only(m: &Value, a: &Value) -> bool { only_moved(m, a) && a.at("completion_seq") == m.at("comp") }
 /// What was typed is taken: `sent` goes. Taken on the counters' word alone, a light mark stays, to be confirmed.
 pub fn taken(c: &mut Task, a: &Value) {
     let m = c.at("sent").clone();
