@@ -17,7 +17,7 @@ pub mod tone;
 use crate::board::state::State;
 use crate::json::*;
 use crate::shown::states::group_of;
-use tern_sdk::ui::{self, Actions, Bound, Extent, Node, View};
+use tern_sdk::ui::{self, Actions, Extent, Node, View};
 
 /// A button that sends its action by name, with the key that does the same drawn on it.
 pub(crate) fn button(label: &str, act: &str, variant: &str, key: &str) -> ui::Button<()> {
@@ -45,7 +45,7 @@ fn list_page(s: &State) -> Node<()> {
     let card = if s.side { side(s) } else { None };
     let mut body = ui::split().key("body").variant(ui::SplitVariant::Gutter).grow(1.0);
     body = match card {
-        Some(c) if wide => body.dir(ui::SplitDir::Row).sizes(vec![0.62, 0.38]).min(vec![Some(Extent::Ch(36.0)), Some(Extent::Ch(44.0))]).child(list::table(s)).child(c),
+        Some(c) if wide => body.dir(ui::SplitDir::Row).sizes(vec![0.68, 0.32]).min(vec![Some(Extent::Ch(36.0)), Some(Extent::Ch(38.0))]).child(list::table(s)).child(c),
         Some(c) => body.dir(ui::SplitDir::Col).sizes(vec![0.6, 0.4]).min(vec![Some(Extent::Lines(6.0)), Some(Extent::Lines(8.0))]).child(list::table(s)).child(c),
         None => body.child(list::table(s)),
     };

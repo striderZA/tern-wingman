@@ -94,7 +94,7 @@
                 {
                   "id": "n",
                   "head": "#",
-                  "priority": 4.5,
+                  "priority": 4.0,
                   "mono": true
                 },
                 {
@@ -106,29 +106,29 @@
                 {
                   "id": "says",
                   "head": "Status",
-                  "priority": 3.0,
+                  "priority": 8.0,
                   "grow": 3.0
                 },
                 {
                   "id": "stage",
                   "head": "Stage",
-                  "priority": 8.0
+                  "priority": 6.5
                 },
                 {
                   "id": "done",
                   "head": "Progress",
-                  "priority": 4.0
+                  "priority": 3.0
                 },
                 {
                   "id": "rev",
                   "head": "R",
-                  "priority": 1.0,
+                  "priority": 2.0,
                   "mono": true
                 },
                 {
                   "id": "pr",
                   "head": "PR",
-                  "priority": 1.0,
+                  "priority": 5.0,
                   "mono": true
                 },
                 {
