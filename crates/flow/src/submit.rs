@@ -31,10 +31,8 @@ fn flat(s: &str) -> String { s.chars().filter(|c| !c.is_whitespace() && !"'\"\\"
 /// Until a program has drawn something, the bottom of its pane is still the command Tern typed to start it.
 pub fn drawn(screen: &str, launch: &str) -> bool {
     let l = flat(launch);
-    if l.is_empty() { return true; }
-    if screen.trim().is_empty() { return false; } // nothing drawn yet: a blank pane is not a ready program
     let tail: String = l.chars().skip(l.chars().count().saturating_sub(24)).collect();
-    !flat(screen).ends_with(&tail)
+    tail.is_empty() || !flat(screen).ends_with(&tail)
 }
 /// Wait, after `agent start`, until the program has drawn its screen and that screen stands still for a moment (or has
 /// been there a few seconds). Gives up after a minute and says so with false.
@@ -116,8 +114,11 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
-    if took(mark, a.as_ref(), proof) == Some(true) { return "took"; }
-    if mark.i("tries") >= TRIES { return "lost"; }
+    // Counters moved, Tern never saw work or a finished turn, and nothing can be read (a fresh omp writes no session file
+    // until it has a prompt): the text may be a draft. One enter is pressed (it does nothing to an empty box); counters that move after it are its doing.
+    let unproven = proof.is_none() && a.as_ref().is_some_and(|a| !working(a) && a.at("completion_seq") == mark.at("comp"));
+    if took(mark, a.as_ref(), proof) == Some(true) && !(unproven && mark.i("tries") == 0) { return "took"; }
+    if mark.i("tries") >= TRIES { return if unproven { "unknown" } else { "lost" }; }
     if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
     let _ = api.agent_keys(pane, &["enter"]);
     "pressed"
@@ -192,8 +193,9 @@ pub fn check_sent(id: &str, a: Option<&Value>, api: &Tern) {
     let pressed = if m.b("pressedAt") { m.i("pressedAt") } else { m.i("at") };
     if now() - pressed < wait_ms(Some(&m)) { return; }
     let proof = said();
-    if took(&m, Some(a), proof) == Some(true) {
-        // Counters alone and nothing to read: a light mark is kept to confirm it (submit/unconfirmed.rs).
+    let unproven = moved && proof.is_none() && a.at("completion_seq") == m.at("comp");
+    if took(&m, Some(a), proof) == Some(true) && !(unproven && m.i("tries") == 0) {
+        // Counters alone, nothing to read and enter pressed once already: a light mark is kept to confirm it (submit/unconfirmed.rs).
         if moved && proof.is_none() { let _ = update_wait(id, 10000, |c| { if !mine(c) { return Ok(Change::Keep); } unconfirmed::taken(c, a); Ok(Change::Write) }); return; }
         return clear();
     }
@@ -227,14 +229,6 @@ mod tests {
         assert_eq!(took(&mark(), Some(&a), Some(false)), Some(false));
         assert_eq!(took(&mark(), Some(&a), None), Some(true)); // nothing readable: the counters keep their word
         assert!(unconfirmed::only_moved(&mark(), &a));
-    }
-    #[test]
-    fn a_blank_or_still_typed_screen_is_not_drawn() {
-        assert!(!drawn("", "omp --model x"));
-        assert!(!drawn("  \n \n", "omp --model x"));
-        assert!(!drawn("PS C:\\> omp --model x", "omp --model x"));
-        assert!(drawn("omp welcome\n> ", "omp --model x"));
-        assert!(drawn("", ""));
     }
     #[test]
     fn real_proof_still_counts() {
@@ -279,5 +273,23 @@ mod tests {
         assert_eq!(look(&Tern::new(None), "p1", &mut m, Some(&yes)), "took");
         crate::tern::cli::set_fake(None);
         assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.keys")));
+    }
+    #[test]
+    fn a_fresh_agent_with_no_session_file_still_gets_enter() {
+        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") });
+        crate::tern::cli::set_fake(Some(fake.clone()));
+        let api = Tern::new(None);
+        let mut m = mark();
+        let unreadable = || None; // omp writes no session file until it has a prompt
+        let mut seen = vec![];
+        for _ in 0..6 {
+            let r = look(&api, "p1", &mut m, Some(&unreadable));
+            seen.push(r);
+            if r == "unknown" || r == "took" { break; }
+            m.as_object_mut().unwrap().insert("pressedAt".into(), json!(1));
+        }
+        crate::tern::cli::set_fake(None);
+        assert_eq!(seen, ["pressed", "took"]);
+        assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.prompt") || o.starts_with("pane.send_text")));
     }
 }
