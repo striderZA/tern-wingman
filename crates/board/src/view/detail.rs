@@ -123,6 +123,11 @@ pub fn card(s: &State, r: &Obj, full: bool) -> Node<()> {
     let mut c = ui::card().key("detail").tone(tn).head(title).meta(if r.b("archivedAt") { "archived".to_string() } else { standing(r) });
     if let Some(a) = all.first().filter(|a| a.variant == "primary") { c = c.end(act_button(a, true)); }
     if let Some(a) = alert(s, r) { c = c.child(a); }
+    // The buttons come first: below a long description or the settings of the whole page they would be out of reach.
+    let mut bar = ui::row().key("bar").gap("sm").wrap(true);
+    for a in all.iter().skip(usize::from(all.first().is_some_and(|a| a.variant == "primary"))) { bar = bar.child(act_button(a, false)); }
+    if !full { bar = bar.child(button("Whole task", "k:panel", "quiet", "alt+t")); }
+    c = c.child(bar);
     c = c.child(facts(s, r, full));
     let said = r.t("said");
     let desc = clean(r.s("description"));
@@ -130,10 +135,6 @@ pub fn card(s: &State, r: &Obj, full: bool) -> Node<()> {
     for n in reviews(r, full) { c = c.child(n); }
     if !said.trim().is_empty() && crate::board::update::actions::has_agent(r) { c = c.child(ui::col().key("said").gap("xs").child(ui::text(tern_sdk::spans![ui::span(if under_review(r) { "The reviewer says" } else { "The agent said" }).style("strong")]).key("said-head")).child(ui::md(said).key("said-md"))); }
     if full { if let Some(n) = settings(r) { c = c.child(n); } }
-    let mut bar = ui::row().key("bar").gap("sm").wrap(true);
-    for a in all.iter().skip(usize::from(all.first().is_some_and(|a| a.variant == "primary"))) { bar = bar.child(act_button(a, false)); }
-    if !full { bar = bar.child(button("Whole task", "k:panel", "quiet", "alt+t")); }
-    c = c.child(bar);
     let c = if full { c.max(Bound::w(Extent::Ch(110.0))) } else { c.min(Bound::w(Extent::Ch(44.0))).max(Bound::w(Extent::Ch(56.0))) };
     c.into()
 }
