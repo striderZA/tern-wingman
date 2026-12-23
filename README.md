@@ -22,7 +22,7 @@ Want more control? Ask for a plan first (`plan.approve`), several attempts and o
 
 ## Open the board in three steps
 
-1. **Install.** Unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install`. It links the plugin in Tern. You need Tern 1.0.1+, omp and git.
+1. **Install.** Linux: `curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh`. Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"`. Or unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install`. It links the plugin in Tern. You need Tern 1.0.1+, omp and git.
 2. **Open the board.** In a Tern window on a git repository, press `Ctrl+Alt+W` (or pick "Open Wingman board" from the command palette). It opens beside the focused pane, in that pane's folder. This is how the board was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
 3. **Type what needs doing.** `Enter` has the Coordinator make it a task, `Ctrl+S` puts an agent on the one you select, and `?` shows every key.
 

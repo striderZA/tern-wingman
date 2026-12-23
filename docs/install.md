@@ -12,8 +12,27 @@ Needs: Tern 1.0.1 or newer (older Terns, such as 0.9.60, lack `cx.hosts:send`, w
 
 ## Install
 
-Unpack the archive for your platform (`tern-wingman-<version>-windows-x64.zip` or `…-linux-x64.tar.gz`) and run, from the
-unpacked folder:
+Install the newest release with one command:
+
+Linux:
+
+```
+curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
+```
+
+The scripts download the release archive and `SHA256SUMS`, verify the checksum, unpack the archive, and run its
+`tern-wingman install`. `--version X.Y.Z` (Linux) or `-Version X.Y.Z` (Windows) pins a release; `--window KEY` /
+`-Window KEY` and `--no-link` / `-NoLink` are passed to `tern-wingman install`, and `--dry-run` / `-DryRun` downloads and
+verifies without installing.
+
+Or download the archive for your platform (`tern-wingman-<version>-windows-x64.zip` or `…-linux-x64.tar.gz`) from the
+[releases](https://github.com/striderZA/tern-wingman/releases), unpack it and run, from the unpacked folder:
 
 ```
 tern-wingman install
@@ -74,5 +93,5 @@ Repositories keep their git history; `git worktree prune` clears the entries of 
 `scripts/check.sh` (the full check), `scripts/licenses.sh` (cargo-deny allows only MIT-compatible licences; cargo-about writes
 `THIRD-PARTY-NOTICES`), `scripts/package.sh` (the archive and its `.sha256` in `dist/`). The Rust version is pinned in
 `rust-toolchain.toml` and the build is `--locked`. GitHub Actions is currently switched off for this repository, so run the three scripts by hand. When it is on, the `release` workflow does the same on Windows and Linux for a `v<version>` tag
-and publishes the archives with a joined `SHA256SUMS`. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau`
+and publishes the archives and install scripts with a joined `SHA256SUMS`. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau`
 must be the same (a test checks it).
