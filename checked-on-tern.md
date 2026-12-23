@@ -180,8 +180,8 @@ Windows 11, Tern **1.0.2** (the installed one; the user's updater replaced 0.9.6
 | 2 add, delegate | **verified**: task added (CLI, shown live), delegated with the board's button; tab `repo/1 …`, worktree under the scratch home, branch `tw/1-…`, omp took the prompt (`a6.png`) |
 | 3 finish line | **verified**: commit, check, omp review "Pass", ready to approve within about 2 minutes |
 | 4 approve | **verified**: confirm dialog, `origin/develop` has the commit; branch and registered worktree gone, the agent tab gone. The emptied worktree folder remained (an omp process of the agent still had it) |
-| 5 board pane closed during the wait | **verified**: `serve` pid unchanged, state unchanged, board reopened from the palette |
-| 6 window killed and reopened | **verified**: same `serve`, same state (`b2.png`) |
+| 5 board pane closed (during the approval wait, not mid-turn) | **verified**: `serve` pid unchanged, state unchanged, board reopened from the palette |
+| 6 window killed and reopened (during the approval wait) | **verified**: same `serve`, same state (`b2.png`) |
 | 7 daemon and window killed while omp works | **partial**: Tern restored the panes (`restoring daemon panes`), the `reopen` filter ran, `serve` was spawned again, omp was resumed once (one `session_activation`, no second run). **Not verified: the continue.** In two runs (tasks 2 and 3) omp sat at its prompt after the resume with an aborted turn, and the board kept the task at "working" for more than 4 minutes without sending the cut-off "continue" (`finish/cut_off.rs`); it ran on 1.0.1 in the earlier proof. Cause not found in this run |
 | 8 isolation | `~/.herdr-wingman`: only the live herdr-wingman board's own `keeper.json` and `sidebar.json` changed |
 
