@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Install and setup docs
+    url: https://github.com/striderZA/tern-wingman/blob/main/docs/install.md
+    about: Check the install guide and run `tern-wingman doctor` before filing.
