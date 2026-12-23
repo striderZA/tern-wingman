@@ -14,14 +14,17 @@ local function tell(cx, data)
 end
 
 -- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
+-- A timer callback gets a fresh cx; a cx is valid only during the call that received it, so none is kept for later.
 local function beat(cx)
 	tell(cx, { op = "signal", name = "window", data = {} })
 	tern.timer(2000, beat)
 end
 tern.on("window_start", beat)
 
-tern.on("focus", function(ev, _cx)
+tern.on("focus", function(ev, cx)
 	focused = ev.pane
+	-- A focus change is also a sign that the window is there: the host hears it now, not after the next beat.
+	tell(cx, { op = "signal", name = "window", data = {} })
 end)
 
 tern.on("agent_state", function(ev, cx)
@@ -64,7 +67,40 @@ local function lay_out(op, p, cx)
 	error("unknown layout op " .. op)
 end
 
+-- A report shown in Tern: an HTML page in a browser block docked beside the board (its relative assets load from its
+-- folder), anything else in a file block as a preview. Answers `show_done` with what Tern did.
+-- The browser call answers later: its callback gets a fresh cx (the route's cx is dead by then), and that one answers.
+local function show(p, cx, done)
+	if p.html then
+		cx.browser:call({ op = "open", url = p.url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, fresh)
+			local e = err or (type(res) == "table" and res.error) or nil
+			if e then
+				done(fresh, false, type(e) == "table" and tostring(e.message or e) or tostring(e))
+			else
+				done(fresh, true)
+			end
+		end)
+	else
+		local ok, err = pcall(function()
+			cx:open(p.path, "preview")
+		end)
+		done(cx, ok, (not ok) and tostring(err) or nil)
+	end
+end
+
 tern.route.link(function(link, cx)
+	local show_id, show_payload = string.match(link.url, "^wingman://show%?id=(%d+)&p=(.*)$")
+	if show_id then
+		local ok, p = pcall(tern.json.decode, dec(show_payload))
+		if not ok then
+			tell(cx, { op = "show_done", id = tonumber(show_id), ok = false, message = "the request was not read" })
+			return { handled = true }
+		end
+		show(p, cx, function(answer_cx, shown, message)
+			tell(answer_cx, { op = "show_done", id = tonumber(show_id), ok = shown, message = message })
+		end)
+		return { handled = true }
+	end
 	local id, op, payload = string.match(link.url, "^wingman://layout%?id=(%d+)&op=([^&]*)&p=(.*)$")
 	if not id then
 		return nil

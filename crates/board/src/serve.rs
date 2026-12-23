@@ -7,6 +7,7 @@
 use crate::board::data::{load, Data, Wants};
 use crate::board::job::{run as run_job, Done};
 use crate::board::state::{Ctx, State};
+use crate::board::update::link::{file_url, viewer, Viewer};
 use crate::board::update::{update, Effect, Event};
 use crate::json::*;
 use crate::view::{input, summary, view};
@@ -80,6 +81,34 @@ fn copied(seq: &str) -> Option<String> {
     let end = seq[at..].find('\x07')? + at;
     String::from_utf8(crate::util::unbase64(&seq[at..end])?).ok()
 }
+/// A report of a task on this machine, shown by Tern (`show.file`: a browser block for HTML, a file block for the rest),
+/// on a thread, as a job's answer comes back: the board's message follows what Tern did.
+fn show_report(link: &Arc<Link>, tx: &Sender<Msg>, pane: &str, path: String, what: String) {
+    let (link, tx, pane) = (link.clone(), tx.clone(), pane.to_string());
+    std::thread::spawn(move || {
+        let exists = std::path::Path::new(&path).is_file();
+        let done = deliver(&pane, &path, &what, exists,
+            |p| link.request_for("show.file", &p, 15000).map(|_| ()).map_err(|e| e.message),
+            |text| link.request("clipboard.copy", &json!({ "pane": pane, "text": text })).map(|_| ()).map_err(|e| e.message));
+        let _ = tx.send(Msg::Done(pane, done));
+    });
+}
+/// What the board says of a report: shown by Tern (nothing to say), else its link copied and the reason in yellow, or
+/// red when the copy failed too. A missing file is not asked of Tern. `show` and `copy` are Tern's requests.
+fn deliver(pane: &str, path: &str, what: &str, exists: bool,
+    show: impl FnOnce(Value) -> Result<(), String>, copy: impl FnOnce(&str) -> Result<(), String>) -> Done {
+    let why = if !exists { format!("Its {what} is not on this machine any more") } else {
+        let params = json!({ "pane": pane, "path": path, "html": viewer(path) == Viewer::Browser, "url": file_url(path) });
+        match show(params) {
+            Ok(()) => return Done::default(),
+            Err(e) => format!("Tern could not show its {what} ({e})"),
+        }
+    };
+    match copy(path) {
+        Ok(()) => Done::say(format!("{why}: copied its link instead. {path}"), crate::shown::ink::Ink::Yellow),
+        Err(e) => Done::fail(format!("{why}, and its link could not be copied either ({e}). {path}")),
+    }
+}
 /// The width a text box wraps at, from the block's width in cells (the board's side margins are off it).
 fn wrap_width(cols: i64) -> usize { (cols.max(0) as usize).saturating_sub(8).max(20) }
 fn read(pane: &str, b: &Board, tx: &Sender<Msg>) {
@@ -101,6 +130,8 @@ fn drive(pane: &str, b: &mut Board, events: Vec<Event>, mut effects: Vec<Effect>
             Effect::Osc(seq) => if let Some(text) = copied(&seq) { if link.send_line(&wire::copy_line(pane, &text)).is_err() { return false; } },
             // The terminal bell has no terminal here: the plugin shows a toast on the block.
             Effect::Bell => { if link.send_line(&wire::bell_line(pane)).is_err() { return false; } }
+            // A report on this machine is shown by Tern's own viewer, or its link is copied and the board says why.
+            Effect::Show { path, what } => show_report(link, tx, pane, path, what),
             // The rest are of a terminal and a popup: Tern's block has neither.
             _ => {}
         }
@@ -181,5 +212,37 @@ mod tests {
         let seq = format!("\x1b]7501;state=clear:id=a\x1b\\{copy}");
         assert_eq!(copied(&seq).as_deref(), Some("https://x.y/z é"));
         assert_eq!(copied("\x1b]7501;state=clear:id=a\x1b\\"), None);
+    }
+    use std::cell::Cell;
+    fn no(_: Value) -> Result<(), String> { panic!("Tern is not asked for a missing file") }
+    #[test]
+    fn a_report_tern_shows_says_nothing_and_copies_nothing() {
+        let copied = Cell::new(false);
+        let d = deliver("5", r"C:\r\index.html", "report", true, |p| { assert_eq!(p["html"], json!(true)); assert_eq!(p["url"], json!("file:///C:/r/index.html")); Ok(()) }, |_| { copied.set(true); Ok(()) });
+        assert!(d.flash.is_none() && d.ok && !copied.get(), "shown, nothing said: {:?}", d.flash);
+    }
+    #[test]
+    fn a_report_tern_cannot_show_is_copied_and_said_in_yellow() {
+        let copied = Cell::new(String::new());
+        let d = deliver("5", r"C:\My Reports\report.md", "report", true, |_| Err("no window has spoken to this plugin yet".into()), |t| { copied.set(t.to_string()); Ok(()) });
+        let (text, ink) = d.flash.expect("the board says why");
+        assert_eq!(ink, crate::shown::ink::Ink::Yellow);
+        assert_eq!(text, r"Tern could not show its report (no window has spoken to this plugin yet): copied its link instead. C:\My Reports\report.md");
+        assert_eq!(copied.take(), r"C:\My Reports\report.md");
+        assert!(d.ok);
+    }
+    #[test]
+    fn a_report_that_cannot_be_copied_either_is_an_error_not_silence() {
+        let d = deliver("5", "/gone/report.html", "report", false, no, |_| Err("clipboard refused".into()));
+        let (text, ink) = d.flash.expect("the error is said");
+        assert_eq!(ink, crate::shown::ink::Ink::Red);
+        assert!(!d.ok && text.starts_with("Its report is not on this machine any more, and its link could not be copied either (clipboard refused)"), "{text}");
+    }
+    #[test]
+    fn a_missing_report_is_copied_and_said() {
+        let copied = Cell::new(false);
+        let d = deliver("5", "/gone/report.html", "report", false, no, |_| { copied.set(true); Ok(()) });
+        assert!(copied.get() && d.ok);
+        assert_eq!(d.flash.map(|f| f.0), Some("Its report is not on this machine any more: copied its link instead. /gone/report.html".to_string()));
     }
 }

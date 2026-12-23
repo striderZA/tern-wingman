@@ -24,7 +24,7 @@ pub fn label(s: &State, k: K, r: Option<&Obj>) -> String {
         K::Stop => match r { None => "stop the agent, or remove the task".into(), Some(r) if r.s("stage") == "progress" => "put this task back in to do".into(), Some(r) if running(r) => "stop this task's agent".into(), _ => "remove this task".into() },
         K::Archive => if r.map(|r| r.b("archivedAt")).unwrap_or(false) { "restore this task".into() } else { "archive this task".into() },
         K::Pin => super::pinned::menu_label(s, r),
-        K::OpenLink => r.and_then(super::link::of).map(|(what, _)| format!("open its {what} in the browser")).unwrap_or_default(),
+        K::OpenLink => r.and_then(super::link::of).map(|(what, _)| if what == "report" { "open its report in Tern".to_string() } else { format!("open its {what} in the browser") }).unwrap_or_default(),
         K::Settings => match (&s.editing, r) {
             (Some(e), _) if e.whose.mine() => "back from your settings".into(),
             (Some(_), _) => "back from this task's settings".into(),

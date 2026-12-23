@@ -15,7 +15,7 @@ fn start(o: Opts) -> (Wire, JoinHandle<i32>) {
     let (w, i, out) = wire();
     (w, std::thread::spawn(move || run(i, out, &o)))
 }
-fn hello(w: &mut Wire) -> Value { w.send(json!({ "t": "hello", "protocol": 1, "plugin": "0.1.0" })); w.until("hello", 5000).expect("serve answers the hello") }
+fn hello(w: &mut Wire) -> Value { w.send(json!({ "t": "hello", "protocol": tw_core::tern::wire::PROTOCOL, "plugin": "0.1.0" })); w.until("hello", 5000).expect("serve answers the hello") }
 fn key(w: &Wire, name: &str, text: Option<&str>) { w.send(json!({ "t": "key", "key": { "name": name, "text": text, "ctrl": false, "alt": false, "shift": false, "meta": false }, "window": "" })); }
 
 #[test]
@@ -23,7 +23,7 @@ fn the_handshake_tells_each_side_the_others_protocol_and_version() {
     let _w = world();
     let (mut p, h) = start(opts(false));
     let a = hello(&mut p);
-    assert_eq!((a.i("protocol"), a.s("binary")), (1, "9.9.9"));
+    assert_eq!((a.i("protocol") as u32, a.s("binary")), (tw_core::tern::wire::PROTOCOL, "9.9.9"));
     p.close();
     assert_eq!(h.join().unwrap(), 0, "the wire closing ends serve cleanly");
 }
@@ -47,7 +47,7 @@ fn a_second_serve_for_one_home_says_so_and_ends() {
     let (mut a, ha) = start(opts(false));
     hello(&mut a);
     let (mut b, hb) = start(opts(false));
-    b.send(json!({ "t": "hello", "protocol": 1, "plugin": "0.1.0" }));
+    b.send(json!({ "t": "hello", "protocol": tw_core::tern::wire::PROTOCOL, "plugin": "0.1.0" }));
     let r = b.until("refuse", 5000).expect("refused");
     assert!(r.s("reason").contains("another"), "{r}");
     assert_eq!(hb.join().unwrap(), 3);

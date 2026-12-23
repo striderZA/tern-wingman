@@ -29,9 +29,10 @@ pub fn pick(os: &str, set: impl Fn(&str) -> bool, found: impl Fn(&str) -> bool) 
 fn on_path(name: &str) -> bool {
     std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| std::fs::metadata(d.join(name)).map(|m| m.is_file()).unwrap_or(false))).unwrap_or(false)
 }
-/// Only what the board itself keeps as a link: a web address, or a file's whole path.
+/// Only a web address goes to the opener. A file on this machine is shown by Tern itself (the board, plugin), never by the
+/// OS browser, so a path (`C:\...`, `/...`) is refused here.
 pub fn openable(link: &str) -> bool {
-    (link.starts_with("http://") || link.starts_with("https://") || link.starts_with('/')) && !link.chars().any(|c| (c as u32) < 0x20 || c as u32 == 0x7f)
+    (link.starts_with("http://") || link.starts_with("https://")) && !link.chars().any(|c| (c as u32) < 0x20 || c as u32 == 0x7f)
 }
 /// The command that opens a link with `program`. `rundll32` (Windows) hands it to Windows' own file-protocol handler as
 /// one argument: nothing of the link is read by `cmd`, so its `&`, `|` and `%VAR%` stay part of the address.
@@ -74,7 +75,7 @@ mod tests {
         assert_eq!(pick("linux", env(&["DISPLAY"]), |_| false), Err("this machine has no xdg-open".into()));
         assert_eq!(pick("macos", env(&[]), |_| false), Ok("open"));
         assert_eq!(pick("macos", env(&["SSH_TTY"]), |_| true), Err("the board runs over ssh".into()));
-        assert!(openable("https://box.ts.net/p/1/report/index.html") && openable("/home/me/r.md"));
-        assert!(!openable("--help") && !openable("file.md") && !openable("https://x\n"));
+        assert!(openable("https://box.ts.net/p/1/report/index.html"));
+        assert!(!openable("/home/me/r.md") && !openable("C:\\Users\\me\\r.md") && !openable("--help") && !openable("file.md") && !openable("https://x\n"));
     }
 }
