@@ -23,7 +23,7 @@ tern-wingman doctor        # checks Tern, the plugin, omp, the home folder; chan
 
 ## 2. Open the board
 
-In a Tern window whose tab is in your repository, press `Ctrl+Alt+W` (or pick "Open Wingman board" from the command palette). The board opens beside the focused pane, in that pane's folder, and takes focus. The block draws the board. Each board block has its own state, so two boards can sit beside two repos.
+In a Tern window whose tab is in your repository, Press `Ctrl+Alt+W`, or pick "Open Wingman board" from the command palette. The board opens beside the focused pane, in that pane's folder, and takes focus. The block draws the board. Each board block has its own state, so two boards can sit beside two repos.
 
 If the block shows nothing, see [troubleshooting](troubleshooting.md).
 

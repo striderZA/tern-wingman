@@ -9,7 +9,7 @@ The plugin adds three commands to Tern itself, in the command palette and on the
 | Chord | Command | Does |
 |---|---|---|
 | `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder |
-| `Ctrl+Alt+A` | Approve the task of the focused agent | approves the task whose agent tab is focused (it asks first, as `Ctrl+L` does); "Focus a task's agent first" otherwise |
+| `Ctrl+Alt+A` | Approve the task of the focused agent | asks first, as `Ctrl+L` does, then approves the task whose agent tab is focused (not a one-key merge); "Focus a task's agent first" otherwise |
 | `Ctrl+Alt+K` | Go to the Wingman Coordinator | goes to the Coordinator's tab, starting it first when it is not running |
 
 `Ctrl+Alt+W` and `Ctrl+Alt+K` were checked on a real Tern; `Ctrl+Alt+A` was not run live. Tern's own presets bind some other chords (for example `Ctrl+Alt+C`), which is why these are used.
@@ -49,13 +49,7 @@ At most `board.agents` agents (default 4) work at once; the rest queue.
 | `Alt+C`, `Alt+K`, `Alt+J` | the chat's latest message; scroll it |
 | `Alt+D` | show or hide done tasks |
 
-Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` setting, written as `name=chord` pairs separated by commas, for example:
-
-```
-tern-wingman set board.keys "chatMessage=ctrl+g, menu=f1"
-```
-
-A chord is a key (a letter, `f1` to `f12`, `up`, `enter`, `space`, …) after `ctrl`, `alt` or `shift`, joined by `+`. The names are: `up` `down` `fold` `unfold` `pageUp` `pageDown` `filter` `enter` `talk` `back` `menu` `sayYes` `sayNo` `yes` (Ctrl+L) `sendBack` (Ctrl+R) `nextAttempt` `delegate` `stop` `archive` `pin` `openLink` `settings` `putBack` `undo` `find` `free` `close` `chatMessage` `chatScrollUp` `chatScrollDown` `side` `panel` `archiveView` `byRepo` `allDone` `open`. `none` takes your chords back to the defaults. `set` accepts any name; a name that is not in this list has no effect.
+Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` setting, written as `name=chord` pairs; the names, the rules and which keys cannot be moved are in [keys.md](keys.md).
 
 ## The Coordinator
 

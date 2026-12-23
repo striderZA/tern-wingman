@@ -32,7 +32,7 @@ Want more control? Ask for a plan first (`plan.approve`), several attempts and o
 |---|---|
 | [Install, update, roll back, uninstall](docs/install.md) | prerequisites, the home folder, release archives, `doctor` |
 | [Getting started](docs/get-started.md) | your first task, from install to merge |
-| [The board and the Coordinator](docs/board.md) | the list, keys, chat, the CLI |
+| [The board and the Coordinator](docs/board.md), [Keys](docs/keys.md) | the list, shortcuts, chat, the CLI, every key |
 | [How work gets done](docs/how-work-gets-done.md) | from task to review and merge |
 | [Settings and automation](docs/settings.md) | every setting that matters, access defaults, automations |
 | [Troubleshooting](docs/troubleshooting.md) | `doctor`, common failures |

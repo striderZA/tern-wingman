@@ -36,7 +36,7 @@ tern-wingman models omp                       the model names omp takes
 | `repo.key` | made from the repo name | short key for ids |
 | `board.agents` | `4` | agents at once |
 | `board.notify` | `none` | `bell`, or a command run with `TERN_WINGMAN_ID`, `TERN_WINGMAN_TITLE`, `TERN_WINGMAN_EVENT` |
-| `board.keys` | `none` | your own chords, as `name=chord` pairs ([the names](board.md#keys)) |
+| `board.keys` | `none` | your own chords, as `name=chord` pairs ([names and rules](keys.md)) |
 
 ### Permissions
 
