@@ -74,5 +74,12 @@ pub const HELP: &str = r#"tern-wingman: a work board for omp on Tern
                                                 --dry: only say what would go
   tern-wingman doctor                        check Tern, the plugin, omp, the home and its worktrees, disk space and leftovers;
                                                 says what to do for each problem, changes nothing; exits 1 on a problem
+  tern-wingman install [--window KEY] [--no-link]
+                                      keep this program in ~/.tern-wingman/bin/<version>/, write the plugin that matches it and
+                                                link it in Tern, and write the how-to skill for omp
+  tern-wingman update [--to VERSION] [--archive FILE --sha256 HEX] [--repo OWNER/NAME]
+                                      the latest release (checked against its SHA256SUMS), or VERSION; a version already kept
+                                                is switched to without fetching: that is the rollback
+  tern-wingman uninstall [--yes]             unlink the plugin, remove the skill, and (after a prompt) the home folder
   tern-wingman version                       this program's version, and where it is
 "#;

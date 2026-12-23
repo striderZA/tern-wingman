@@ -165,3 +165,24 @@ What the live runs found and what was fixed in this task: a row of a task done s
 Clean-up on Tern, as observed: `pane.process` is not answered by the plugin, so what runs beside an agent or in another pane of a task's tab cannot be told. A pane of yours in the space keeps the space (safe, and said); an idle agent's own program and children are closed with the tab; a worktree whose folder something else holds open (here the user's omp worker daemon's embed worker, which the scratch omp joined) is kept with "Still running, end it yourself". The tests that assumed v1's process listing are rewritten or dropped with the reason in the file (`cleanup_retry`, `cleanup_space`, `cleanup_owed`, `lifecycle_stop`).
 
 Leak to know: the scratch omp joined the user's running omp worker daemon (`__omp_worker_daemon`, pid 31076 since Dec 18) for its embedding worker. Sessions went to the scratch agent dir (no WNG-8 sessions under `~/.omp/agent/sessions`); the daemon's own logs under `~/.omp/logs` and `~/.omp/agent/agent.db` changed, as they do for any omp run.
+
+## Minimum Tern (release 0.1)
+
+**1.0.1.** The plugin's window half calls `cx.hosts:send` (window.luau). On Tern 0.9.60 the window half fails at `window_start` with `attempt to call missing method 'send' of HostsCx`, so no window is ever known to the host and no tab opens; the board is unusable there. Seen when the 0.1 release run was started on the installed 0.9.60; the first release verified with it is 1.0.1 (the step 5 proof). The version between that added `send` is not known, so the minimum is the verified one, and `tern-wingman doctor` reports older Terns (`MIN_TERN`, doctor/tern.rs). The step 1 spike interactions marked 0.9.60 above do not use `cx.hosts:send`.
+
+## The release 0.1 proof (HW-1 §10 rerun, WNG-11)
+
+Windows 11, Tern **1.0.2** (the installed one; the user's updater replaced 0.9.60 during the run), omp 19.7.1, the 0.1.0 release archive unpacked and set up with `tern-wingman install` (so the install path is part of the proof), isolated daemon (`TERN_DAEMON_SOCKET`, `TERN_CONFIG_DIR`, `STENCIL_LOG_DIR`, `LOCALAPPDATA`), scratch home and omp agent dir, scratch repo with a bare `origin` (`merge.pr off`, `workspace.from develop`). Screenshots and the before/after listing of `~/.herdr-wingman` are in `C:\Users\u086578\.herdr-wingman\reports\tern-wingman\11\evidence\`.
+
+| § 10 step | Result |
+|---|---|
+| 1 plugin starts `serve`, board opens | **verified** (palette, "wingman"; `a2.png`) |
+| 2 add, delegate | **verified**: task added (CLI, shown live), delegated with the board's button; tab `repo/1 …`, worktree under the scratch home, branch `tw/1-…`, omp took the prompt (`a6.png`) |
+| 3 finish line | **verified**: commit, check, omp review "Pass", ready to approve within about 2 minutes |
+| 4 approve | **verified**: confirm dialog, `origin/develop` has the commit; branch and registered worktree gone, the agent tab gone. The emptied worktree folder remained (an omp process of the agent still had it) |
+| 5 board pane closed (during the approval wait, not mid-turn) | **verified**: `serve` pid unchanged, state unchanged, board reopened from the palette |
+| 6 window killed and reopened (during the approval wait) | **verified**: same `serve`, same state (`b2.png`) |
+| 7 daemon and window killed while omp works | **verified after a fix** (release build of this branch, task sleeping 100 s): Tern restored the panes and ran the `reopen` filter, `serve` was spawned again, omp resumed once (two `session_activation`, one resume). The first runs (before the fix) never got the continue: omp records the kill as an aborted turn (`interrupted`), and Tern keeps the restored pane's old "working". `cut_off.rs` now accepts both when the activation follows the last message and the conversation file has been still for 90 s. Then the board sent the continue once (`Your session was resumed…` in the session), and the task went on, in the same session, to "Under review" within about 4 minutes of the restart. A hard kill before Tern's state is saved restores no layout; not re-tested. The old herdr-wingman home was not touched |
+| 8 isolation | `~/.herdr-wingman`: only the live herdr-wingman board's own `keeper.json` and `sidebar.json` changed |
+
+Also seen: **Tern 0.9.60 does not work with the plugin** (the host half fails to load with `tern.on: unknown host event "message"`, the window half with `missing method 'send' of HostsCx`); hence the minimum above.

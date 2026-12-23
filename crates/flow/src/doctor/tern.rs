@@ -7,9 +7,10 @@ use crate::json::*;
 use crate::tern::fallback::run;
 use std::path::PathBuf;
 
-/// The oldest Tern the board is known to work with: the build its plugin was first checked on (checked-on-tern.md lists
-/// the interactions on 0.9.60 and on 1.0.1). The plugin manifest is schema 1, TSP v1, which Tern does not promise to keep.
-pub const MIN_TERN: &str = "0.9.60";
+/// The oldest Tern the board works with: 1.0.1, the build every interaction was verified on (checked-on-tern.md). 0.9.60 is
+/// too old: its window plugins have no `cx.hosts:send`, which the plugin's window half calls on every beat (seen on 0.9.60, 
+/// release run), so the board would not work there. The plugin manifest is schema 1, TSP v1, which Tern does not promise to keep.
+pub const MIN_TERN: &str = "1.0.1";
 
 /// Who is asking and which daemons are there. `windows`: the platform has two daemons at all. `normal` / `admin`: whether
 /// that daemon's pipe is there (None: not looked at on this platform).

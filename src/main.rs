@@ -1,23 +1,13 @@
 //! The `tern-wingman` program. Only what the Tern plugin and a task's agent run lives here: `serve` (the plugin's
 //! child: the board, the keeper and the way to Tern), `exec` (a launcher left from the first design; the board's tabs now start omp itself), `turn-ended`
 //! (the agent's turn-end report), `run` (a detached job of the flow) and `plugin write` (the plugin package, for
-//! `tern plugin link`). Every other command is the CLI (src/cli).
+//! `tern plugin link`), and `install`, `update` and `uninstall` (flow/install). Every other command is the CLI (src/cli).
 use tern_wingman::cli;
 use std::io::Write;
 use tw_board::serve::{run, Opts};
 
 fn flag(a: &[String], name: &str) -> String { a.iter().position(|x| x == name).and_then(|i| a.get(i + 1)).cloned().unwrap_or_default() }
 
-/// Writes the plugin package for this binary into `dir`: its three files, and `binary.txt` naming this program, which the
-/// host half starts. The package and the program are one version.
-fn write_plugin(dir: &str) -> std::io::Result<()> {
-    let dir = std::path::Path::new(dir);
-    std::fs::create_dir_all(dir)?;
-    for (name, text) in tern_wingman::PLUGIN_FILES { std::fs::write(dir.join(name), text)?; }
-    // Where the board keeps what each task's tab is to run with: the host half reads the environment of a session there.
-    std::fs::write(dir.join("home.txt"), tw_core::store::files::absolute(&tw_core::store::files::home_dir()).display().to_string())?;
-    std::fs::write(dir.join("binary.txt"), tw_core::store::files::bin().display().to_string())
-}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let code = match a.first().map(String::as_str) {
@@ -29,7 +19,8 @@ fn main() {
         Some("exec") if a.len() >= 2 => tw_flow::exec::run(&a[1..]),
         Some("turn-ended") => { tw_flow::turn::turn_ended(&flag(&a, "--id"), &flag(&a, "--role"), &flag(&a, "--token"), flag(&a, "--round").parse().unwrap_or(0), &a[1..]); 0 }
         Some("run") if a.len() >= 3 => tw_flow::jobs::run_job(&a[1], &a[2], &a[3..]),
-        Some("plugin") if a.get(1).map(String::as_str) == Some("write") && a.len() == 3 => match write_plugin(&a[2]) { Ok(()) => 0, Err(e) => { eprintln!("tern-wingman: {e}"); 1 } },
+        Some("plugin") if a.get(1).map(String::as_str) == Some("write") && a.len() == 3 => match tw_flow::install::write_package(std::path::Path::new(&a[2]), tern_wingman::PLUGIN_FILES, &tw_core::store::files::bin()) { Ok(()) => 0, Err(e) => { eprintln!("tern-wingman: {e}"); 1 } },
+        Some(c @ ("install" | "update" | "uninstall")) => tw_flow::install::main(c, &a[1..], tern_wingman::PLUGIN_FILES),
         Some("--version") => { println!("tern-wingman {}", tw_core::store::files::VERSION); 0 }
         Some(_) => cli::main(a),
         None => { print!("{}", cli::help::HELP); 2 }

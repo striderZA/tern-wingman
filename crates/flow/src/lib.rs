@@ -13,6 +13,7 @@ pub mod exec;
 pub mod finish;
 pub mod flow;
 pub mod hook;
+pub mod install;
 pub mod housekeeping;
 pub mod jobs;
 pub mod keeper;

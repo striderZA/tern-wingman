@@ -57,6 +57,8 @@ unicode-width = "0.2"
 unicode-segmentation = "1"
 # GitHub's workflow files, read as GitHub reads them, to know which checks a pull request is to get (land/triggers.rs).
 yaml-rust2 = { version = "0.10", default-features = false }
+# Release archives are verified against the SHA256SUMS list of the release (install/fetch.rs).
+sha2 = "0.10"
 # The Tern SDK is pinned from crates.io: the native view is built with its `tern_sdk::ui` builders. No path dependency.
 tern-sdk = "0.2.0"
 

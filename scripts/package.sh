@@ -1,0 +1,39 @@
+#!/bin/sh
+# Builds the release archive for this platform into dist/: the program (built --locked, with the pinned Rust of
+# rust-toolchain.toml), LICENSE, THIRD-PARTY-NOTICES (run scripts/licenses.sh first) and README.md, as
+# tern-wingman-<version>-<target>.zip (Windows) or .tar.gz (Linux), with <archive>.sha256 beside it. The release workflow joins the
+# .sha256 files into the release's SHA256SUMS, which `tern-wingman update` checks. Runs on Windows (git-bash) and Linux.
+# Usage: sh scripts/package.sh
+set -eu
+cd "$(dirname "$0")/.."
+
+version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
+[ -n "$version" ] || { echo "package: no version in Cargo.toml" >&2; exit 1; }
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*|Windows_NT*) target=windows-x64; exe=tern-wingman.exe; ext=zip ;;
+  Linux) target=linux-x64; exe=tern-wingman; ext=tar.gz ;;
+  *) echo "package: no release for $(uname -s)" >&2; exit 1 ;;
+esac
+[ -f THIRD-PARTY-NOTICES ] || { echo "package: THIRD-PARTY-NOTICES is missing: run sh scripts/licenses.sh first" >&2; exit 1; }
+
+echo "==> cargo build --release --locked"
+cargo build --release --locked
+name="tern-wingman-$version-$target"
+rm -rf "dist/$name" "dist/$name.$ext" "dist/$name.$ext.sha256"
+mkdir -p "dist/$name"
+cp "target/release/$exe" LICENSE THIRD-PARTY-NOTICES README.md "dist/$name/"
+
+# The program says the version the archive is named for.
+said=$("dist/$name/$exe" --version)
+[ "$said" = "tern-wingman $version" ] || { echo "package: the program says '$said', expected 'tern-wingman $version'" >&2; exit 1; }
+
+echo "==> $name.$ext"
+if [ "$ext" = zip ]; then
+  # bsdtar, which the update command unpacks with too (Windows 10 and later ship it).
+  "${SYSTEMROOT:-C:/Windows}/System32/tar.exe" -a -cf "dist/$name.$ext" -C "dist/$name" .
+else
+  tar -czf "dist/$name.$ext" -C "dist/$name" .
+fi
+(cd dist && sha256sum "$name.$ext" | sed 's/ \*/  /' > "$name.$ext.sha256")
+cat "dist/$name.$ext.sha256"
+echo "package: ok"

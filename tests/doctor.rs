@@ -32,8 +32,8 @@ fn tern_must_run_and_be_new_enough() {
     assert_eq!(f.len(), 1);
     assert!(f[0].problem && f[0].what.starts_with("Tern does not run from here: the Tern command line could not start") && f[0].fix.contains("TERN_WINGMAN_TERN"), "{:?}", f[0]);
     let old = tern::Tern { version: Ok("0.9.10".into()), ..tern_ok() };
-    assert_eq!(bad(&tern::check(&old)), ["tern 0.9.10 is older than 0.9.60, the oldest the board was checked on → Update Tern, then restart it: tern restart"]);
-    assert_eq!(tern::check(&tern_ok()).iter().map(|f| f.what.as_str()).collect::<Vec<_>>(), ["tern 0.9.60", "Tern's daemon answers, with 1 session"]);
+    assert_eq!(bad(&tern::check(&old)), ["tern 0.9.10 is older than 1.0.1, the oldest the board was checked on → Update Tern, then restart it: tern restart"]);
+    assert_eq!(tern::check(&tern_ok()).iter().map(|f| f.what.as_str()).collect::<Vec<_>>(), ["tern 1.0.1", "Tern's daemon answers, with 1 session"]);
     let down = tern::Tern { sessions: Err("no daemon".into()), ..tern_ok() };
     assert!(bad(&tern::check(&down))[0].starts_with("Tern's daemon does not answer: no daemon → Open a Tern window"));
 }
