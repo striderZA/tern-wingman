@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in Tern Wingman does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not share secrets or private project data** (tokens, keys, credentials, private code, paths or names you cannot disclose). Redact logs before pasting.
+  - type: input
+    id: wingman-version
+    attributes:
+      label: Tern Wingman version
+      description: Output of `tern-wingman --version`
+    validations:
+      required: true
+  - type: input
+    id: tern-version
+    attributes:
+      label: Tern version
+    validations:
+      required: true
+  - type: input
+    id: omp-version
+    attributes:
+      label: omp version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11 23H2, macOS 14, Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or `tern-wingman doctor` output (optional)
+      description: Redact secrets and private data first.
+      render: shell
