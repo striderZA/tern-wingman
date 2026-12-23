@@ -17,7 +17,7 @@ pub mod tone;
 use crate::board::state::State;
 use crate::json::*;
 use crate::shown::states::group_of;
-use tern_sdk::ui::{self, Actions, Bound, Extent, Node, View};
+use tern_sdk::ui::{self, Actions, Extent, Node, View};
 
 /// A button that sends its action by name, with the key that does the same drawn on it.
 pub(crate) fn button(label: &str, act: &str, variant: &str, key: &str) -> ui::Button<()> {
@@ -36,12 +36,22 @@ fn side(s: &State) -> Option<Node<()>> {
     if let Some(a) = s.auto() { return Some(autos::card(s, a)); }
     detail::heading_card(s)
 }
+/// The width in columns from which the selected row's card stands beside the list; below it the card is under the list.
+const ROOM: usize = 110;
+/// The list and the selected row's card as the panes of a split that fills what the head leaves of the page: each pane scrolls
+/// by itself, so neither pushes the other (or the dock) out of reach, and the handle between them can be dragged.
 fn list_page(s: &State) -> Node<()> {
-    // The card stands beside the list where there is room for both, and under it where there is not.
-    let mut body = ui::row().key("body").align("stretch").gap("lg").wrap(true)
-        .child(ui::col().key("list").gap("sm").grow(1.0).min(Bound::w(Extent::Ch(46.0))).child(list::table(s)));
-    if s.side { if let Some(c) = side(s) { body = body.child(c); } }
-    let mut page = ui::col().key("page").gap("md").child(head::head(s)).child(head::stats(s));
+    let wide = s.input.layout_width + 8 >= ROOM;
+    let card = if s.side { side(s) } else { None };
+    let mut body = ui::split().key("body").variant(ui::SplitVariant::Gutter).grow(1.0);
+    body = match card {
+        Some(c) if wide => body.dir(ui::SplitDir::Row).sizes(vec![0.68, 0.32]).min(vec![Some(Extent::Ch(36.0)), Some(Extent::Ch(38.0))]).child(list::table(s)).child(c),
+        Some(c) => body.dir(ui::SplitDir::Col).sizes(vec![0.6, 0.4]).min(vec![Some(Extent::Lines(6.0)), Some(Extent::Lines(8.0))]).child(list::table(s)).child(c),
+        None => body.child(list::table(s)),
+    };
+    // The tabs count the same groups as the stats strip: in a narrow pane the strip gives its room to the list.
+    let mut page = ui::col().key("page").gap("md").child(head::head(s));
+    if wide { page = page.child(head::stats(s)); }
     if let Some(t) = head::tabs(s) { page = page.child(t); }
     if let Some(f) = head::find(s) { page = page.child(f); }
     page.child(body).into()
@@ -51,7 +61,7 @@ fn whole_page(s: &State) -> Node<()> {
         .child(ui::text(tern_sdk::spans![ui::span("Task").style("title")]).key("title"))
         .child(ui::row().key("end").gap("sm").child(button("Settings", "k:settings", "quiet", "ctrl+e")).child(button("Back", "back", "primary", "esc")));
     let body = match (s.current(), detail::heading_card(s)) { (Some(r), _) => detail::card(s, r, true), (None, Some(h)) => h, _ => ui::text(muted("Nothing selected.")).into() };
-    ui::col().key("page").gap("md").child(back).child(body).into()
+    ui::col().key("page").gap("md").child(back).child(ui::split().key("whole").variant(ui::SplitVariant::Gutter).grow(1.0).child(body)).into()
 }
 fn main(s: &State) -> Node<()> {
     if s.editing.is_some() && (s.full || s.auto_open) { return settings::page(s); }

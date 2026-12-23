@@ -16,7 +16,7 @@ impl Act {
     /// The chord that does it, to print on its button.
     pub fn key(&self) -> String { let c = chord(self.k); if c.is_empty() { name(self.k) } else { c } }
     /// The press of its key.
-    pub fn press(&self) -> crate::board::keys::Press { crate::board::keys::Press::chord(&chord(self.k)) }
+    pub fn press(&self) -> crate::board::keys::Press { super::input::press_k(self.k) }
 }
 /// The actions on a task, the main one first.
 pub fn acts(s: &State, r: &Obj) -> Vec<Act> {
@@ -63,6 +63,9 @@ pub fn acts(s: &State, r: &Obj) -> Vec<Act> {
         if st("failed") { push(Act::new("Retry as it is", K::Yes)); }
     } else if st("plan") && r.s("state") == "blocked" {
         push(Act::new("Approve the plan", K::Yes).primary());
+    } else if agent_on && r.s("state") == "blocked" && r.s("kind") == "question" {
+        // Space is a typed character: with words in the box, or already talking to the agent, it would be typed, not press the key.
+        if s.value().is_empty() && !s.reply { push(Act::new("Answer it", K::Talk).primary()); }
     } else if agent_on && r.s("state") == "blocked" && r.s("kind") == "permission" {
         push(Act::new("Say yes to its agent", K::Yes).primary());
     } else if stuck_finishing(r) {

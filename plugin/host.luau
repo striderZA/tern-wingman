@@ -37,6 +37,19 @@ local function enc(s)
 	end))
 end
 
+local sizes = {}
+local function note_size(pane, cols, rows)
+	if not cols or not rows then
+		return
+	end
+	local last = sizes[pane]
+	if last and last[1] == cols and last[2] == rows then
+		return
+	end
+	sizes[pane] = { cols, rows }
+	send({ t = "resize", pane = tostring(pane), cols = cols, rows = rows })
+end
+
 local function render_one(pane, cx)
 	local v = views[pane]
 	pcall(function()
@@ -218,7 +231,10 @@ tern.block.define("board", {
 		send(opens[cx.pane])
 		return { pane = cx.pane, from = from }
 	end,
-	view = function(state, _cx)
+	view = function(state, cx)
+		-- The pane's size is read here too: a window that is dragged to another size re-renders the block, and the board lays
+		-- itself out for the width it has (a card beside the list or under it).
+		note_size(state.pane, cx and cx.cols, cx and cx.rows)
 		local v = views[state.pane]
 		return v and v.view or { main = tern.ui.col({ tern.ui.text("Starting Wingman…") }) }
 	end,
@@ -232,7 +248,7 @@ tern.block.define("board", {
 	end,
 	-- The block's width is what the draft wraps at: serve is told whenever it changes.
 	resize = function(state, cols, rows, _cx)
-		send({ t = "resize", pane = tostring(state.pane), cols = cols, rows = rows })
+		note_size(state.pane, cols, rows)
 	end,
 	event = function(state, ev, cx)
 		if ev.window then
@@ -247,6 +263,7 @@ tern.block.define("board", {
 		blocks[state.pane] = nil
 		opens[state.pane] = nil
 		views[state.pane] = nil
+		sizes[state.pane] = nil
 		send({ t = "close", pane = tostring(state.pane) })
 	end,
 	save = function(state)
