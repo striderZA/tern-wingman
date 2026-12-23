@@ -3,7 +3,7 @@
 schema = 1
 id = "wingman"
 name = "Tern Wingman"
-version = "0.1.0"
+version = "0.2.0"
 description = "A work board for omp agents."
 icon = "sparkle"
 host = "host.luau"

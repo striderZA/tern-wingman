@@ -3,7 +3,7 @@
 -- keys and events back; serve's pane requests are answered here (pane.list, pane.write) or by the window half (layout.*).
 -- Nothing of the board's logic is here.
 local PROTOCOL = 1
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 
 local child = nil
 local unloading = false
