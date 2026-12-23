@@ -222,6 +222,12 @@ mod tests {
         assert!(d.flash.is_none() && d.ok && !copied.get(), "shown, nothing said: {:?}", d.flash);
     }
     #[test]
+    fn a_markdown_report_goes_to_a_tab_viewer_with_its_native_path() {
+        let copied = Cell::new(false);
+        let d = deliver("5", r"C:\My Reports\report.md", "report", true, |p| { assert_eq!(p["html"], json!(false)); assert_eq!(p["path"], json!(r"C:\My Reports\report.md")); Ok(()) }, |_| { copied.set(true); Ok(()) });
+        assert!(d.flash.is_none() && d.ok && !copied.get(), "shown, nothing said: {:?}", d.flash);
+    }
+    #[test]
     fn a_report_tern_cannot_show_is_copied_and_said_in_yellow() {
         let copied = Cell::new(String::new());
         let d = deliver("5", r"C:\My Reports\report.md", "report", true, |_| Err("no window has spoken to this plugin yet".into()), |t| { copied.set(t.to_string()); Ok(()) });

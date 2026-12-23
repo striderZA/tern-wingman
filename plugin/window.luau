@@ -2,6 +2,9 @@
 -- `wingman://layout?…` from the host half, answered with the new pane), opens the board, and tells the host what it hears of
 -- the agents (agent_state, agent_finished) and which pane has the focus.
 local focused = nil
+-- The browser blocks this window opened for reports. The next report closes them first, so reports replace each other
+-- instead of stacking beside the board; blocks the user opened are never in this list.
+local owned = {}
 
 local function dec(s)
 	return (string.gsub(s, "%%(%x%x)", function(h)
@@ -90,7 +93,8 @@ local function close_all(c, blocks, i, after)
 		close_all(c2, blocks, i + 1, after)
 	end)
 end
--- Opens the page beside the board, then hands its block back to the user, so no script keeps driving it.
+-- Opens the page beside the board (a browser block takes only beside, below or over), then hands its block back, so no
+-- script keeps driving it.
 local function open_page(c, p, done)
 	c.browser:call({ op = "open", url = p.url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, c2)
 		local why = failure(err, res)
@@ -101,36 +105,27 @@ local function open_page(c, p, done)
 		if not block then
 			return done(c2, true)
 		end
+		table.insert(owned, block)
 		c2.browser:call({ op = "release", block = block }):next(function(_, _, c3)
 			done(c3, true)
 		end)
 	end)
 end
--- A page of this address already open in a browser block is closed first: a report pressed twice shows once, not stacked
--- beside the board until it is too narrow to read.
-local function show_page(c, p, done)
-	c.browser:call({ op = "blocks" }):next(function(res, _, c2)
-		local stale = {}
-		for _, b in ipairs((answer_of(res) or {}).blocks or {}) do
-			if b.url == p.url then
-				table.insert(stale, b.block)
-			end
-		end
-		close_all(c2, stale, 1, function(c3)
-			open_page(c3, p, done)
-		end)
-	end)
-end
-
+-- The browser block of the previous report is closed first, whatever the next report is, so at most one browser block
+-- docks beside the board. Only blocks this window opened are closed.
 local function show(p, cx, done)
-	if p.html then
-		show_page(cx, p, done)
-	else
-		local ok, err = pcall(function()
-			cx:open(p.path, "preview")
-		end)
-		done(cx, ok, (not ok) and tostring(err) or nil)
-	end
+	local stale = owned
+	owned = {}
+	close_all(cx, stale, 1, function(c)
+		if p.html then
+			open_page(c, p, done)
+		else
+			local ok, err = pcall(function()
+				c:open(p.path, "tab")
+			end)
+			done(c, ok, (not ok) and tostring(err) or nil)
+		end
+	end)
 end
 
 tern.route.link(function(link, cx)
