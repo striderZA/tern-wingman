@@ -365,3 +365,24 @@ fn the_dock_shows_who_the_box_talks_to_and_its_latest_message_until_the_chat_key
     assert!(s.reply);
     assert!(!has(&view(&s)["dock"], "chat-head"));
 }
+
+#[test]
+fn a_row_that_waits_for_you_says_what_to_press_and_a_question_has_its_key() {
+    let mut s = board();
+    let v = view(&s);
+    let table = node(&v["main"], "table");
+    let row = |id: &str| table["p"]["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
+    let says = |id: &str| row(id)["cells"]["says"].to_string();
+    assert!(says("repo/2").contains("Approve") && says("repo/2").contains("ctrl+l"), "the row to approve names its key: {}", says("repo/2"));
+    assert!(!says("repo/3").contains("ctrl+"), "a working row names no key: {}", says("repo/3"));
+    // A question gets "Answer it", on the key that talks to its agent, in the card and the row's menu.
+    s.sel = "repo/1".into();
+    s.data.items = s.data.items.iter().map(|r| { let mut o = (**r).clone(); if o.s("id") == "repo/1" { o.insert("agent".into(), json!(true)); } crate::board::state::Rec::new(o) }).collect();
+    relist(&mut s);
+    let acts = super::acts::acts(&s, s.current().unwrap());
+    assert_eq!(acts.first().map(|a| a.label.as_str()), Some("Answer it"));
+    assert_eq!(acts[0].press(), super::input::press_k(crate::board::keys::K::Talk));
+    // With words in the box a click on it would type a space, so the action is not offered.
+    typed(&mut s, "hi");
+    assert!(super::acts::acts(&s, s.current().unwrap()).iter().all(|a| a.label != "Answer it"));
+}

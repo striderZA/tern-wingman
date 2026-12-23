@@ -9,7 +9,7 @@ use crate::board::update::heads;
 use crate::json::*;
 use crate::shown::review_words::review_tag;
 use crate::shown::row_says::sentence;
-use crate::shown::states::standing;
+use crate::shown::states::{group_of, standing};
 use crate::shown::words::{age, left, pr_number};
 use tern_sdk::ui::{self, BadgeSpec, Cell, Column, MeterCell, TableRow, TextAlign, TextCell, Tone};
 
@@ -31,13 +31,13 @@ fn heading(s: &State, i: usize, name: &str, machine: bool, autos: bool, shut: bo
 pub fn table(s: &State) -> ui::Table<()> {
     let mut t = ui::table().key("table").selectable(true)
         .empty(if crate::board::update::pinned::nothing(s) { crate::board::update::pinned::empty_says() } else if s.filter.is_empty() && s.mode != crate::board::state::Mode::Find { "No tasks yet. Type one below and press enter.".to_string() } else { format!("Nothing matches \"{}\".", s.filter) })
-        .col(Column::new("n", "#").mono(true).priority(2.0))
+        .col(Column::new("n", "#").mono(true).priority(4.0))
         .col(Column::new("task", "Task").grow(2.0).priority(9.0))
-        .col(Column::new("says", "What it says").grow(3.0).priority(3.0))
-        .col(Column::new("stage", "Stage").priority(8.0))
-        .col(Column::new("done", "Progress").priority(4.0))
-        .col(Column::new("rev", "R").mono(true).priority(1.0))
-        .col(Column::new("pr", "PR").mono(true).priority(1.0))
+        .col(Column::new("says", "Status").grow(3.0).priority(8.0))
+        .col(Column::new("stage", "Stage").priority(6.5))
+        .col(Column::new("done", "Progress").priority(3.0))
+        .col(Column::new("rev", "R").mono(true).priority(2.0))
+        .col(Column::new("pr", "PR").mono(true).priority(7.0))
         .col(Column::new("age", "Age").align(TextAlign::End).mono(true).priority(5.0));
     if !s.sel.is_empty() && s.rows.iter().any(|r| row_id(r, 0) == s.sel) { t = t.selected(s.sel.clone()); }
     for (i, r) in s.rows.iter().enumerate() {
@@ -59,10 +59,20 @@ pub fn table(s: &State) -> ui::Table<()> {
                     Cell::Meter(m)
                 } else { Cell::from(String::new()) };
                 let title = if o.b("title") { crate::shown::words::clean(o.s("title")) } else { "(no title)".to_string() };
+                let group = group_of(o);
+                let attention = group == "needs you" || group == "ready to approve";
+                let pin = if o.b("pinned") { " ★" } else { "" };
+                let mark = if s.sel == o.t("id") { "› " } else { "" };
+                let name: ui::Text = if attention || !mark.is_empty() { tern_sdk::spans![ui::span(format!("{mark}{title}{pin}")).style(if attention { "strong" } else { "accent" })].into() } else { format!("{title}{pin}").into() };
+                // What to press, first, on a row that waits for you; what the row says after it.
+                let says: Cell = match acts::acts(s, o).first().filter(|a| a.variant == "primary" && attention) {
+                    Some(a) => TextCell::new(tern_sdk::spans![ui::span(format!("{} {}", a.label, a.key())).style("accent"), muted(match sentence(o).text() { t if t.is_empty() => t, t => format!(" · {t}") })]).into(),
+                    None => muted(sentence(o).text()).into(),
+                };
                 let mut row = TableRow::new(o.t("id"))
                     .cell("n", number_tag(o, &s.data.keys))
-                    .cell("task", TextCell::new(format!("{}{}", title, if o.b("pinned") { " ★" } else { "" })).dot(tone.clone()).title(tone::mark(o)))
-                    .cell("says", muted(sentence(o).text()))
+                    .cell("task", TextCell::new(name).dot(tone.clone()).title(tone::mark(o)))
+                    .cell("says", says)
                     .cell("stage", BadgeSpec::new(standing(o)).tone(tone.clone()).title(tone::mark(o)))
                     .cell("done", prog)
                     .cell("rev", review_tag(o))

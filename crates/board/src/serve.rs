@@ -140,7 +140,7 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
                 read(&pane, b, tx);
                 todo.push((pane, vec![], vec![]));
             }
-            Msg::In(In::Resize { pane, cols }) => { if let Some(b) = boards.get_mut(&pane) { if cols > 0 { b.s.input.layout_width = wrap_width(cols); } } }
+            Msg::In(In::Resize { pane, cols }) => { if let Some(b) = boards.get_mut(&pane) { if cols > 0 { b.s.input.layout_width = wrap_width(cols); todo.push((pane, vec![], vec![])); } } }
             Msg::In(In::Close { pane }) => { boards.remove(&pane); }
             Msg::In(In::Key { key, pane, .. }) => { if let Some(t) = input::pasted(&key) { todo.push((pane, vec![Event::Paste(t)], vec![])); } else if let Some(p) = input::press(&key) { todo.push((pane, vec![Event::Key(p)], vec![])); } }
             Msg::In(In::Event { ev, pane, .. }) => { if let Some(b) = boards.get(&pane) { let events = input::from_event(&b.s, &ev); todo.push((pane, events, vec![])); } }
