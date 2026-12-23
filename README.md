@@ -12,16 +12,16 @@ Tern Wingman is **Tern-native and omp-only**: it needs Tern and omp, and starts 
 
 The board is the overview and the remote control; Tern and omp do the work.
 
-- **One list, in the order that matters.** Tasks sit in groups: `needs you`, `ready to approve`, `working`, `to do` and `done`, with a filter row (All, Coordinators, Needs you, Working, Ready, To do, Done, Automations, Pinned) that counts them. Each row shows its agent, state, review round and pull request.
+- **One list, in the order that matters.** Tasks sit in groups: `needs you`, `ready to approve`, `working`, `to do` and `done`, with a filter row (All, Needs you, Working, Ready, To do, Done, Automations, Pinned) that counts them. Each row shows its agent, state, review round and pull request.
 - **Each task gets its own omp agent.** The Coordinator turns what you type into one task or several. Every task starts omp in its own Tern tab, on its own branch in its own git worktree (`tw/<n>-<slug>` by default), with the task and the board's rules. Your checkout is never touched.
-- **Nothing merges unseen.** A finish commits the work, merges main in, runs the repo's check, opens a draft pull request and has a second omp agent review it. A failed check or review goes back to the agent; passing work waits for your `Ctrl+L`. A keeper keeps the flow going while the board block is closed, as long as Tern's daemon runs.
+- **Nothing merges unseen.** A finish commits the work, merges main in, runs the repo's check, opens a draft pull request (when the repo has an `origin` and `merge.pr` is on) and has a second omp agent review it. A failed check or review goes back to the agent; passing work waits for your `Ctrl+L`. A keeper keeps the flow going while the board block is closed, as long as Tern's daemon runs.
 
 Want more control? Ask for a plan first (`plan.approve`), several attempts and one kept (`attempts.by`), limits on time and tokens (`limit.time`, `limit.tokens`), or automations that add tasks on a schedule. See [settings and automation](docs/settings.md).
 
 ## Open the board in three steps
 
 1. **Install.** Unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install`. It links the plugin in Tern. You need Tern 1.0.1+, omp and git.
-2. **Open the board.** In a Tern window, run "New Wingman board block" from the command palette, in the folder of a git repository.
+2. **Open the board.** In a Tern window, open the command palette and pick the Wingman board (search "wingman"), in the folder of a git repository. This is how the board was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
 3. **Type what needs doing.** `Enter` has the Coordinator make it a task, `Ctrl+S` puts an agent on the one you select, and `?` shows every key.
 
 [Getting started](docs/get-started.md) has the same steps with the details; [Install, update, roll back, uninstall](docs/install.md) covers what each step touches.
@@ -62,13 +62,13 @@ The Rust version is pinned in `rust-toolchain.toml`; the release is built `--loc
 
 **Do I need to know how to code?** You need a terminal, Tern, omp and git. Everything changes by asking the Coordinator, from the task's settings page (`Ctrl+E`) or with `tern-wingman set`; you never edit the program's files. `gh` (signed in) is needed for pull requests on GitHub and for `update`; `bb` for Bitbucket Server. Rust only if you build it yourself.
 
-**Which platforms?** Release archives exist for Windows x64 (`.zip`) and Linux x64 (`.tar.gz`). Windows is where the board was run against a real Tern ([checked-on-tern.md](checked-on-tern.md)); on Linux the code builds and the check passed, but linking and running against a real Tern is not verified. There is no macOS release.
+**Which platforms?** Release archives exist for Windows x64 (`.zip`) and Linux x64 (`.tar.gz`). Windows is where the board was run against a real Tern ([checked-on-tern.md](checked-on-tern.md), which also lists what is only covered by tests); on Linux the code builds and the check passed, but linking and running against a real Tern is not verified. There is no macOS release.
 
 **What permissions do the agents get?** Full access by default, so a task never waits on a prompt nobody sees: omp runs with `--auto-approve`. The agent can do anything you can; the rules and the review are guidance, not a sandbox. Set `worker.access ask` (and `reviewer.access`, `coordinator.access`) and omp runs with `--approval-mode always-ask`. omp has no auto mode, so `auto` is refused.
 
 **Will it touch my branches or my checkout?** Only what it made. Each task has a worktree and a branch (`workspace.branch`, default `tw/{n}-{slug}`). The board merges main into those branches, sends a real conflict back to the task's agent, and merges only on your yes (`merge.by you`, the default). Finished tasks are cleaned up (`workspace.cleanup`); see [how work gets done](docs/how-work-gets-done.md).
 
-**Does it send my work to a hosted service?** No. The board keeps its files in `~/.tern-wingman/` on your machine and talks to your local Tern. omp still uses its own model provider as usual.
+**Does it send my work to a hosted service?** No. The board keeps its files in `~/.tern-wingman/` on your machine (plus a cache in `~/.cache/tern-wingman`, or under `$XDG_CACHE_HOME`, and a how-to skill in omp's agent folder) and talks to your local Tern. omp still uses its own model provider as usual.
 
 **Is that enough safety?** The guards are soft: nothing merges without your yes by default, and agents still have a shell. Turn on `worker.access ask`, a plan first and limits for more.
 

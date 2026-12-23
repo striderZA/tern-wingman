@@ -4,7 +4,7 @@ The board is a Tern block drawn by `tern-wingman serve`, which the plugin runs. 
 
 ## The list
 
-Rows are grouped by status: **needs you**, **ready to approve**, **working**, **to do**, **done**. `Alt+S` regroups by repo. The filter row (`Tab` / `Shift+Tab`) is All · Coordinators · Needs you · Working · Ready · To do · Done · Automations · Pinned, each with a count. A row's mark: `◐` an agent works, `◑` its reviewer works, `◇` the board's own step, `◷` queued, `◆` ready to approve, `✓` done, `○` to do, `?` asks you, `!` asks for your OK, `@` needs a login, `✗` went wrong.
+Rows are grouped by status: **needs you**, **ready to approve**, **working**, **to do**, **done**. `Alt+S` regroups by repo. The filter row (`Tab` / `Shift+Tab`) is All · Needs you · Working · Ready · To do · Done · Automations · Pinned, each with a count. A row's mark: `◐` an agent works, `◑` its reviewer works, `◇` the board's own step, `◷` queued, `◆` ready to approve, `✓` done, `○` to do, `?` asks you, `!` asks for your OK, `@` needs a login, `✗` went wrong.
 
 At most `board.agents` agents (default 4) work at once; the rest queue.
 
@@ -48,6 +48,7 @@ tern-wingman coordinator                       # who it is, how it stands
 tern-wingman coordinator tell "split the login work in two"
 tern-wingman coordinator open                  # into its agent tab
 tern-wingman coordinator restart | new | stop
+tern-wingman coordinator --project REPO tell "…"
 ```
 
 ## Task commands

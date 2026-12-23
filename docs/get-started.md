@@ -23,7 +23,7 @@ tern-wingman doctor        # checks Tern, the plugin, omp, the home folder; chan
 
 ## 2. Open the board
 
-In a Tern window whose tab is in your repository, open the command palette and run **New Wingman board block**. The block draws the board. Each board block has its own state, so two boards can sit beside two repos.
+In a Tern window whose tab is in your repository, open the command palette and pick the Wingman board (search "wingman"). The block draws the board. Each board block has its own state, so two boards can sit beside two repos.
 
 If the block shows nothing, see [troubleshooting](troubleshooting.md).
 
@@ -42,7 +42,7 @@ The task gets a worktree and a branch (`tw/<n>-<slug>`) under `~/.tern-wingman`,
 
 ## 4. Review and approve
 
-When the agent finishes, the board commits, merges main in, runs your check (if `check.command` is set), opens a draft pull request and has a reviewer agent look at it. The task moves to `ready to approve`. Select it and press `Ctrl+L`: the board asks first, then merges. [How work gets done](how-work-gets-done.md) has the whole path and what happens when a step fails.
+When the agent finishes, the board commits, merges main in, runs your check (if `check.command` is set), opens a draft pull request (only when there is an `origin` and `merge.pr` is on) and has a reviewer agent look at it. The task moves to `ready to approve`. Select it and press `Ctrl+L`: the board asks first, then merges. [How work gets done](how-work-gets-done.md) has the whole path and what happens when a step fails.
 
 ## Next
 
