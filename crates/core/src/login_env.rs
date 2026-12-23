@@ -177,7 +177,7 @@ mod tests {
         let run = |plugin: bool| -> String {
             let mut c = std::process::Command::new(std::env::current_exe().unwrap());
             c.args(["--exact", "login_env::tests::recovery_child", "--nocapture"]).env_clear().env("TW_RECOVERY_CHILD", "1").env("HOME", &home).env("SHELL", "/bin/bash")
-                .env("PATH", "/usr/bin:/bin").env("TERN_WINGMAN_HOME", home.join("tw")).env("TERN_WINGMAN_TESTING", "1");
+                .env("PATH", "/usr/bin:/bin").env("TERN_WINGMAN_HOME", home.join("tw")).env("TERN_WINGMAN_TESTING", "1").env("TERN_WINGMAN_LOGIN_SHELL_MS", "2000");
             if plugin { c.env("TERN_PLUGIN_DATA", home.join("plugin-data")); }
             String::from_utf8_lossy(&c.output().unwrap().stdout).lines().find(|l| l.starts_with("RESULT ")).unwrap_or("").to_string()
         };
