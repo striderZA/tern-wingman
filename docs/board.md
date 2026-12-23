@@ -41,7 +41,7 @@ Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` s
 
 ## The Coordinator
 
-The Coordinator is an omp agent behind the text box (`coordinator.agent`, default `omp`; `none` turns it off). Say what you want; it adds tasks and, when you ask, starts them. A project can have its own coordinator (the Coordinators filter lists them). From a shell:
+The Coordinator is an omp agent behind the text box (`coordinator.agent`, default `omp`; `none` turns it off). Say what you want; it adds tasks and, when you ask, starts them. A project can have its own coordinator, reached from the shell with `--project REPO` (the board has no Coordinators filter and no key on a heading to start or stop one):
 
 ```
 tern-wingman coordinator                       # who it is, how it stands
