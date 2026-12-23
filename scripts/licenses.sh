@@ -1,6 +1,6 @@
 #!/bin/sh
 # The licence check of a release: every linked crate is under an allowed licence (deny.toml), and THIRD-PARTY-NOTICES is
-# written from the same list (about.toml, about.hbs). Needs cargo-deny and cargo-about (`cargo install cargo-deny cargo-about --locked`).
+# written from the same list (about.toml, about.hbs). Needs cargo-deny and cargo-about (`cargo install cargo-deny --locked`, `cargo install cargo-about --locked --features cli`).
 # Usage: sh scripts/licenses.sh [output-file]   (default: THIRD-PARTY-NOTICES in the repo's top folder; not committed)
 set -eu
 cd "$(dirname "$0")/.."

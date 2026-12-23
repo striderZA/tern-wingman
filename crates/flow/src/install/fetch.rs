@@ -55,10 +55,12 @@ pub fn download(repo: &str, version: &str, dir: &Path) -> Res<PathBuf> {
     verify(&file, &hex)?;
     Ok(file)
 }
+/// The system's tar: on Windows Windows' own bsdtar (reads .zip), never a GNU tar a shell may put first on PATH.
+fn tar() -> PathBuf { if cfg!(windows) { PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("tar.exe") } else { PathBuf::from("tar") } }
 /// The archive's files, unpacked into `into`.
 pub fn unpack(archive: &Path, into: &Path) -> Res<()> {
     std::fs::create_dir_all(into)?;
-    let child = Command::new("tar").arg("-xf").arg(archive).arg("-C").arg(into).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+    let child = Command::new(tar()).arg("-xf").arg(archive).arg("-C").arg(into).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
         .map_err(|e| crate::err::Error::new(format!("tar could not start ({e})")))?;
     let ran = crate::proc::wait_with_timeout(child, 120_000)?;
     if ran.status != 0 { fail!("{} could not be unpacked: {}", archive.display(), ran.stderr.trim()); }
