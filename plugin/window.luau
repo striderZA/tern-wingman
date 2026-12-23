@@ -2,9 +2,9 @@
 -- `wingman://layout?…` from the host half, answered with the new pane), opens the board, and tells the host what it hears of
 -- the agents (agent_state, agent_finished) and which pane has the focus.
 local focused = nil
--- The browser blocks this window opened for reports. The next report closes them first, so reports replace each other
--- instead of stacking beside the board; blocks the user opened are never in this list.
-local owned = {}
+-- A report page is opened at its file address with this query: Tern lists the block's address with it, so a report block
+-- opened before a restart is still found and closed, while blocks the user opened never carry it.
+local REPORT_MARK = "wingman-report=1"
 
 local function dec(s)
 	return (string.gsub(s, "%%(%x%x)", function(h)
@@ -84,19 +84,25 @@ local function failure(err, res)
 	end
 	return type(e) == "table" and tostring(e.message or e) or tostring(e)
 end
--- Closes the browser blocks in `blocks` one after another, then calls `after` with the fresh cx of the last answer.
-local function close_all(c, blocks, i, after)
+-- Closes the report blocks in `blocks` (the ones carrying the mark) one after another, then calls `after` with the fresh
+-- cx of the last answer. The user's own blocks never carry the mark, so they are left alone.
+local function close_reports(c, blocks, i, after)
 	if i > #blocks then
 		return after(c)
 	end
-	c.browser:call({ op = "close", block = blocks[i] }):next(function(_, _, c2)
-		close_all(c2, blocks, i + 1, after)
+	local b = blocks[i]
+	if type(b) ~= "table" or type(b.url) ~= "string" or not string.find(b.url, REPORT_MARK, 1, true) then
+		return close_reports(c, blocks, i + 1, after)
+	end
+	c.browser:call({ op = "close", block = b.block }):next(function(_, _, c2)
+		close_reports(c2, blocks, i + 1, after)
 	end)
 end
--- Opens the page beside the board (a browser block takes only beside, below or over), then hands its block back, so no
--- script keeps driving it.
+-- Opens the report beside the board (a browser block takes only beside, below or over), then hands its block back, so
+-- no script keeps driving it.
 local function open_page(c, p, done)
-	c.browser:call({ op = "open", url = p.url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, c2)
+	local url = p.url .. "?" .. REPORT_MARK
+	c.browser:call({ op = "open", url = url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, c2)
 		local why = failure(err, res)
 		if why then
 			return done(c2, false, why)
@@ -105,29 +111,30 @@ local function open_page(c, p, done)
 		if not block then
 			return done(c2, true)
 		end
-		table.insert(owned, block)
 		c2.browser:call({ op = "release", block = block }):next(function(_, _, c3)
 			done(c3, true)
 		end)
 	end)
 end
--- The browser block of the previous report is closed first, whatever the next report is, so at most one browser block
--- docks beside the board. Only blocks this window opened are closed.
+-- Before an HTML report is shown, the report blocks Tern lists (this window's, restored ones included) are closed, so at
+-- most one docks beside the board. A Markdown report takes a tab and leaves the blocks alone.
 local function show(p, cx, done)
-	local stale = owned
-	owned = {}
-	close_all(cx, stale, 1, function(c)
-		if p.html then
-			open_page(c, p, done)
-		else
-			local ok, err = pcall(function()
-				c:open(p.path, "tab")
-			end)
-			done(c, ok, (not ok) and tostring(err) or nil)
+	if not p.html then
+		local ok, err = pcall(function()
+			cx:open(p.path, "tab")
+		end)
+		return done(cx, ok, (not ok) and tostring(err) or nil)
+	end
+	cx.browser:call({ op = "blocks" }):next(function(res, err, c)
+		local why = failure(err, res)
+		if why then
+			return done(c, false, why)
 		end
+		close_reports(c, (answer_of(res) or {}).blocks or {}, 1, function(c2)
+			open_page(c2, p, done)
+		end)
 	end)
 end
-
 tern.route.link(function(link, cx)
 	local show_id, show_payload = string.match(link.url, "^wingman://show%?id=(%d+)&p=(.*)$")
 	if show_id then
