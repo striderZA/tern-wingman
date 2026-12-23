@@ -20,13 +20,56 @@ The board is the overview and the remote control; Tern and omp do the work.
 
 Want more control? Ask for a plan first (`plan.approve`), several attempts and one kept (`attempts.by`), limits on time and tokens (`limit.time`, `limit.tokens`), or automations that add tasks on a schedule. See [settings and automation](docs/settings.md).
 
-## Open the board in three steps
+## Getting started
 
-1. **Install.** Linux: `curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh`. Windows (PowerShell 7): `pwsh -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"`. Or unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install`. It links the plugin in Tern. You need Tern 1.0.1+, omp and git.
-2. **Open the board.** In a Tern window on a git repository, press `Ctrl+Alt+W` (or pick "Open Wingman board" from the command palette). It opens beside the focused pane, in that pane's folder. This is how the board was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
-3. **Type what needs doing.** `Enter` has the Coordinator make it a task, `Ctrl+S` puts an agent on the one you select, and `?` shows every key.
+**You need:** Tern 1.0.1 or newer, omp (on your `PATH`, signed in to its provider), git, and Windows x64 or Linux x64. For pull requests on GitHub and for `update`, `gh` signed in (on a Bitbucket Server repo, `bb` instead).
 
-[Getting started](docs/get-started.md) has the same steps with the details; [Install, update, roll back, uninstall](docs/install.md) covers what each step touches.
+1. **Install.** One command downloads the latest release, verifies its checksum and runs the installer.
+
+   Linux:
+
+   ```sh
+   curl -fsSL https://github.com/striderZA/tern-wingman/releases/latest/download/install.sh | sh
+   ```
+
+   Windows (PowerShell 7):
+
+   ```powershell
+   pwsh -ExecutionPolicy ByPass -c "irm https://github.com/striderZA/tern-wingman/releases/latest/download/install.ps1 | iex"
+   ```
+
+   Or unpack the [release](https://github.com/striderZA/tern-wingman/releases) archive for your platform and run `tern-wingman install` from the unpacked folder. The installer keeps the program in `~/.tern-wingman/bin/<version>/`, links the plugin in Tern and writes the how-to skill omp's agents read. Put that program folder on your `PATH` (or call it by its full path).
+
+2. **Check the setup.** `tern-wingman doctor` checks Tern, the plugin, omp and the home folder, and changes nothing.
+
+3. **Open the board.** In a Tern window whose tab is on a git repository, press `Ctrl+Alt+W` (or pick "Open Wingman board" from the command palette). The board opens beside the focused pane, in that pane's folder. This is how it was opened in the live runs in [checked-on-tern.md](checked-on-tern.md).
+
+4. **Add a task and merge it.** Type what needs doing and press `Enter`; the Coordinator turns it into tasks. `Ctrl+S` puts an agent on the task you select, `?` shows every key. When the work is finished, checked, reviewed and awaiting you, select it under `ready to approve` and press `Ctrl+L` to merge.
+
+[Getting started](docs/get-started.md) has these steps in detail, including the CLI; [Install, update, roll back, uninstall](docs/install.md) lists what each step touches.
+
+## Ask an agent to set it up
+
+The Coordinator is a full omp agent with the board's commands in its rules, so setup is a sentence rather than a file edit. Type it in the board's text box, or from a shell:
+
+```sh
+tern-wingman coordinator tell "set my-app's check command to npm test and make it show me a plan first"
+```
+
+It makes the change and says what it did. `tern-wingman show [--repo NAME]` shows the resulting values and where each came from.
+
+Suggestions:
+
+- **Register a project.** A repo joins the board the first time the board or a command sees it: open the board in its folder (`Ctrl+Alt+W`), or name the folder when asking for a task — *"add a task to update the README in ~/dev/my-app."* A short key too: *"give my-app the key APP"* (`repo.key`).
+- **Set the repo's check command.** *"In my-app the check is `npm test`; set `check.command` so work only counts as done when it passes."* Passing the repo's own check is what proves work done; with no check command, review alone gates the merge.
+- **Pick the reviewer's model.** *"Review my-app's work with `omp/<model>`"* (`reviewer.agent`). Ask the board for the exact name (`tern-wingman models omp`) instead of guessing; the same works for `worker.agent` and `coordinator.agent`.
+- **Prepare each worktree.** *"For my-app, copy `.env` into each worktree and run `npm ci` before the agent starts"* (`workspace.include`, `workspace.setup`), plus `workspace.teardown` for cleanup when the worktree is removed.
+- **Plan first, limits, several attempts.** *"Always show me the plan before anything builds in my-app"* (`plan.approve you`), *"never more than two hours or two million tokens on a task"* (`limit.time`, `limit.tokens`), *"try this one three ways and let me choose"* (`attempts.by 3`, for that task).
+- **Merge policy.** *"In my-app, merge by itself once review and checks pass"* (`merge.by itself`), or *"always wait for my yes"* (the default `merge.by you`). *"Run at most two agents at once"* is `board.agents`, for the whole board.
+- **Schedules and reactions.** *"Every Monday at nine, check my-app's outdated dependencies"* or *"after every merge, update the changelog"* — these are automations (`automations`), not tasks.
+- **Standing notes for the Coordinator.** *"Tell me which setting you changed, in one line"* — kept in `coordinator.instructions`; the next message tells a running Coordinator its rules changed, and a fresh one reads them at start.
+
+Settings are read nearest answer first: the task, then your entry for that repo, then your own default, then the repo's `.tern-wingman.json`, then the built-in. Say *"for everything"* to change your default and *"for my-app"* to change only that repo.
 
 ## Documentation
 
