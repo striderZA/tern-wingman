@@ -1,5 +1,5 @@
 //! Opening a link in the browser of the machine the board runs on: its own opener (`xdg-open` on
-//! Linux with a display), or why there is none (no opener, ssh without a display), so that the board copies the link
+//! Linux with a display, `open` on macOS), or why there is none (no opener, ssh without a display), so that the board copies the link
 //! instead. A test answers for the opener itself (`set_fake`), so no program is started then.
 use std::cell::RefCell;
 use std::process::{Command, Stdio};
@@ -19,6 +19,8 @@ pub fn pick(os: &str, set: impl Fn(&str) -> bool, found: impl Fn(&str) -> bool) 
     match os {
         "windows" if ssh => Err("the board runs over ssh".into()),
         "windows" => Ok("rundll32"),
+        "macos" if ssh => Err("the board runs over ssh".into()),
+        "macos" => Ok("open"), // always there, and needs no display server: the window server is the session's
         _ if !display => Err(if ssh { "the board runs over ssh with no display" } else { "this machine has no display" }.into()),
         _ if found("xdg-open") => Ok("xdg-open"),
         _ => Err("this machine has no xdg-open".into()),
@@ -70,6 +72,8 @@ mod tests {
         assert_eq!(pick("linux", env(&["WAYLAND_DISPLAY", "SSH_TTY"]), |_| true), Ok("xdg-open"));
         assert_eq!(pick("linux", env(&["SSH_CONNECTION"]), |_| true), Err("the board runs over ssh with no display".into()));
         assert_eq!(pick("linux", env(&["DISPLAY"]), |_| false), Err("this machine has no xdg-open".into()));
+        assert_eq!(pick("macos", env(&[]), |_| false), Ok("open"));
+        assert_eq!(pick("macos", env(&["SSH_TTY"]), |_| true), Err("the board runs over ssh".into()));
         assert!(openable("https://box.ts.net/p/1/report/index.html") && openable("/home/me/r.md"));
         assert!(!openable("--help") && !openable("file.md") && !openable("https://x\n"));
     }

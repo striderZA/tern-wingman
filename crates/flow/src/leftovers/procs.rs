@@ -1,15 +1,15 @@
 //! Processes that run from a folder (a dev server a task's agent or reviewer started in its temporary folder), and
 //! stopping them before the folder goes, as stopping a task ends its panes: this user's own processes only, never this
 //! one or one it runs under. A process runs from a folder when its working folder or its program is in it (Linux:
-//! /proc; Windows: sysinfo; anywhere else no process is listed).
+//! /proc; macOS: `lsof`; Windows: sysinfo; anywhere else no process is listed).
 use std::path::{Path, PathBuf};
 
 fn inside(p: &Path, dir: &Path) -> bool { p.starts_with(dir) }
 /// The process a process runs under.
 fn parent_of(pid: i32) -> Option<i32> {
     #[cfg(target_os = "linux")] { std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| s.rfind(')').and_then(|i| s[i + 2..].split(' ').nth(1).and_then(|x| x.parse::<i32>().ok()))) }
-    #[cfg(windows)] { crate::sys::parent_of(pid as i64).map(|p| p as i32) }
-    #[cfg(not(any(target_os = "linux", windows)))] { None }
+    #[cfg(any(windows, target_os = "macos"))] { crate::sys::parent_of(pid as i64).map(|p| p as i32) }
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))] { None }
 }
 /// A process and the ones it runs under, up to the first.
 fn line_of(pid: i32) -> Vec<i32> {
@@ -38,8 +38,22 @@ fn running_from(dir: &Path) -> Vec<i32> {
 fn running_from(dir: &Path) -> Vec<i32> {
     crate::sys::process_folders().into_iter().filter(|(_, folders)| folders.iter().any(|f| inside(f, dir))).map(|(pid, _)| pid as i32).collect()
 }
-#[cfg(not(any(target_os = "linux", windows)))]
+/// macOS: the working folders and program files `lsof` lists for this user's processes (a process of another user is not listed).
+#[cfg(target_os = "macos")]
+fn running_from(dir: &Path) -> Vec<i32> {
+    let mut out: Vec<i32> = crate::sys::process_paths().unwrap_or_default().into_iter().filter(|(_, p)| inside(p, dir)).map(|(pid, _)| pid as i32).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 fn running_from(_dir: &Path) -> Vec<i32> { vec![] }
+/// Whether the system can say what runs from a folder. Where it cannot (macOS without `lsof`), an empty answer of
+/// `in_folder` is no proof that nothing runs there: callers keep what they would remove and say so.
+pub fn folders_known() -> bool {
+    #[cfg(target_os = "macos")] { crate::sys::can_list_process_paths() }
+    #[cfg(not(target_os = "macos"))] { true }
+}
 /// What runs from the folder now, this process and the ones it runs under left out.
 pub fn in_folder(dir: &Path) -> Vec<i32> {
     // Windows: a canonical path has a verbatim prefix that the process folders lack; plain_path strips it.

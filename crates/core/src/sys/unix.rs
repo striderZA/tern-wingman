@@ -70,17 +70,49 @@ pub fn pid_alive(pid: i64) -> bool {
     let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
-/// A process's start time, from the stat file of Linux: the field after the command name. A pid reused after a reboot
-/// has another one.
+/// What `ps -o FIELD= -p PID` prints (LC_ALL=C: one format of its dates), None where ps cannot be run.
+#[cfg(not(target_os = "linux"))]
+fn ps_field(field: &str, pid: i64) -> Option<String> {
+    let o = std::process::Command::new("ps").env("LC_ALL", "C").args(["-o", &format!("{field}="), "-p", &pid.to_string()]).stdin(std::process::Stdio::null()).output().ok()?;
+    Some(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+/// A process's start time: Linux, the field after the command name in its stat file; elsewhere (macOS) `ps -o lstart=`. A pid
+/// reused after a reboot has another one. None: unknown, which callers take as "cannot tell", not as a match.
+#[cfg(target_os = "linux")]
 pub fn proc_start(pid: i64) -> Option<String> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = &s[s.rfind(')')? + 2..];
     rest.split(' ').nth(19).map(|x| x.to_string())
 }
+#[cfg(not(target_os = "linux"))]
+pub fn proc_start(pid: i64) -> Option<String> { super::psout::lstart(&ps_field("lstart", pid)?) }
 /// A canonical path has no prefix to strip on Unix.
 pub fn plain_path(p: PathBuf) -> PathBuf { p }
-/// The folder a process runs in: /proc on Unix.
+/// The folder a process runs in: /proc on Linux, `lsof` elsewhere (macOS). None: unknown (another user's, no lsof).
+#[cfg(target_os = "linux")]
 pub fn cwd_of(pid: i64) -> Option<PathBuf> { std::fs::read_link(format!("/proc/{pid}/cwd")).ok() }
+#[cfg(not(target_os = "linux"))]
+pub fn cwd_of(pid: i64) -> Option<PathBuf> {
+    let o = std::process::Command::new("lsof").args(["-a", "-d", "cwd", "-Fpfn", "-p", &pid.to_string()]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    super::psout::lsof_paths(&String::from_utf8_lossy(&o.stdout)).into_iter().find(|(p, _)| *p == pid).map(|(_, d)| d)
+}
+/// The working folders and program files of this user's processes, by process number (`lsof`): None where lsof cannot be run.
+#[cfg(not(target_os = "linux"))]
+pub fn process_paths() -> Option<Vec<(i64, PathBuf)>> {
+    let o = std::process::Command::new("lsof").args(["-a", "-u", &uid().to_string(), "-d", "cwd,txt", "-Fpfn"]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    // lsof ends with 1 when it listed nothing; any other failure with nothing listed is no answer.
+    if !o.status.success() && o.status.code() != Some(1) && o.stdout.is_empty() { return None; }
+    Some(super::psout::lsof_paths(&String::from_utf8_lossy(&o.stdout)))
+}
+/// Whether the system can say what runs from a folder at all: `lsof` runs. Asked once.
+#[cfg(not(target_os = "linux"))]
+pub fn can_list_process_paths() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| std::process::Command::new("lsof").arg("-v").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok())
+}
+/// The process that started a process, where `ps` says (macOS). None: unknown.
+#[cfg(not(target_os = "linux"))]
+pub fn parent_of(pid: i64) -> Option<i64> { super::psout::ppid(&ps_field("ppid", pid)?) }
 /// A disk's free and whole size in bytes, as the disk itself says it.
 pub fn space(p: &Path) -> Option<(u64, u64)> {
     let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).ok()?;
@@ -115,8 +147,12 @@ pub const TERM_SIGNAL: i32 = libc::SIGTERM;
 pub const KILL_SIGNAL: i32 = libc::SIGKILL;
 /// Sends `sig` to a process: false where it cannot be (gone, another user's).
 pub fn send_signal(pid: i64, sig: i32) -> bool { pid > 1 && unsafe { libc::kill(pid as i32, sig) } == 0 }
-/// Whether a process is a zombie: it has ended and waits for its parent to read it.
+/// Whether a process is a zombie: it has ended and waits for its parent to read it. Linux: /proc; elsewhere `ps -o stat=`.
+/// Not known (ps cannot say) counts as not a zombie: a process then still looks running, and cleanup waits for it.
+#[cfg(target_os = "linux")]
 pub fn zombie(pid: i64) -> bool { std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| s.rfind(')').map(|i| s[i + 2..].starts_with('Z'))).unwrap_or(false) }
+#[cfg(not(target_os = "linux"))]
+pub fn zombie(pid: i64) -> bool { ps_field("stat", pid).and_then(|o| super::psout::zombie(&o)).unwrap_or(false) }
 /// A process's command line, where the system tells (`ps`).
 pub fn command_line(pid: i64) -> Option<String> {
     let o = std::process::Command::new("ps").args(["-o", "args=", "-p", &pid.to_string()]).output().ok()?;

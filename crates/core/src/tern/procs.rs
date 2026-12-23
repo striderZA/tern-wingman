@@ -4,10 +4,10 @@
 //! Unknown (the system cannot be asked, the process is another user's): not a helper. What it is wired to instead is
 //! said in words when it keeps a space in use (busy.rs). Ending a process, and whether it still runs, go through a
 //! test's stand-in for its own processes.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use std::process::Command;
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn tty(s: &str) -> bool { s.starts_with("/dev/pts/") || s.starts_with("/dev/tty") || s == "/dev/console" }
 
 /// What a process's standard streams are wired to: only `Agent` is a helper.
@@ -33,7 +33,7 @@ pub fn wiring(pid: i64, group: &[i64]) -> Wiring {
 }
 pub fn real_wired_to(pid: i64, group: &[i64]) -> Option<bool> { real_wiring(pid, group).wired() }
 #[cfg(not(target_os = "linux"))]
-pub fn real_wiring(_pid: i64, _group: &[i64]) -> Wiring { Wiring::Unknown } // no /proc: a process's streams cannot be looked at
+pub fn real_wiring(_pid: i64, _group: &[i64]) -> Wiring { Wiring::Unknown } // no /proc: a process's streams cannot be looked at (macOS: `lsof -p` could say; not relied on, so unknown)
 #[cfg(target_os = "linux")]
 pub fn real_wiring(pid: i64, group: &[i64]) -> Wiring { linux(pid, group) }
 /// Ask a process to end (`sig`): false where it cannot be (gone, another user's). A test's stand-in ends its own.
@@ -54,7 +54,7 @@ pub fn command(pid: i64) -> Option<String> {
 }
 
 /// One end of a stream on Linux: `pipe:[N]` (both ends are the same pipe) or `socket:[N]`.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn link(pid: i64, fd: &str) -> Option<Option<String>> {
     match std::fs::read_link(format!("/proc/{pid}/fd/{fd}")) {
         Ok(p) => Some(Some(p.to_string_lossy().into_owned())),
@@ -62,20 +62,20 @@ fn link(pid: i64, fd: &str) -> Option<Option<String>> {
         Err(_) => None,
     }
 }
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn links(pid: i64) -> Vec<String> {
     let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/fd")) else { return vec![] };
     dir.flatten().filter_map(|e| std::fs::read_link(e.path()).ok()).map(|p| p.to_string_lossy().into_owned()).collect()
 }
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn inode(l: &str) -> Option<u64> { l.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok() }
 /// The other end of each connected unix socket, where the kernel tells (`ss`; a kernel without unix diagnostics says 0).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn socket_peers() -> Vec<(u64, u64)> {
     let Ok(o) = Command::new("ss").args(["-xH"]).output() else { return vec![] };
     String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| { let w: Vec<&str> = l.split_whitespace().collect(); if w.len() < 8 { return None; } Some((w[5].parse().ok()?, w[7].parse().ok()?)) }).filter(|(_, p)| *p != 0).collect()
 }
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn linux(pid: i64, group: &[i64]) -> Wiring {
     let (Some(i), Some(o), Some(e)) = (link(pid, "0"), link(pid, "1"), link(pid, "2")) else { return Wiring::Unknown };
     if e.as_deref().map(tty).unwrap_or(false) { return Wiring::Terminal; }

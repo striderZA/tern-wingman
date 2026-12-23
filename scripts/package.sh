@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds the release archive for this platform into dist/: the program (built --locked, with the pinned Rust of
 # rust-toolchain.toml), LICENSE, THIRD-PARTY-NOTICES (run scripts/licenses.sh first) and README.md, as
-# tern-wingman-<version>-<target>.zip (Windows) or .tar.gz (Linux), with <archive>.sha256 beside it. The release workflow joins the
-# .sha256 files into the release's SHA256SUMS, which `tern-wingman update` checks. Runs on Windows (git-bash) and Linux.
+# tern-wingman-<version>-<target>.zip (Windows) or .tar.gz (Linux, macOS: macos-arm64, macos-x64), with <archive>.sha256 beside it. The release workflow joins the
+# .sha256 files into the release's SHA256SUMS, which `tern-wingman update` checks. Runs on Windows (git-bash), Linux and macOS.
 # CARGO_TARGET_DIR, if set, is where the program is taken from. Usage: sh scripts/package.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -12,6 +12,13 @@ version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Ca
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*|Windows_NT*) target=windows-x64; exe=tern-wingman.exe; ext=zip ;;
   Linux) target=linux-x64; exe=tern-wingman; ext=tar.gz ;;
+  Darwin)
+    case "$(uname -m)" in
+      arm64|aarch64) target=macos-arm64 ;;
+      x86_64) target=macos-x64 ;;
+      *) echo "package: no release for macOS on $(uname -m)" >&2; exit 1 ;;
+    esac
+    exe=tern-wingman; ext=tar.gz ;;
   *) echo "package: no release for $(uname -s)" >&2; exit 1 ;;
 esac
 [ -f THIRD-PARTY-NOTICES ] || { echo "package: THIRD-PARTY-NOTICES is missing: run sh scripts/licenses.sh first" >&2; exit 1; }
@@ -32,8 +39,10 @@ if [ "$ext" = zip ]; then
   # bsdtar, which the update command unpacks with too (Windows 10 and later ship it).
   "${SYSTEMROOT:-C:/Windows}/System32/tar.exe" -a -cf "dist/$name.$ext" -C "dist/$name" .
 else
-  tar -czf "dist/$name.$ext" -C "dist/$name" .
+  # COPYFILE_DISABLE keeps macOS' tar from adding ._* AppleDouble members; other systems ignore it.
+  COPYFILE_DISABLE=1 tar -czf "dist/$name.$ext" -C "dist/$name" .
 fi
-(cd dist && sha256sum "$name.$ext" | sed 's/ \*/  /' > "$name.$ext.sha256")
+if [ "$(uname -s)" = Darwin ]; then sum="shasum -a 256"; else sum=sha256sum; fi
+(cd dist && $sum "$name.$ext" | sed 's/ \*/  /' > "$name.$ext.sha256")
 cat "dist/$name.$ext.sha256"
 echo "package: ok"

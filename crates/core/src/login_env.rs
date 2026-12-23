@@ -37,34 +37,57 @@ pub fn remembered(env_out: &str, fallback: &str) -> Obj {
     let names = |v: Vec<(String, String)>| v.into_iter().map(|(k, _)| k).collect::<Vec<_>>();
     obj(json!({ "at": now(), "PATH": path, "gh": names(gh_login(env_out, |_| false)), "ssh": names(ssh_agent(env_out, |_| false)) }))
 }
-/// A login shell's whole environment (`env`, which any shell runs): what it prints before it (a greeting) is ignored.
+/// What Tern itself runs to learn the user's environment (docs: guides/shell, "The environment capture"): a login and
+/// interactive shell, its output between two marks, as `env -0` entries. The same line, so the same startup files run.
+pub const CAPTURE: &str = "printf MARK; /usr/bin/env -0; printf MARK";
+/// The `env -0` output between Tern's marks as `NAME=value` lines (what the functions above read); what the shell
+/// printed outside them (a greeting) is ignored, and so is an entry that is no assignment. None when the marks are not there.
+/// A newline inside a value becomes a space: none of the names kept here has one.
+pub fn captured(out: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(out);
+    let (_, rest) = text.split_once("MARK")?;
+    let (body, _) = rest.rsplit_once("MARK")?;
+    let lines: Vec<String> = body.split('\0').filter(|e| e.contains('=')).map(|e| e.replace('\n', " ")).collect();
+    Some(lines.join("\n"))
+}
+/// Whether this process runs as a Tern plugin command: Tern's daemon starts a plugin's processes with its own environment
+/// plus `TERN_PLUGIN_DATA` (docs: concepts/security, "What a plugin can reach"), which nothing else sets. Never inside the
+/// capture shell itself (`TERN_ENV_CAPTURE`, which Tern sets for it alone).
+pub fn applies(has: impl Fn(&str) -> bool) -> bool { has("TERN_PLUGIN_DATA") && !has("TERN_ENV_CAPTURE") }
 #[cfg(windows)]
 pub fn login_shell() -> Option<String> { None } // Windows has no login shell: the process environment is what there is
 #[cfg(not(windows))]
 pub fn login_shell() -> Option<String> {
     use std::io::Read;
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-    let mut child = Command::new(shell).args(["-lc", "env"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    use std::os::unix::process::CommandExt;
+    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    let mut cmd = Command::new(shell);
+    // Tern's own: login and interactive, from the home folder, no terminal, a session of its own (so that what it started can be stopped with it).
+    cmd.args(["-l", "-i", "-c", CAPTURE]).env("TERN_ENV_CAPTURE", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    if let Some(h) = std::env::var_os("HOME") { cmd.current_dir(h); }
+    unsafe { cmd.pre_exec(|| { libc::setsid(); Ok(()) }); }
+    let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || { let mut b = vec![]; let _ = stdout.read_to_end(&mut b); b });
     // A start-up file that waits (a password prompt, a network mount) is no reason to hang every job: five seconds, unless
     // a test says otherwise.
     let ms = crate::util::env_val("TERN_WINGMAN_LOGIN_SHELL_MS").and_then(|v| v.parse::<i64>().ok()).unwrap_or(5000).max(1);
     let until = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+    let stop = |child: &mut std::process::Child| { unsafe { libc::killpg(child.id() as i32, libc::SIGKILL); } let _ = child.kill(); let _ = child.wait(); };
     let ok = loop {
         match child.try_wait() { Ok(Some(st)) => break st.success(), Ok(None) => {}, Err(_) => break false }
-        if std::time::Instant::now() >= until { let _ = child.kill(); let _ = child.wait(); break false; }
+        if std::time::Instant::now() >= until { stop(&mut child); break false; }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if !ok { return None; }
-    Some(String::from_utf8_lossy(&reader.join().ok()?).into_owned())
+    captured(&reader.join().ok()?)
 }
 
 /// A login shell is asked once and its PATH remembered for a while (`env.json`); the PATH of this process takes it in.
 /// gh's login and the SSH agent are never written down: where the login shell has one (the names are remembered) and
 /// this process has none, the shell is asked for it, and this process and all it starts take it in.
 pub fn user_env() {
-    if cfg!(windows) || env_set("TERN_WINGMAN_ENV_OK") || !env_set("HERDR_PLUGIN_ID") { return; } // Windows: no login shell, and its PATH is ';'-separated
+    if cfg!(windows) || env_set("TERN_WINGMAN_ENV_OK") || !applies(env_set) { return; } // Windows: no login shell, and its PATH is ';'-separated
     let file = data_dir().join("env.json");
     let mut cached = read_obj(&file);
     let stale = cached.as_ref().map(|c| now() - c.i("at") > 600000 || !c.b("PATH") || !c.has("gh") || !c.has("ssh")).unwrap_or(true);
@@ -85,5 +108,71 @@ pub fn user_env() {
         std::env::set_var("PATH", all.join(":"));
         for (k, v) in login { std::env::set_var(k, v); }
         std::env::set_var("TERN_WINGMAN_ENV_OK", "1");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn plugin_gate_is_terns() {
+        let env = |v: &'static [&'static str]| move |k: &str| v.contains(&k);
+        assert!(applies(env(&["TERN_PLUGIN_DATA"])));
+        assert!(!applies(env(&["HERDR_PLUGIN_ID"])) && !applies(env(&[])));
+        assert!(!applies(env(&["TERN_PLUGIN_DATA", "TERN_ENV_CAPTURE"])));
+    }
+    #[test]
+    fn capture_reads_between_the_marks() {
+        let out = b"welcome\nMARKPATH=/opt/homebrew/bin:/usr/bin\0GH_TOKEN=t\0MOTD=a\nb\0junk\0SSH_AUTH_SOCK=/s\0MARKbye";
+        let got = captured(out).unwrap();
+        assert_eq!(path_of(&got), "/opt/homebrew/bin:/usr/bin");
+        assert_eq!(gh_login(&got, |_| false), vec![("GH_TOKEN".to_string(), "t".to_string())]);
+        assert!(!got.contains("junk") && !got.contains("welcome") && got.contains("MOTD=a b"));
+        assert!(captured(b"no marks").is_none() && captured(b"MARK only one").is_none());
+    }
+    #[test]
+    fn remembered_keeps_names_never_values() {
+        let got = captured(b"MARKPATH=/bin\0GH_TOKEN=sekrit-value\0SSH_AUTH_SOCK=/tmp/sekrit-sock\0MARK").unwrap();
+        let kept = Value::Object(remembered(&got, "")).to_string();
+        assert!(kept.contains("GH_TOKEN") && !kept.contains("sekrit"));
+    }
+    /// The child of `tern_plugin_recovers_login_env`: runs `user_env` in a process of its own (it changes its environment).
+    #[cfg(unix)]
+    #[test]
+    fn recovery_child() {
+        if !env_set("TW_RECOVERY_CHILD") { return; }
+        user_env();
+        let dir = data_dir();
+        let kept = std::fs::read_to_string(dir.join("env.json")).unwrap_or_default();
+        println!("RESULT PATH={}|GH={}|SOCK={}|GUARD={}|KEPT_SECRET={}", std::env::var("PATH").unwrap_or_default(), std::env::var("GH_TOKEN").unwrap_or_default(),
+            std::env::var("SSH_AUTH_SOCK").unwrap_or_default(), std::env::var("TERN_WINGMAN_ENV_OK").unwrap_or_default(), kept.contains("sentinel-secret"));
+    }
+    /// A process Tern starts for a plugin (a minimal environment, `TERN_PLUGIN_DATA`, no `HERDR_PLUGIN_ID`) takes in the
+    /// PATH, gh's login and the SSH agent of the user's login and interactive shell; without Tern's marker it takes nothing.
+    /// The values are sentinels; none of them is written to env.json.
+    #[cfg(unix)]
+    #[test]
+    fn tern_plugin_recovers_login_env() {
+        use std::os::unix::net::UnixListener;
+        let home = std::env::temp_dir().join(format!("tw-login-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let sock = home.join("agent.sock");
+        let _l = UnixListener::bind(&sock).unwrap();
+        // Set in .bashrc only (a login shell without -i would not read it; bash reads it from .bash_profile only when asked to, as here).
+        std::fs::write(home.join(".bash_profile"), "[ -f ~/.bashrc ] && . ~/.bashrc\n").unwrap();
+        std::fs::write(home.join(".bashrc"), format!("[ -n \"$TERN_ENV_CAPTURE\" ] || exit 0\necho greeting\nexport PATH=/sentinel/bin:$PATH GH_TOKEN=sentinel-secret SSH_AUTH_SOCK={}\n", sock.display())).unwrap();
+        let run = |plugin: bool| -> String {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+            c.args(["--exact", "login_env::tests::recovery_child", "--nocapture"]).env_clear().env("TW_RECOVERY_CHILD", "1").env("HOME", &home).env("SHELL", "/bin/bash")
+                .env("PATH", "/usr/bin:/bin").env("TERN_WINGMAN_HOME", home.join("tw")).env("TERN_WINGMAN_TESTING", "1");
+            if plugin { c.env("TERN_PLUGIN_DATA", home.join("plugin-data")); }
+            String::from_utf8_lossy(&c.output().unwrap().stdout).lines().find(|l| l.starts_with("RESULT ")).unwrap_or("").to_string()
+        };
+        let with = run(true);
+        assert!(with.contains("PATH=/sentinel/bin:") && with.contains("GH=sentinel-secret") && with.contains(&format!("SOCK={}", sock.display())) && with.contains("GUARD=1") && with.contains("KEPT_SECRET=false"), "{with}");
+        let without = run(false);
+        assert!(without.contains("PATH=/usr/bin:/bin|GH=|SOCK=|GUARD=|"), "{without}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

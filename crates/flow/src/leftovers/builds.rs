@@ -35,7 +35,7 @@ pub fn old_enough(t: &Task) -> bool {
 /// open in, at rest: what runs under it does not keep the build.
 pub fn old_builds_of(t: &Task, agent: Option<i32>) -> Vec<PathBuf> {
     let tree = PathBuf::from(t.s("worktree"));
-    if !t.b("worktree") || !tree.is_dir() || !old_enough(t) || !super::procs::in_folder_but(&tree, agent).is_empty() { return vec![]; }
+    if !t.b("worktree") || !tree.is_dir() || !old_enough(t) || !super::procs::folders_known() || !super::procs::in_folder_but(&tree, agent).is_empty() { return vec![]; }
     if tree == crate::store::repos::folder_of(t.s("id")) { return vec![]; } // the human's own checkout, never
     super::orphans::remember(&tree); // its worktree folder is trusted from here on (leftovers.rs)
     build_dirs(&tree).into_iter().filter(|d| git_out(&tree, &["check-ignore", "-q", &d.display().to_string()]).is_ok()).collect()
