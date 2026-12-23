@@ -31,8 +31,10 @@ fn flat(s: &str) -> String { s.chars().filter(|c| !c.is_whitespace() && !"'\"\\"
 /// Until a program has drawn something, the bottom of its pane is still the command Tern typed to start it.
 pub fn drawn(screen: &str, launch: &str) -> bool {
     let l = flat(launch);
+    if l.is_empty() { return true; }
+    if screen.trim().is_empty() { return false; } // nothing drawn yet: a blank pane is not a ready program
     let tail: String = l.chars().skip(l.chars().count().saturating_sub(24)).collect();
-    tail.is_empty() || !flat(screen).ends_with(&tail)
+    !flat(screen).ends_with(&tail)
 }
 /// Wait, after `agent start`, until the program has drawn its screen and that screen stands still for a moment (or has
 /// been there a few seconds). Gives up after a minute and says so with false.
@@ -225,6 +227,14 @@ mod tests {
         assert_eq!(took(&mark(), Some(&a), Some(false)), Some(false));
         assert_eq!(took(&mark(), Some(&a), None), Some(true)); // nothing readable: the counters keep their word
         assert!(unconfirmed::only_moved(&mark(), &a));
+    }
+    #[test]
+    fn a_blank_or_still_typed_screen_is_not_drawn() {
+        assert!(!drawn("", "omp --model x"));
+        assert!(!drawn("  \n \n", "omp --model x"));
+        assert!(!drawn("PS C:\\> omp --model x", "omp --model x"));
+        assert!(drawn("omp welcome\n> ", "omp --model x"));
+        assert!(drawn("", ""));
     }
     #[test]
     fn real_proof_still_counts() {
