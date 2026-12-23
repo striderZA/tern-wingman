@@ -233,4 +233,41 @@ mod tests {
         assert_eq!(took(&mark(), Some(&agent(7, 3, "idle")), Some(false)), Some(true)); // a turn finished
         assert_eq!(took(&mark(), Some(&agent(5, 2, "idle")), Some(false)), Some(false));
     }
+    struct Fake { ops: std::cell::RefCell<Vec<String>>, agent: Value }
+    impl crate::tern::cli::Peer for Fake {
+        fn answer(&self, op: &str, _args: &[String], input: &str) -> crate::tern::cli::TernRes<Value> {
+            self.ops.borrow_mut().push(format!("{op} {input}"));
+            Ok(if op == "agent.get" { json!({ "agent": self.agent }) } else { json!({}) })
+        }
+    }
+    #[test]
+    fn a_draft_after_startup_gets_enter_only_never_the_text_again_and_then_fails_explicitly() {
+        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") }); // counters moved, never worked
+        crate::tern::cli::set_fake(Some(fake.clone()));
+        let api = Tern::new(None);
+        let mut m = mark();
+        let none = || Some(false); // conversation readable, words not in it
+        let mut seen = vec![];
+        for _ in 0..6 {
+            let r = look(&api, "p1", &mut m, Some(&none));
+            seen.push(r);
+            if r == "lost" { break; }
+            m.as_object_mut().unwrap().insert("pressedAt".into(), json!(1)); // the wait has run out
+        }
+        crate::tern::cli::set_fake(None);
+        assert_eq!(seen, ["pressed", "pressed", "pressed", "lost"]);
+        let ops = fake.ops.borrow();
+        assert_eq!(ops.iter().filter(|o| o.starts_with("agent.keys") && o.contains("enter")).count(), 3);
+        assert!(!ops.iter().any(|o| o.starts_with("agent.prompt") || o.starts_with("pane.send_text")), "the text is never typed again: {ops:?}");
+    }
+    #[test]
+    fn a_text_the_conversation_shows_is_taken_without_any_key() {
+        let fake = std::rc::Rc::new(Fake { ops: Default::default(), agent: agent(6, 2, "idle") });
+        crate::tern::cli::set_fake(Some(fake.clone()));
+        let mut m = mark();
+        let yes = || Some(true);
+        assert_eq!(look(&Tern::new(None), "p1", &mut m, Some(&yes)), "took");
+        crate::tern::cli::set_fake(None);
+        assert!(!fake.ops.borrow().iter().any(|o| o.starts_with("agent.keys")));
+    }
 }
