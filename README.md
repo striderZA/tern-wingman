@@ -4,6 +4,8 @@
 
 <p align="center">Tern Wingman is a task board that lives in a Tern block. You type what needs doing and the board's Coordinator turns it into tasks. Each task runs as an omp agent in its own Tern tab and git worktree, is checked and reviewed by a second agent, and waits for your yes before it merges. The board shows what needs you, what is ready to approve and what is still working.</p>
 
+<p align="center"><img src="assets/tern-wingman-launch.gif" width="88%" alt="Animation: you tell the Coordinator what you want, it adds tasks that each get an omp agent in its own Tern tab and worktree, a reviewer checks each one, and the board groups them as needs you, ready to approve and working, with nothing merging until you say yes" /></p>
+
 <p align="center"><sub>✓&nbsp;MIT&nbsp;licensed &nbsp; ✓&nbsp;Runs&nbsp;on&nbsp;your&nbsp;machine,&nbsp;no&nbsp;hosted&nbsp;service &nbsp; ✓&nbsp;Windows&nbsp;x64&nbsp;and&nbsp;Linux&nbsp;x64&nbsp;releases,&nbsp;Tern&nbsp;1.0.1+</sub></p>
 
 Tern Wingman is **Tern-native and omp-only**: it needs Tern and omp, and starts no other agent program. It is a separate project from herdr-wingman and keeps its own state in `~/.tern-wingman`; it never reads or writes herdr-wingman's `~/.herdr-wingman`. See [Why this project](#why-this-project).
