@@ -1,8 +1,12 @@
 # Install, update, roll back, uninstall
 
-Tern Wingman keeps everything in one home folder, `~/.tern-wingman` (`TERN_WINGMAN_HOME` names another). It never reads or
+New here? [Getting started](get-started.md) walks through install to first merge; [troubleshooting](troubleshooting.md) covers `doctor` and common failures.
+
+Tern Wingman keeps its data in one home folder, `~/.tern-wingman` (`TERN_WINGMAN_HOME` names another). It never reads or
 writes herdr-wingman's home (`~/.herdr-wingman`), launcher, configuration or Herdr plugin; a home inside a `.herdr-wingman`
 folder is refused by every command here.
+
+Outside the home: the plugin's link in Tern, the how-to skill in omp's agent folder, and a cache in `$XDG_CACHE_HOME/tern-wingman` (else `~/.cache/tern-wingman`). `uninstall` does not remove the cache; delete it by hand if you want it gone.
 
 Needs: Tern 1.0.1 or newer (older Terns, such as 0.9.60, lack `cx.hosts:send`, which the plugin's window half needs; `doctor` says so), omp, git. The GitHub CLI (`gh`, signed in) for `update` from a release.
 
@@ -69,6 +73,6 @@ Repositories keep their git history; `git worktree prune` clears the entries of 
 
 `scripts/check.sh` (the full check), `scripts/licenses.sh` (cargo-deny allows only MIT-compatible licences; cargo-about writes
 `THIRD-PARTY-NOTICES`), `scripts/package.sh` (the archive and its `.sha256` in `dist/`). The Rust version is pinned in
-`rust-toolchain.toml` and the build is `--locked`. The `release` workflow does the same on Windows and Linux for a `v<version>` tag
+`rust-toolchain.toml` and the build is `--locked`. GitHub Actions is currently switched off for this repository, so run the three scripts by hand. When it is on, the `release` workflow does the same on Windows and Linux for a `v<version>` tag
 and publishes the archives with a joined `SHA256SUMS`. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau`
 must be the same (a test checks it).
