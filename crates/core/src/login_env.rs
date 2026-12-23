@@ -68,19 +68,31 @@ pub fn login_shell() -> Option<String> {
     unsafe { cmd.pre_exec(|| { libc::setsid(); Ok(()) }); }
     let mut child = cmd.spawn().ok()?;
     let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || { let mut b = vec![]; let _ = stdout.read_to_end(&mut b); b });
+    // Read as it comes: a background job a start-up file left holding the pipe must not keep us waiting for its end.
+    let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let sink = got.clone();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdout.read(&mut buf) { if n == 0 { break; } sink.lock().unwrap().extend_from_slice(&buf[..n]); }
+    });
     // A start-up file that waits (a password prompt, a network mount) is no reason to hang every job: five seconds, unless
     // a test says otherwise.
     let ms = crate::util::env_val("TERN_WINGMAN_LOGIN_SHELL_MS").and_then(|v| v.parse::<i64>().ok()).unwrap_or(5000).max(1);
     let until = std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+    // The shell's session is its process id (setsid): stopping it stops everything the shell started, as Tern does once the capture has answered.
     let stop = |child: &mut std::process::Child| { unsafe { libc::killpg(child.id() as i32, libc::SIGKILL); } let _ = child.kill(); let _ = child.wait(); };
     let ok = loop {
         match child.try_wait() { Ok(Some(st)) => break st.success(), Ok(None) => {}, Err(_) => break false }
         if std::time::Instant::now() >= until { stop(&mut child); break false; }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
+    unsafe { libc::killpg(child.id() as i32, libc::SIGKILL); }
     if !ok { return None; }
-    captured(&reader.join().ok()?)
+    // What was started and is gone now closes the pipe; a job that left its session still holds it, and is not waited for.
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while !reader.is_finished() && std::time::Instant::now() < end { std::thread::sleep(std::time::Duration::from_millis(10)); }
+    let out = got.lock().unwrap().clone();
+    captured(&out)
 }
 
 /// A login shell is asked once and its PATH remembered for a while (`env.json`); the PATH of this process takes it in.
@@ -161,7 +173,7 @@ mod tests {
         let _l = UnixListener::bind(&sock).unwrap();
         // Set in .bashrc only (a login shell without -i would not read it; bash reads it from .bash_profile only when asked to, as here).
         std::fs::write(home.join(".bash_profile"), "[ -f ~/.bashrc ] && . ~/.bashrc\n").unwrap();
-        std::fs::write(home.join(".bashrc"), format!("[ -n \"$TERN_ENV_CAPTURE\" ] || exit 0\necho greeting\nexport PATH=/sentinel/bin:$PATH GH_TOKEN=sentinel-secret SSH_AUTH_SOCK={}\n", sock.display())).unwrap();
+        std::fs::write(home.join(".bashrc"), format!("[ -n \"$TERN_ENV_CAPTURE\" ] || exit 0\necho greeting\nsleep 20 &\nexport PATH=/sentinel/bin:$PATH GH_TOKEN=sentinel-secret SSH_AUTH_SOCK={}\n", sock.display())).unwrap();
         let run = |plugin: bool| -> String {
             let mut c = std::process::Command::new(std::env::current_exe().unwrap());
             c.args(["--exact", "login_env::tests::recovery_child", "--nocapture"]).env_clear().env("TW_RECOVERY_CHILD", "1").env("HOME", &home).env("SHELL", "/bin/bash")
@@ -169,7 +181,9 @@ mod tests {
             if plugin { c.env("TERN_PLUGIN_DATA", home.join("plugin-data")); }
             String::from_utf8_lossy(&c.output().unwrap().stdout).lines().find(|l| l.starts_with("RESULT ")).unwrap_or("").to_string()
         };
+        let began = std::time::Instant::now();
         let with = run(true);
+        assert!(began.elapsed().as_secs() < 10, "a background job of a start-up file must not hold the capture: {:?}", began.elapsed());
         assert!(with.contains("PATH=/sentinel/bin:") && with.contains("GH=sentinel-secret") && with.contains(&format!("SOCK={}", sock.display())) && with.contains("GUARD=1") && with.contains("KEPT_SECRET=false"), "{with}");
         let without = run(false);
         assert!(without.contains("PATH=/usr/bin:/bin|GH=|SOCK=|GUARD=|"), "{without}");

@@ -33,8 +33,7 @@ pub fn free(t: &Obj) -> u64 {
 pub fn free_open(t: &Obj) -> u64 {
     let tmp = crate::temp::of(t);
     let mut n = 0;
-    if safe(&tmp) {
-        procs::stop_in(&tmp);
+    if safe(&tmp) && procs::stop_in(&tmp).is_some() {
         for e in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
             let (p, dir) = (e.path(), e.file_type().map(|f| f.is_dir()).unwrap_or(false));
             n += if dir { remove(&p) } else { gone_file(&p) };
@@ -83,7 +82,7 @@ pub fn guarded(p: &Path) -> bool {
 /// Stop what runs from a folder, then remove it: the bytes that went.
 pub fn remove(p: &Path) -> u64 {
     if !safe(p) { return 0; }
-    procs::stop_in(p);
+    if procs::stop_in(p).is_none() { return 0; } // the system did not say what runs there: that is no proof that nothing does, so nothing is removed
     let took = || size(p, Instant::now() + Duration::from_secs(10)).0;
     let before = took();
     if std::fs::remove_dir_all(p).is_err() { writable(p); let _ = std::fs::remove_dir_all(p); } // a read-only folder in it (Go's module cache)
@@ -111,4 +110,26 @@ pub fn with_said(msg: &str, bytes: u64) -> String { then_say(msg, &said(bytes)) 
 pub fn then_say(msg: &str, s: &str) -> String {
     if s.is_empty() || msg.contains(s) { return msg.to_string(); }
     if msg.is_empty() { s.to_string() } else { format!("{msg}{} {s}", if msg.ends_with('.') { "" } else { "." }) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Where the system does not say what runs from a folder (macOS: `lsof` failing on this call), nothing is removed;
+    /// where it says, the folder goes. The "does not say" is forced here, so this runs off a Mac.
+    #[test]
+    fn a_folder_is_kept_where_the_system_does_not_say_what_runs_in_it() {
+        let d = crate::temp::root().join(format!("tw-unknown-{}", std::process::id())).join("scratch");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("f"), b"x").unwrap();
+        procs::SAY_NOTHING.with(|f| f.set(true));
+        assert_eq!(remove(&d), 0);
+        assert!(d.join("f").exists(), "kept while unknown");
+        assert!(procs::stop_in(&d).is_none() && !procs::folders_known());
+        procs::SAY_NOTHING.with(|f| f.set(false));
+        assert!(procs::folders_known());
+        remove(&d);
+        assert!(!d.exists(), "removed once the system says nothing runs there");
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
 }
