@@ -1,0 +1,69 @@
+# The board and the Coordinator
+
+The board is a Tern block drawn by `tern-wingman serve`, which the plugin runs. The keys and groups below are those of the current build (`crates/flow/src/board/keys.rs`); `?` on the board shows the same list, with any chords you remapped.
+
+## The list
+
+Rows are grouped by status: **needs you**, **ready to approve**, **working**, **to do**, **done**. `Alt+S` regroups by repo. The filter row (`Tab` / `Shift+Tab`) is All · Coordinators · Needs you · Working · Ready · To do · Done · Automations · Pinned, each with a count. A row's mark: `◐` an agent works, `◑` its reviewer works, `◇` the board's own step, `◷` queued, `◆` ready to approve, `✓` done, `○` to do, `?` asks you, `!` asks for your OK, `@` needs a login, `✗` went wrong.
+
+At most `board.agents` agents (default 4) work at once; the rest queue.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `↑` `↓` `←` `→` | move; `←` `→` fold headings |
+| `Tab` / `Shift+Tab` | next / previous filter |
+| `Enter` | send what you typed (Coordinator makes tasks); else fold a heading |
+| `Shift+Enter` | new line in the text box |
+| `Space` | talk to the selected row's agent; again, back to the Coordinator |
+| `Esc` | back one step |
+| `?` | the key menu |
+| `y` / `n` | answer a question the board asks |
+| `Ctrl+L` | yes: approve a merge, keep an attempt, retry, take work as it is |
+| `Ctrl+R` | send what went wrong back to the task's agent |
+| `Ctrl+S` | put an agent on the task (fires an automation on its row) |
+| `Ctrl+X` | stop the agent (on a task with none: asks to remove it) |
+| `Ctrl+A` | archive or restore |
+| `Ctrl+P` | pin or unpin |
+| `Ctrl+D` | open its report or pull request in the browser |
+| `Ctrl+E` | the task's settings, full screen |
+| `Ctrl+F` | find |
+| `Ctrl+Z` | undo |
+| `Ctrl+C` twice | close the board; a draft is kept |
+| `Alt+O` | go into the row's agent tab |
+| `Alt+P` / `Alt+T` | side panel / whole task |
+| `Alt+A` | the archive |
+| `Alt+C`, `Alt+K`, `Alt+J` | the chat's latest message; scroll it |
+| `Alt+D` | show or hide done tasks |
+
+Ctrl does something; Alt only shows or hides. Move a key with the `board.keys` setting.
+
+## The Coordinator
+
+The Coordinator is an omp agent behind the text box (`coordinator.agent`, default `omp`; `none` turns it off). Say what you want; it adds tasks and, when you ask, starts them. A project can have its own coordinator (the Coordinators filter lists them). From a shell:
+
+```
+tern-wingman coordinator                       # who it is, how it stands
+tern-wingman coordinator tell "split the login work in two"
+tern-wingman coordinator open                  # into its agent tab
+tern-wingman coordinator restart | new | stop
+```
+
+## Task commands
+
+Everything on the board has a command. `tern-wingman help` lists them all; the ones you use most:
+
+| Command | Does |
+|---|---|
+| `add <title> [--desc T] [--repo R] [--delegate]` | add a task, optionally start it |
+| `delegate <id> [--after ID] [--now]` | put an agent on it, or have it wait for others |
+| `tell <id> <text>` | message the task's agent |
+| `approve <id> [--anyway]` | merge finished work; approve a plan |
+| `review` / `retry` / `fix <id>` | send findings, the saved error, or failure details back |
+| `finish <id>` | finish anyway |
+| `stop`, `archive`, `restore`, `pin <id>` | as the keys |
+| `details <id>` | failure details, review, limits used |
+| `show [<id>]`, `set`, `unset` | settings ([settings.md](settings.md)) |
+
+An id is `repo/134`; a repo's short key works too (`TW-134`, any case; `repo.key` sets it).

@@ -1,5 +1,7 @@
 # Install, update, roll back, uninstall
 
+New here? [Getting started](get-started.md) walks through install to first merge; [troubleshooting](troubleshooting.md) covers `doctor` and common failures.
+
 Tern Wingman keeps everything in one home folder, `~/.tern-wingman` (`TERN_WINGMAN_HOME` names another). It never reads or
 writes herdr-wingman's home (`~/.herdr-wingman`), launcher, configuration or Herdr plugin; a home inside a `.herdr-wingman`
 folder is refused by every command here.
