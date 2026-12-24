@@ -10,7 +10,7 @@ use tw_flow::agents::access::{too_old, why_not as access_why_not};
 use tw_flow::agents::adapter;
 use tw_flow::agents::efforts::{self, Ask};
 use tw_flow::agents::kinds::{all, kind, program, EffortsRead, Read};
-use tw_flow::agents::models::listed::{listed, read, Listing};
+use tw_flow::agents::models::listed::{kept_names, listed, read, Listing};
 use tw_flow::agents::models::server;
 use tw_flow::agents::start::{flag_args, start_args, StartOpts};
 use tw_flow::json::*;
@@ -27,7 +27,8 @@ fn refused_start(k: &str, access: &str) -> String { flag_args(k, &with_access(ac
 fn lists(v: serde_json::Value) {
     let now = tw_flow::clock::now();
     let mut o = serde_json::Map::new();
-    for (k, l) in v.as_object().unwrap() { o.insert(k.clone(), json!({ "at": now, "taken": l["taken"], "shown": l["shown"] })); }
+    // "fmt": 2 is the list readers' current format (listed.rs FORMAT): an entry without it is not kept.
+    for (k, l) in v.as_object().unwrap() { o.insert(k.clone(), json!({ "fmt": 2, "at": now, "taken": l["taken"], "shown": l["shown"] })); }
     std::fs::write(tw_flow::store::files::data_dir().join("models.json"), serde_json::Value::Object(o).to_string()).unwrap();
 }
 /// The levels the programs said, as the board keeps them.
@@ -147,6 +148,19 @@ fn each_program_s_own_list_is_read_in_its_own_format() {
     let p = read(Read::Table, PI);
     assert_eq!(p.taken, ["anthropic/claude-opus-5-5", "claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
     assert_eq!(p.shown, ["anthropic/claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
+}
+
+#[test]
+fn a_stale_pi_list_from_an_older_reader_is_not_served() {
+    let _w = world();
+    // What the buggy build wrote for a signed-out pi: no format field, and the sentence's words as models.
+    let now = tw_flow::clock::now();
+    let stale = json!({ "pi": { "at": now, "taken": ["No/models", "models"], "shown": ["No/models"] } });
+    std::fs::write(tw_flow::store::files::data_dir().join("models.json"), stale.to_string()).unwrap();
+    assert!(kept_names("pi").is_none(), "an entry from an older reader is not kept");
+    taken("worker.agent", "pi/anthropic/claude-opus-5-5");
+    let e = set_value("worker.agent", &json!("pi/No/models"), &Scope::you());
+    assert!(e.is_ok(), "with no kept list the name is taken unchecked, not on the stale list's say-so");
 }
 
 #[test]

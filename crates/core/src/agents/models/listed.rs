@@ -9,6 +9,9 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 const KEPT: i64 = 3_600_000;
+/// The version of the list readers. Bump it when a reader changes: an entry written by an older reader (a pi list of
+/// "No/models" from before the header rule, say) is not kept, so the program is asked again.
+const FORMAT: i64 = 2;
 const RUN_MS: u64 = 10_000;
 /// The names a program takes, and the ones it shows (codex hides some it still takes). `signin`: the sign-in they are
 /// for, where the program said it ("ChatGPT sign-in (pro plan)"); `from`: the command that said them, "" for its list's.
@@ -33,7 +36,7 @@ pub fn own_provider(k: &str) -> bool {
     }
 }
 fn kept(v: &Value) -> Listing {
-    if v.at("taken").is_array() { return Listing::Names(Names { taken: strings(v.at("taken")), shown: strings(v.at("shown")), signin: v.t("signin"), from: v.t("from") }); }
+    if v.i("fmt") == FORMAT && v.at("taken").is_array() { return Listing::Names(Names { taken: strings(v.at("taken")), shown: strings(v.at("shown")), signin: v.t("signin"), from: v.t("from") }); }
     Listing::Unchecked
 }
 /// The names this program said last, however old, without asking it again: for words written while the board works
@@ -59,7 +62,7 @@ pub fn listed(k: &str, fresh: bool) -> Listing {
     let all = read_obj(&file()).unwrap_or_default();
     let had = all.at(k);
     let age = now() - had.i("at");
-    if had.at("taken").is_array() && age < KEPT && !(fresh && age >= 60_000) { return kept(had); }
+    if had.i("fmt") == FORMAT && had.at("taken").is_array() && age < KEPT && !(fresh && age >= 60_000) { return kept(had); }
     // The tests never run a real program: they write models.json themselves.
     if crate::util::env_set("TERN_WINGMAN_NO_MODEL_LIST") { return kept(had); }
     // Its app-server first: the names of the account it is signed in with. Its list command when that cannot be asked.
@@ -71,9 +74,9 @@ pub fn listed(k: &str, fresh: bool) -> Listing {
     };
     // A run that succeeded but listed nothing (pi signed out prints "No models available") says it cannot tell us the
     // names: not a failure, and not kept, so the next try asks again.
-    if names.taken.is_empty() { return Listing::Unchecked; }
     let mut all = read_obj(&file()).unwrap_or_default();
-    all.put(k, json!({ "at": now(), "taken": names.taken, "shown": names.shown, "signin": names.signin, "from": names.from }));
+    if names.taken.is_empty() { all.put(k, json!({ "at": now() })); let _ = write_json(&file(), &Value::Object(all)); return Listing::Unchecked; }
+    all.put(k, json!({ "fmt": FORMAT, "at": now(), "taken": names.taken, "shown": names.shown, "signin": names.signin, "from": names.from }));
     let _ = write_json(&file(), &Value::Object(all));
     Listing::Names(names)
 }
