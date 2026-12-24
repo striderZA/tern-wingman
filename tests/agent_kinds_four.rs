@@ -318,10 +318,12 @@ fn a_coordinator_the_board_cannot_start_is_refused_before_its_tab_or_rule_files(
     let so = w.socket.clone();
     let _ = tw_flow::coordinator::requests::send(&w.root, "build a login page", false, "", &so);
     tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    let look = tw_flow::coordinator::look::look(&so);
+    assert!(look.error.contains("Set the role to omp: the board cannot start claude yet"), "the refusal is the coordinator's error: {}", look.error);
     assert!(w.state().arr("panes").iter().all(|p| !p.at("agent").is_object()), "no agent was started");
     assert_eq!(std::fs::read_dir(&home).map(|d| d.count()).unwrap_or(0), 0, "no rule file was written");
-    let reason = w.state().arr("calls").iter().map(text).collect::<Vec<_>>();
-    assert!(reason.iter().all(|c| !c.starts_with("tab") && !c.starts_with("workspace.create")), "{reason:?}");
+    let calls = calls(&w);
+    assert!(calls.iter().all(|c| !c.contains("tab") && !c.starts_with("workspace.create") && !c.starts_with("agent start")), "nothing opened before the refusal: {calls:?}");
 }
 
 #[test]
