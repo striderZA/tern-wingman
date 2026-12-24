@@ -14,6 +14,7 @@ pub mod read_tokens;
 pub mod read_turn;
 pub mod roles;
 pub mod screen_text;
+pub mod session;
 pub mod skills;
 pub mod start;
 pub mod start_failed;

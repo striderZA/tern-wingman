@@ -12,7 +12,8 @@ pub struct Plan { pub program: String, pub args: Vec<String>, pub relink: bool }
 
 const RESTORE: [&str; 3] = ["--resume", "--restore", "--fork"];
 /// The program's arguments: the launch's own on a first run; on a restore the launch's without its session flags, then
-/// Tern's. A restore of another session (or a fork) is refused.
+/// Tern's (omp, whose restore flag Tern adds), or for another kind the kind's own reopen line (agents/session.rs), which
+/// names the session once. A restore of another session (or a fork) is refused.
 pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
     let Some(at) = extra.iter().position(|a| RESTORE.contains(&a.as_str())) else {
         return Ok(Plan { program: spec.program.clone(), args: spec.args.iter().cloned().chain(extra.iter().cloned()).collect(), relink: false });
@@ -20,10 +21,14 @@ pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
     if extra[at] == "--fork" { return Err("a fork is not the task's agent: nothing was started".into()); }
     let session = extra.get(at + 1).cloned().unwrap_or_default();
     if spec.session.is_empty() || !session.contains(&spec.session) { return Err(format!("Tern restores `{}`, which is not session {} of {}: nothing was started", if session.is_empty() { "?" } else { &session }, spec.session, spec.name)); }
-    let mut args: Vec<String> = vec![];
-    let mut it = spec.args.iter();
-    while let Some(a) = it.next() { if a == "--session-id" || a == "--resume" { it.next(); } else { args.push(a.clone()); } }
-    args.extend(extra.iter().cloned());
+    // A kind that reopens by its session id gets its own line. omp, and a program that is no kind (its session flags are
+    // omp's, as before), keep their session flags out and Tern's flag in.
+    let kind = crate::agents::kinds::kind_named(&spec.program).map(|k| k.name).unwrap_or("omp");
+    let by_id = crate::agents::session::reopen_line(kind, &spec.args, &spec.session).filter(|_| kind != "omp");
+    let args = match by_id {
+        Some(args) => args,
+        None => crate::agents::session::without_session(kind, &spec.args).into_iter().chain(extra.iter().cloned()).collect(),
+    };
     Ok(Plan { program: spec.program.clone(), args, relink: true })
 }
 /// `exec [--home <dir>] <name> [flags Tern adds]`: the home is the board's, which the tab's own environment need not name.

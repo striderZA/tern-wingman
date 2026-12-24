@@ -161,8 +161,9 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let mut env: Vec<(String, String)> = p.at("env").as_object().map(|e| e.iter().map(|(k, v)| (k.clone(), text(v))).collect()).unwrap_or_default();
     env.extend(req.at("env").as_object().map(|e| e.iter().map(|(k, v)| (k.clone(), text(v))).collect::<Vec<_>>()).unwrap_or_default());
     let args = strings(req.at("args"));
-    // The session this launch names (omp's `--session-id`, or `--resume`): a restore of the pane must name the same.
-    let session = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone()).unwrap_or_default();
+    // The session this launch names (per kind, agents/session.rs): a restore of the pane must name the same. "" when the
+    // program names its own conversation only later, so none is bound yet.
+    let session = crate::agents::session::named_by(req.s("kind"), &args);
     let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
     launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
     let argv = launch::argv(&spec);

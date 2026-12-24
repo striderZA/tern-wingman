@@ -4,6 +4,7 @@ mod common;
 mod agent_helpers;
 mod agent_kinds_four;
 mod agent_omp;
+mod agent_session;
 mod coordinator;
 mod talk_omp;
 mod tern_ops;
