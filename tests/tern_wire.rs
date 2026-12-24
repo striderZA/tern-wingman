@@ -229,3 +229,48 @@ fn the_repo_sidebar_is_sent_on_change_and_stands_when_the_board_closes() {
     p.close();
     h.join().unwrap();
 }
+
+#[test]
+fn the_sidebar_gives_tern_s_live_omp_state_only_while_the_window_is_there_and_moves_nothing() {
+    let w = world();
+    let id = w.add("Fix the login");
+    tw_flow::store::tasks::patch(&id, |t| t.put("link", json!({ "pane": "tp5" }))).unwrap();
+    let mut reg = tw_core::tern::reg::Reg::load();
+    reg.v["panes"]["tp5"] = json!({ "pane_id": "tp5", "real": "5", "agent": { "seq": 0, "status": "idle" } });
+    reg.save();
+    let before = task(&id);
+    let (mut p, h) = start(opts(false));
+    hello(&mut p);
+    p.send(json!({ "t": "open", "window": "", "cwd": w.root.display().to_string(), "cols": 120, "rows": 30, "pane": "7" }));
+    let open = p.until("sidebar", 10000).expect("the sidebar is sent once the board is open");
+    let worker = &open["data"]["repos"][0]["tasks"][0]["worker"];
+    assert_eq!(worker["pane"], json!("5"), "the worker's tab is open: its row is clickable: {open}");
+    assert_eq!(worker["omp"], Value::Null, "no window has beaten yet, so no live state is shown: {open}");
+    // The window beats: from now on Tern's states are heard.
+    p.send(json!({ "t": "signal", "name": "window", "data": {} }));
+    assert!(p.until("sidebar", 1500).is_none(), "the window's beat alone changes nothing in the sidebar");
+    p.send(json!({ "t": "signal", "name": "agent_state", "data": { "pane": "5", "old": "idle", "new": "working" } }));
+    let working = p.until("sidebar", 5000).expect("a Tern state that changed is sent at once");
+    assert_eq!(working["data"]["repos"][0]["tasks"][0]["worker"]["omp"], json!("working"), "{working}");
+    p.send(json!({ "t": "signal", "name": "agent_state", "data": { "pane": "5", "old": "working", "new": "waiting_input" } }));
+    let waiting = p.until("sidebar", 5000).expect("the next state is sent too");
+    assert_eq!(waiting["data"]["repos"][0]["tasks"][0]["worker"]["omp"], json!("waiting"), "{waiting}");
+    // The window stops beating: its last state is no longer shown, and is not guessed as still current.
+    let stale = p.until("sidebar", 12000).expect("the state goes once the window has not beaten for 10 seconds");
+    assert_eq!(stale["data"]["repos"][0]["tasks"][0]["worker"]["omp"], Value::Null, "{stale}");
+    // The window is back: the state it missed is not brought back; only a state Tern says now is shown.
+    p.send(json!({ "t": "signal", "name": "window", "data": {} }));
+    assert!(p.until("sidebar", 1500).is_none(), "the missed 'waiting' state does not come back");
+    p.send(json!({ "t": "signal", "name": "agent_state", "data": { "pane": "5", "old": "waiting_input", "new": "idle" } }));
+    let idle = p.until("sidebar", 5000).expect("a state Tern says once the window is back is shown");
+    assert_eq!(idle["data"]["repos"][0]["tasks"][0]["worker"]["omp"], json!("idle"), "{idle}");
+    // An agent that exited has no state: the row says so, it does not keep the last one.
+    p.send(json!({ "t": "signal", "name": "agent_state", "data": { "pane": "5", "old": "idle", "new": "exited" } }));
+    let gone = p.until("sidebar", 5000).expect("an exited agent's state is sent");
+    assert_eq!(gone["data"]["repos"][0]["tasks"][0]["worker"]["omp"], Value::Null, "{gone}");
+    // Nothing moved and no task changed: the sidebar only reads.
+    let after = task(&id);
+    assert_eq!((after.s("stage"), after.s("state")), (before.s("stage"), before.s("state")), "the task is not changed by the sidebar");
+    p.close();
+    h.join().unwrap();
+}

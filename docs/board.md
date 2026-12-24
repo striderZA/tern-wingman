@@ -16,13 +16,13 @@ The plugin adds three commands to Tern itself, in the command palette and on the
 
 ## The repo sidebar
 
-The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree.
+The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. Each task carries its Wingman status (working, needs approval, ready for review, failed review, review round), on a line of its own. Each worker or reviewer row is followed by its omp state (`omp working`, `omp waiting`, `omp idle`) on a line of its own: Tern's live state, kept apart from the Wingman status. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain, and its omp line says there is no live state. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree.
 
 It shows only with Tern's vertical tabs on (`"tabs": "Vertical"` in Tern's settings). With the default horizontal tabs, the sidebar slot is not shown and nothing mounts, so the panel is not visible at all; Wingman does not turn the setting on for you. Once shown, it stays on screen across tab switches (a window mount, not a pane).
 
 The sidebar does not need the board open: with no board, serve reads this home's tasks itself on each tick, so it keeps listing them after the board closes.
 
-Data path: serve projects the tasks (`crates/board/src/view/sidebar.rs`) and pushes the projection to the host half when it changes (`{"t":"sidebar"}`); the host keeps it with a rev that carries a value unique to its run; the window half asks for it on its 2-second beat with the rev it has and gets the data only when the rev moved. The window half has no inbound push from the host (its only inbound path is the layout and show links), so it asks; a push would mean a link carrying the whole tree. The sidebar shows Wingman's states only; Tern's live agent states are not merged in yet.
+Data path: serve projects the tasks (`crates/board/src/view/sidebar.rs`) and pushes the projection to the host half when it changes (`{"t":"sidebar"}`); the host keeps it with a rev that carries a value unique to its run; the window half asks for it on its 2-second beat with the rev it has and gets the data only when the rev moved. The window half has no inbound push from the host (its only inbound path is the layout and show links), so it asks; a push would mean a link carrying the whole tree. A live omp state is given only for an open tab while the window half is there: it beats every 2 seconds, and a beat more than 10 seconds old means no state is shown, never a guessed one. Tern's state changes are pushed to the sidebar at once; the window's beat is not.
 
 ## The list
 
