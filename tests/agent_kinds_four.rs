@@ -172,9 +172,10 @@ fn pi_signed_out_says_no_models_and_lists_none_so_no_fabricated_name_is_taken() 
 }
 
 #[test]
-fn a_pi_model_is_accepted_unchecked_when_the_program_lists_none() {
+fn a_pi_model_is_accepted_when_no_list_is_kept() {
     let _w = world();
-    // No kept list for pi: nothing it lists can be checked, so the name is not refused on its say-so.
+    // Covers only: with no kept list for pi, a real name is accepted. It does not reach listed()'s empty-list branch
+    // (TERN_WINGMAN_NO_MODEL_LIST returns the kept list first); that branch is untested.
     taken("worker.agent", "pi/anthropic/claude-opus-5-5");
     assert!(!matches!(listed("pi", false), Listing::Names(_)), "no list of names is kept for a signed-out pi");
 }
