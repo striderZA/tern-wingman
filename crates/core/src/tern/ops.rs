@@ -218,8 +218,16 @@ fn relink(reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let real = req.t("real");
     if real.is_empty() { return Err(err("bad_pane", "no pane to bind")); }
     reg.bind(p.s("pane_id"), &real);
-    if let Some(p) = reg.pane_mut(p.s("pane_id")) { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = json!("idle"); }
+    if let Some(p) = reg.pane_mut(p.s("pane_id")) { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = json!("idle"); p["agent"]["live"] = Value::Null; }
     Ok(json!({ "pane_id": p.at("pane_id") }))
+}
+/// Tern's live states are forgotten: a window that was away missed the states Tern changed, so none is shown until Tern
+/// says one again. Each pane's `live` is what Tern itself last said (`status` is the board's own guess at start).
+pub fn forget_live() {
+    let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let mut reg = Reg::load();
+    if let Some(panes) = reg.v["panes"].as_object_mut() { for p in panes.values_mut() { if p["agent"].is_object() { p["agent"]["live"] = Value::Null; } } }
+    reg.save();
 }
 /// A thing the plugin heard in Tern. The board's pane it concerns (when it is one of the board's): the caller then lets
 /// the flow look at it.
@@ -230,7 +238,7 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
     match name {
         "agent_state" => if let Some(p) = reg.pane_mut(&id) {
             if p.at("agent").is_object() {
-                if data.s("new") == "exited" { p["agent"] = Value::Null; } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); }
+                if data.s("new") == "exited" { p["agent"] = Value::Null; } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone(); }
             }
         },
         "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; } else { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },

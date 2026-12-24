@@ -16,7 +16,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tw_core::tern::{cli, link::Link, ops, relay, wire::{self, In}};
 
 pub struct Opts {
@@ -153,10 +153,14 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     // One state per board block (a block's pane is its key): two boards beside two repos never share a repo or a draft.
     let mut boards: HashMap<String, Board> = HashMap::new();
     let mut sent_sidebar = Value::Null;
+    // When the window half last beat: Tern's live states are shown only while one is there to hear them.
+    let mut window_heard: Option<Instant> = None;
     let code = 'run: loop {
         let Ok(m) = rx.recv_timeout(Duration::from_secs(60)).or_else(|e| if e == RecvTimeoutError::Timeout { Ok(Msg::Tick) } else { Err(e) }) else { break 0 };
         // What changed the tasks or the boards: the repo sidebar is sent again then, when its data moved.
-        let refresh = matches!(m, Msg::Tick | Msg::Loaded(..) | Msg::Done(..) | Msg::In(In::Open { .. }) | Msg::In(In::Close { .. }));
+        // A Tern state that changed is sent at once; the window's beat only says the window is there.
+        let refresh = matches!(m, Msg::Tick | Msg::Loaded(..) | Msg::Done(..) | Msg::In(In::Open { .. }) | Msg::In(In::Close { .. }))
+            || matches!(&m, Msg::In(In::Signal { name, .. }) if name != "window");
         // What each board is told this turn: its events and effects.
         let mut todo: Vec<(String, Vec<Event>, Vec<Effect>)> = vec![];
         match m {
@@ -178,7 +182,15 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             Msg::In(In::Close { pane }) => { boards.remove(&pane); }
             Msg::In(In::Key { key, pane, .. }) => { if let Some(t) = input::pasted(&key) { todo.push((pane, vec![Event::Paste(t)], vec![])); } else if let Some(p) = input::press(&key) { todo.push((pane, vec![Event::Key(p)], vec![])); } }
             Msg::In(In::Event { ev, pane, .. }) => { if let Some(b) = boards.get(&pane) { let events = input::from_event(&b.s, &ev); todo.push((pane, events, vec![])); } }
-            Msg::In(In::Signal { name, data }) => { if let Some(pane) = ops::signal(&name, &data) { let sess = session.clone(); std::thread::spawn(move || tw_flow::hook::on_pane(&sess, &pane)); } }
+            Msg::In(In::Signal { name, data }) => {
+                if name == "window" {
+                    // A window back after a gap missed the states Tern changed meanwhile: none of them is shown any more.
+                    let now = Instant::now();
+                    if !window_fresh(window_heard, now) { ops::forget_live(); }
+                    window_heard = Some(now);
+                }
+                else if let Some(pane) = ops::signal(&name, &data) { let sess = session.clone(); std::thread::spawn(move || tw_flow::hook::on_pane(&sess, &pane)); }
+            }
             Msg::In(In::Message { data }) if data.s("op") == "open_coordinator" => {
                 // The plugin's command: go into the Coordinator's agent (started first when it is not running), from anywhere in Tern.
                 let co = tw_flow::coordinator::co::Co::top(&session);
@@ -191,22 +203,31 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             let Some(b) = boards.get_mut(&p) else { continue };
             if !drive(&p, b, events, effects, link, tx) { break 'run 0; }
         }
-        if refresh && !push_sidebar(link, &boards, &mut sent_sidebar) { break 'run 0; }
+        if refresh && !push_sidebar(link, &boards, &mut sent_sidebar, window_fresh(window_heard, Instant::now())) { break 'run 0; }
     };
     ending.store(true, Ordering::SeqCst);
     code
 }
-/// The repo sidebar's data (view/sidebar.rs), with each agent's Tern pane number as this home's registry has it. Its rows
-/// are a loaded board's tasks when a board is open, else this home's tasks read now, so the sidebar stands without a board.
-/// Sent only when it differs from what was last sent. False when the wire is gone.
-fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Value) -> bool {
+/// The window half beats every 2 seconds while it is open: a beat older than this means no window is there to hear Tern.
+const WINDOW_BEAT_MAX: Duration = Duration::from_secs(10);
+fn window_fresh(heard: Option<Instant>, now: Instant) -> bool { heard.is_some_and(|t| now.saturating_duration_since(t) < WINDOW_BEAT_MAX) }
+/// The repo sidebar's data (view/sidebar.rs), with each agent's Tern pane number and live omp state as this home's registry
+/// has them. A live state is given only for an open tab while the window is there (`window_fresh`); otherwise it is none.
+/// Its rows are a loaded board's tasks when a board is open, else this home's tasks read now, so the sidebar stands without a
+/// board. Sent only when it differs from what was last sent. False when the wire is gone.
+fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Value, window_fresh: bool) -> bool {
     let reg = tw_core::tern::reg::Reg::load();
-    let real = |stable: &str| reg.pane(stable).map(|p| p.s("real").to_string()).filter(|r| !r.is_empty());
+    let live = |stable: &str| {
+        let p = reg.pane(stable);
+        let pane = p.map(|p| p.s("real").to_string()).filter(|r| !r.is_empty());
+        let omp = if window_fresh && pane.is_some() { crate::view::sidebar::omp_word(p.map(|p| p.at("agent").s("live")).unwrap_or("")) } else { None };
+        crate::view::sidebar::Live { pane, omp }
+    };
     let repos = match boards.values().find(|b| b.s.data.loaded) {
-        Some(b) => crate::view::sidebar::projection(b.s.data.items.iter().map(|r| &**r), real),
+        Some(b) => crate::view::sidebar::projection(b.s.data.items.iter().map(|r| &**r), live),
         None => {
             let rows = crate::shown::states::rows(false);
-            crate::view::sidebar::projection(rows.iter(), real)
+            crate::view::sidebar::projection(rows.iter(), live)
         }
     };
     let data = json!({ "repos": repos });
@@ -228,6 +249,13 @@ fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_window_counts_as_there_only_for_ten_seconds_after_its_last_beat() {
+        let now = Instant::now();
+        assert!(!window_fresh(None, now), "no beat yet: no window");
+        assert!(window_fresh(Some(now - Duration::from_secs(3)), now));
+        assert!(!window_fresh(Some(now - Duration::from_secs(11)), now), "a window that stopped beating is not heard");
+    }
     #[test]
     fn a_clipboard_write_is_found_among_the_other_codes_and_read_back() {
         let Effect::Osc(copy) = crate::board::update::link::copy("https://x.y/z é") else { panic!("copy is an Osc") };
