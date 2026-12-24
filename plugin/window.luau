@@ -18,20 +18,210 @@ local function tell(cx, data)
 	cx.hosts:send(nil, data):next(function() end)
 end
 
--- The repo sidebar: a window mount of the bundle `side` (sidebar.luau) in Tern's sidebar slot. Its data is the host half's,
--- asked for on each beat with the rev it has (the host answers with the data only when that rev moved). A click on a row
--- focuses its pane and nothing else: the sidebar never opens, moves, renames or closes a session, tab or worktree.
+-- The repo sidebar: a window mount of the bundle `side` (sidebar.luau) in Tern's sidebar slot. The window half owns what the
+-- sidebar shows and where its cursor is: the rows (from the host half's data, asked for on each beat with the rev it has),
+-- which repos are folded, and the cursor. The bundle draws that model and forwards each click and key back as an event, so
+-- an action never runs inside the bundle's update. A row's pane is focused and nothing else: the sidebar never opens, moves,
+-- renames or closes a session, tab or worktree.
 local SIDEBAR = "wingman-sidebar"
 local sidebar_mounted = false
 local sidebar_rev = nil
+-- The repos as the host half last sent them, and the repos the user folded (by name), both kept while the window is open.
+local sidebar_repos = {}
+local folded = {}
+-- The row the keys and commands move, by its row id: "r:<repo>", "t:<task id>" or "a:<task id>:<worker|reviewer>".
+local cursor = nil
+-- The task the last attention jump went to: the next jump goes on from it.
+local attention_last = nil
 
--- The bundle forwards a row's click as the event `go` with the row's pane number as its value.
+-- The rows as they show now, top to bottom: a folded repo shows no task or agent.
+local function row_list()
+	local out = {}
+	local function add(r)
+		out[#out + 1] = r
+	end
+	for _, repo in ipairs(sidebar_repos) do
+		add({ id = "r:" .. repo.repo, kind = "repo", repo = repo.repo })
+		if not folded[repo.repo] then
+			for _, t in ipairs(repo.tasks) do
+				add({ id = "t:" .. t.id, kind = "task", repo = repo.repo, task = t })
+				if t.worker then
+					add({ id = "a:" .. t.id .. ":worker", kind = "agent", role = "worker", repo = repo.repo, task = t, agent = t.worker })
+				end
+				if t.reviewer then
+					add({ id = "a:" .. t.id .. ":reviewer", kind = "agent", role = "reviewer", repo = repo.repo, task = t, agent = t.reviewer })
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function index_of(rows, id)
+	for i, r in ipairs(rows) do
+		if r.id == id then
+			return i
+		end
+	end
+	return nil
+end
+
+-- The rows as the bundle draws them: its words, the pane that is open, and the omp state as its own indicator.
+local function model_rows(rows)
+	local out = {}
+	for _, r in ipairs(rows) do
+		local m = { id = r.id, kind = r.kind }
+		if r.kind == "repo" then
+			m.text = (folded[r.repo] and "▸ " or "▾ ") .. (r.repo ~= "" and r.repo or "(no repo)")
+		elseif r.kind == "task" then
+			m.title = r.task.title
+			m.wingman = r.task.wingman
+		else
+			m.role = r.role
+			m.pane = r.agent.pane ~= nil
+			m.omp = r.agent.omp or "none"
+			m.words = r.agent.omp and ("omp " .. r.agent.omp) or "omp: no live state"
+		end
+		out[#out + 1] = m
+	end
+	return out
+end
+
+-- Sends the sidebar its model. Nothing is sent before it is mounted, and the cursor always names a row that shows.
+local function push()
+	if not sidebar_mounted then
+		return
+	end
+	local rows = row_list()
+	if not index_of(rows, cursor) then
+		cursor = rows[1] and rows[1].id or nil
+	end
+	tern.ui.update(SIDEBAR, { rows = model_rows(rows), cursor = cursor, empty = #rows == 0 })
+end
+
+-- Focuses a pane on the next turn of the loop (a command's own focus is handed back to the pane when it closes, after it).
+local function focus_pane(pane)
+	local n = tonumber(pane)
+	if not n then
+		return false
+	end
+	tern.timer(0, function(cx)
+		cx.layout:focus(n)
+	end)
+	return true
+end
+
+-- The tasks that need you, the most urgent first (the board's Wingman state, then a waiting agent: the `attention` number
+-- the projection gives), in the sidebar's order on a tie. Each entry names its repo too.
+local function attention_order()
+	local list, order = {}, 0
+	for _, repo in ipairs(sidebar_repos) do
+		for _, t in ipairs(repo.tasks) do
+			order = order + 1
+			if (t.attention or 0) > 0 then
+				list[#list + 1] = { task = t, repo = repo.repo, order = order }
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.task.attention ~= b.task.attention then
+			return a.task.attention > b.task.attention
+		end
+		return a.order < b.order
+	end)
+	return list
+end
+
+-- The next task that needs you after the one the last jump went to (the first when none did, or it no longer needs you).
+local function next_attention()
+	local list = attention_order()
+	if #list == 0 then
+		return nil
+	end
+	local at = 0
+	for i, e in ipairs(list) do
+		if e.task.id == attention_last then
+			at = i
+		end
+	end
+	local pick = list[at % #list + 1]
+	attention_last = pick.task.id
+	return pick
+end
+
+-- One action on the sidebar: a click on a row (`click`, with its id), a key (next, prev, left, right, fold, open, attention),
+-- or a command, which is the same action. `focus` makes the attention jump focus the task's pane (the command does; the key
+-- only moves the cursor). Then the model is sent again.
+local function act(action, id, focus)
+	local rows = row_list()
+	local i = index_of(rows, cursor) or 1
+	local here = rows[i]
+	if action == "click" then
+		local r = rows[index_of(rows, id) or 0]
+		if r then
+			cursor = r.id
+			if r.kind == "repo" then
+				folded[r.repo] = not folded[r.repo] or nil
+			elseif r.kind == "agent" then
+				focus_pane(r.agent.pane)
+			end
+		end
+	elseif action == "next" then
+		if rows[i + 1] then
+			cursor = rows[i + 1].id
+		end
+	elseif action == "prev" then
+		if rows[i - 1] then
+			cursor = rows[i - 1].id
+		end
+	elseif action == "attention" then
+		local pick = next_attention()
+		if not pick then
+			tern.timer(0, function(cx)
+				cx:toast("info", "Nothing needs you")
+			end)
+		else
+			folded[pick.repo] = nil
+			cursor = "t:" .. pick.task.id
+			if focus and not focus_pane(pick.task.focus) then
+				tern.timer(0, function(cx)
+					cx:toast("info", "Its agent's tab is not open yet")
+				end)
+			end
+		end
+	elseif here then
+		if action == "left" then
+			if here.kind == "repo" then
+				folded[here.repo] = true
+			else
+				cursor = "r:" .. here.repo
+			end
+		elseif action == "right" then
+			if here.kind == "repo" then
+				folded[here.repo] = nil
+			end
+		elseif action == "fold" then
+			folded[here.repo] = not folded[here.repo] or nil
+			cursor = "r:" .. here.repo
+		elseif action == "open" then
+			if here.kind == "repo" then
+				folded[here.repo] = not folded[here.repo] or nil
+			elseif here.kind == "agent" then
+				focus_pane(here.agent.pane)
+			elseif here.task.focus then
+				focus_pane(here.task.focus)
+			end
+		end
+	end
+	push()
+end
+
+-- The bundle forwards its clicks as `row` with the row's id, and its keys as `key` with the action's name.
 local function sidebar_event(ev)
-	local pane = ev.ev == "go" and tonumber(ev.value)
-	if pane then
-		tern.timer(0, function(cx)
-			cx.layout:focus(pane)
-		end)
+	if ev.ev == "row" then
+		act("click", ev.value)
+	elseif ev.ev == "key" then
+		act(ev.value)
 	end
 end
 
@@ -43,7 +233,7 @@ local function ensure_sidebar()
 	tern.ui.mount(SIDEBAR, {
 		ui = "side",
 		slot = "sidebar.panel",
-		model = { repos = {} },
+		model = { rows = {}, empty = true },
 		event = sidebar_event,
 		-- A mount that closes (its bundle failed, or the slot went away) is mounted again by the next beat, and the reason is logged.
 		closed = function(reason)
@@ -59,7 +249,8 @@ local function pull_sidebar(cx)
 			return
 		end
 		sidebar_rev = res.rev
-		tern.ui.update(SIDEBAR, res.data)
+		sidebar_repos = res.data.repos or {}
+		push()
 	end)
 end
 
@@ -270,6 +461,63 @@ tern.command({
 		else
 			cx:toast("info", "Focus a task's agent first")
 		end
+	end,
+})
+
+-- The sidebar's commands: the keys it has, from anywhere (palette, or their chords). The cursor moves in the window half, so
+-- these need no focus in the sidebar.
+tern.command({
+	id = "sidebar_next_row",
+	title = "Next row in the Wingman sidebar",
+	description = "Moves the sidebar's cursor down one row: a repo, a task, or an agent under it.",
+	icon = "sparkle",
+	keys = { "ctrl+alt+m" },
+	run = function(cx)
+		act("next")
+	end,
+})
+
+tern.command({
+	id = "sidebar_prev_row",
+	title = "Previous row in the Wingman sidebar",
+	description = "Moves the sidebar's cursor up one row.",
+	icon = "sparkle",
+	keys = { "ctrl+alt+h" },
+	run = function(cx)
+		act("prev")
+	end,
+})
+
+tern.command({
+	id = "sidebar_fold",
+	title = "Fold or unfold the Wingman sidebar's repo",
+	description = "Folds the repo the sidebar's cursor is on, or unfolds it when it is folded; on a task or agent, folds its repo.",
+	icon = "sparkle",
+	keys = { "ctrl+alt+o" },
+	run = function(cx)
+		act("fold")
+	end,
+})
+
+tern.command({
+	id = "sidebar_open",
+	title = "Open the Wingman sidebar's row",
+	description = "Focuses the pane of the row under the sidebar's cursor (an agent or a task's agent), or folds the repo it is on.",
+	icon = "sparkle",
+	keys = { "ctrl+alt+i" },
+	run = function(cx)
+		act("open")
+	end,
+})
+
+tern.command({
+	id = "sidebar_attention",
+	title = "Go to the next task that needs you",
+	description = "Moves the sidebar's cursor to the next task that needs you, the most urgent first (a failed review or a failed merge, then what waits for your yes or your answer, then a waiting agent), and focuses its agent's pane. Press again for the next one.",
+	icon = "sparkle",
+	keys = { "ctrl+alt+n" },
+	run = function(cx)
+		act("attention", nil, true)
 	end,
 })
 
