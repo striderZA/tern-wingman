@@ -156,7 +156,12 @@ local function act(action, id, focus)
 	local rows = row_list()
 	local i = index_of(rows, cursor) or 1
 	local here = rows[i]
-	if action == "click" then
+	if action == "focused" then
+		-- The row that has the keyboard focus is the cursor, so the keys that follow act on it (no fold, no open).
+		if index_of(rows, id) then
+			cursor = id
+		end
+	elseif action == "click" then
 		local r = rows[index_of(rows, id) or 0]
 		if r then
 			cursor = r.id
@@ -216,10 +221,13 @@ local function act(action, id, focus)
 	push()
 end
 
--- The bundle forwards its clicks as `row` with the row's id, and its keys as `key` with the action's name.
+-- The bundle forwards its clicks as `row` with the row's id, the focus landing on a row as `focused` with its id, and its keys
+-- as `key` with the action's name.
 local function sidebar_event(ev)
 	if ev.ev == "row" then
 		act("click", ev.value)
+	elseif ev.ev == "focused" then
+		act("focused", ev.value)
 	elseif ev.ev == "key" then
 		act(ev.value)
 	end

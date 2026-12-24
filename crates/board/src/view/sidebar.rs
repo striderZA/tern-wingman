@@ -186,4 +186,18 @@ mod tests {
         let none = projection(items[2..].iter().map(|r| &**r), |_| Live { pane: None, omp: None });
         assert_eq!(none[0]["tasks"][0]["focus"], json!(null), "a task with no open tab has nothing to focus");
     }
+
+    #[test]
+    fn a_waiting_agent_alone_makes_a_task_a_jump_target() {
+        // Wingman rank 0 (working), but its open worker waits on you: the native state alone is attention 1, and it is focused.
+        let live = |p: &str| match p {
+            "tp1" => Live { pane: Some("7".into()), omp: Some("waiting") },
+            _ => Live { pane: None, omp: None },
+        };
+        let items = vec![task("a/1", "alpha", json!({ "pane": "tp1" }), json!({ "state": "working", "stage": "working" }))];
+        let p = projection(items.iter().map(|r| &**r), live);
+        let t = &p[0]["tasks"][0];
+        assert_eq!(t["attention"], json!(1), "rank 0 twice is 0, plus one for the waiting agent");
+        assert_eq!(t["focus"], json!("7"), "the waiting agent's pane is what the jump focuses");
+    }
 }

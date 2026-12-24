@@ -1,7 +1,8 @@
 -- The repo sidebar's view: the window half mounts it in Tern's sidebar and sends its model: the rows to show (repos, tasks,
 -- agents, with their words and live omp state), and the row the cursor is on. The window half owns the rows, the folds and the
--- cursor, and runs each action; this bundle only draws the model and forwards what the user does. A click on a row, or one of
--- its keys while focus is in the sidebar, goes back as an event. A row is a button, so it can take focus.
+-- cursor, and runs each action; this bundle only draws the model and forwards what the user does. A click on a row, a row taking
+-- the focus (a Tab into the sidebar), or one of its keys while focus is in the sidebar, goes back as an event. A row is a button,
+-- so it can take focus.
 local kit = tern.kit
 
 -- The keyed box that holds the rows. The sidebar's keys are claimed on it, and its events are sent from it.
@@ -20,6 +21,25 @@ local function full_key(idx)
 	return BOX .. "/row:" .. idx
 end
 
+-- A row's handlers. Focus landing on a row (a Tab, a click, the window's own focus) makes it the cursor, so the sidebar's keys
+-- act on the row that has the focus; a click folds or opens it as before.
+local function row_on(i)
+	return {
+		focusin = function()
+			local row = shown[i]
+			if row then
+				ui_ref.send(full_key(i), "focused", row.id)
+			end
+		end,
+		click = function()
+			local row = shown[i]
+			if row then
+				ui_ref.send(full_key(i), "row", row.id)
+			end
+		end,
+	}
+end
+
 local function render(ui, model)
 	view = view or kit.view()
 	view.render(ui, "", nil, function(root)
@@ -30,14 +50,7 @@ local function render(ui, model)
 		end
 		for i, r in ipairs(model.rows) do
 			local cur = r.id == model.cursor and " wm-cursor" or ""
-			local on = {
-				click = function()
-					local row = shown[i]
-					if row then
-						ui_ref.send(full_key(i), "row", row.id)
-					end
-				end,
-			}
+			local on = row_on(i)
 			if r.kind == "repo" then
 				kit.el(box, "row:" .. i, "button", { class = "wm-repo" .. cur, text = r.text, on = on })
 			elseif r.kind == "task" then
