@@ -4,7 +4,7 @@
 -- (layout.*, show.file: a report shown in Tern's own viewer).
 -- Nothing of the board's logic is here.
 local PROTOCOL = 2
-local VERSION = "0.2.0"
+local VERSION = "0.2.1"
 
 local child = nil
 local unloading = false
