@@ -3,7 +3,7 @@
 .wm-task { padding-left: 10px; margin-top: 4px; }
 .wm-task-title { font-size: 0.95em; }
 .wm-wingman { padding-left: 10px; font-size: 0.85em; }
-.wm-st-failed-review, .wm-st-ready { font-weight: 600; }
+.wm-st-failed-review, .wm-st-ready, .wm-st-wrong, .wm-st-behind { font-weight: 600; }
 .wm-agent { padding-left: 14px; font-size: 0.9em; opacity: 0.8; }
 .wm-open { cursor: pointer; }
 .wm-omp { padding-left: 24px; font-size: 0.8em; opacity: 0.7; }

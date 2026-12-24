@@ -4,7 +4,8 @@
 //! to the plugin's window half, which lists it in Tern's sidebar and focuses a pane when it is clicked. Nothing here creates,
 //! moves, renames or closes a session, a tab or a worktree, and nothing here changes a task.
 use crate::json::*;
-use crate::shown::states::{failed_review, in_review, reviewing, standing};
+use crate::shown::states::{failed_review, failure_for, in_review, reviewing, standing, who_stands};
+use crate::shown::queue::queued;
 use std::collections::BTreeMap;
 
 /// What the board knows of one agent's pane: its Tern pane number once its tab is open, and Tern's live state of its omp
@@ -22,9 +23,15 @@ pub fn omp_word(state: &str) -> Option<&'static str> {
 pub fn wingman(r: &Obj) -> (&'static str, String) {
     if failed_review(r) { return ("failed-review", "failed review".into()); }
     if in_review(r) { return ("ready", "ready for review".into()); }
-    if reviewing(r) { return ("review", format!("review round {}", tw_core::store::reviews::review_round(r).max(1))); }
-    if r.s("state") == "blocked" && r.s("kind") == "permission" { return ("approval", "needs approval".into()); }
-    if r.s("state") == "working" { return ("working", "working".into()); }
+    if reviewing(r) && r.s("state") == "working" { return ("review", format!("review round {}", tw_core::store::reviews::review_round(r).max(1))); }
+    // A merge that failed, a branch behind main, or an error: the board's own words for it, never "needs approval".
+    let (_, said) = who_stands(r);
+    if said == tw_core::status_words::words::WRONG { return ("wrong", said); }
+    if said == tw_core::status_words::words::BEHIND { return ("behind", said); }
+    if r.s("state") == "working" && !queued(r) { return ("working", "working".into()); }
+    // A permission the board asks for in a step of its own (pushing, merging): not a reviewer's or the plan's, nor a failure.
+    let plain_ask = r.s("state") == "blocked" && r.s("kind") == "permission" && !reviewing(r) && !["plan", "pick"].contains(&r.s("stage")) && failure_for(r).is_none();
+    if plain_ask { return ("approval", "needs approval".into()); }
     ("other", standing(r))
 }
 
@@ -125,5 +132,15 @@ mod tests {
         assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval" })), ("ready", "ready for review".into()));
         assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "review": { "score": 2, "recommend": false } })), ("failed-review", "failed review".into()));
         assert_eq!(w(json!({ "state": "working", "stage": "reviewing", "reviewRound": 2 })), ("review", "review round 2".into()));
+        // A reviewer that needs you is the board's "needs you", not a review round.
+        assert_eq!(w(json!({ "state": "blocked", "stage": "reviewneeds", "reviewRound": 2 })), ("other", "needs you".into()));
+        // A failed merge or a branch behind main is shown as failed, not as needing approval.
+        assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "mergeFailed": true })), ("wrong", "went wrong".into()));
+        assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "syncBlocked": true })), ("behind", "behind main".into()));
+        assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "prState": "failing" })), ("wrong", "went wrong".into()));
+        // A queued task is queued, not working; a plan and a pick say what the board says.
+        assert_eq!(w(json!({ "state": "working", "stage": "queued" })), ("other", "waiting for a free slot".into()));
+        assert_eq!(w(json!({ "state": "blocked", "stage": "plan" })), ("other", "plan ready".into()));
+        assert_eq!(w(json!({ "state": "blocked", "stage": "pick" })), ("other", "pick one".into()));
     }
 }
