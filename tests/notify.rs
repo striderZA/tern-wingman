@@ -36,6 +36,33 @@ fn board_notify_what_counts_as_an_event_and_none_bell_or_a_command_as_its_value(
     assert!(e.contains("board.notify is a board setting: it is yours only"), "{e}");
 }
 
+/// The repo sidebar and its tab marks, as serve reads them on each beat: the projection and the titles, from this home's
+/// tasks. They only read the tasks; a refresh must not change a task or run a command.
+fn sidebar_refresh() {
+    let rows = tw_flow::shown::states::rows(true);
+    let _ = tw_board::view::sidebar::projection(rows.iter(), |_| tw_board::view::sidebar::Live { pane: None, omp: None });
+    let _ = tw_board::view::sidebar::tab_titles(rows.iter(), |_| None);
+}
+
+#[test]
+fn the_sidebar_refresh_sends_no_notice_and_a_transition_still_sends_its_one() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "board.notify": "tell-me" }), ..Default::default() });
+    let id = w.add("Needs a look");
+    pass();
+    assert!(ran().is_empty(), "a task that needs nobody runs nothing");
+    // The sidebar is mounted and refreshed on each beat, with nothing changed: still no command, and no change to the task.
+    let before = task(&id);
+    for _ in 0..3 { sidebar_refresh(); pass(); }
+    assert_eq!(task(&id), before, "the sidebar refresh writes nothing");
+    assert!(ran().is_empty(), "a mount or refresh sends no notification");
+    // A transition that needs you: the command runs once, however often the sidebar and the board look afterwards.
+    put(&id, |t| { t.put("stage", "asks"); t.put("kind", "question"); });
+    for _ in 0..3 { sidebar_refresh(); pass(); }
+    let got = ran();
+    assert_eq!(got.len(), 1, "one notification for the transition, not one per refresh");
+    assert_eq!(got[0].1[2], "TERN_WINGMAN_EVENT=needs you");
+}
+
 #[test]
 fn board_notify_a_command_runs_once_per_event_with_the_task_s_id_title_and_what_happened() {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "board.notify": "tell-me" }), ..Default::default() });
