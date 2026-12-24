@@ -1,0 +1,265 @@
+//! The four kinds restored from herdr-wingman (claude, codex, pi, opencode): their rows in the one table, the settings that
+//! name them (a valid configuration, with each one's models, efforts and access checked as herdr-wingman checks them), and
+//! the refusal of a start the board cannot make yet (adapter::ready), which never falls back to omp. The lists and levels
+//! the programs give are fixtures here: no test runs a real program.
+use crate::common;
+use common::*;
+use serde_json::json;
+use tw_core::tern::ops;
+use tw_flow::agents::access::{too_old, why_not as access_why_not};
+use tw_flow::agents::adapter;
+use tw_flow::agents::efforts::{self, Ask};
+use tw_flow::agents::kinds::{all, kind, program, EffortsRead, Read};
+use tw_flow::agents::models::listed::read;
+use tw_flow::agents::models::server;
+use tw_flow::agents::start::{start_args, StartOpts};
+use tw_flow::json::*;
+use tw_flow::store::settings::change::set_value;
+use tw_flow::store::settings::lookup::{setting_text, Scope};
+
+fn has(text: &str, re: &str) -> bool { regex::Regex::new(re).unwrap().is_match(text) }
+fn refused(name: &str, value: &str, re: &str) { let e = set_value(name, &json!(value), &Scope::you()).unwrap_err(); assert!(has(&e.msg, re), "{name} {value}: {re}: {}", e.msg); }
+fn taken(name: &str, value: &str) { set_value(name, &json!(value), &Scope::you()).unwrap_or_else(|e| panic!("{name} {value}: {}", e.msg)); assert_eq!(setting_text(name, None), value); }
+fn args(k: &str, o: StartOpts) -> Vec<String> { start_args(k, &o).unwrap_or_else(|e| panic!("{k}: {}", e.msg)) }
+fn with_access(access: &str) -> StartOpts { StartOpts { access: access.into(), ..Default::default() } }
+fn refused_start(k: &str, access: &str) -> String { start_args(k, &with_access(access)).unwrap_err().msg }
+/// The lists the programs gave, as the board keeps them.
+fn lists(v: serde_json::Value) {
+    let now = tw_flow::clock::now();
+    let mut o = serde_json::Map::new();
+    for (k, l) in v.as_object().unwrap() { o.insert(k.clone(), json!({ "at": now, "taken": l["taken"], "shown": l["shown"] })); }
+    std::fs::write(tw_flow::store::files::data_dir().join("models.json"), serde_json::Value::Object(o).to_string()).unwrap();
+}
+/// The levels the programs said, as the board keeps them.
+fn said(v: serde_json::Value) {
+    let now = tw_flow::clock::now();
+    let mut o = serde_json::Map::new();
+    for (k, l) in v.as_object().unwrap() { o.insert(k.clone(), json!({ "at": now, "levels": l["levels"], "by": l["by"] })); }
+    std::fs::write(tw_flow::store::files::data_dir().join("efforts.json"), serde_json::Value::Object(o).to_string()).unwrap();
+}
+fn version(k: &str, v: &str) {
+    let f = tw_flow::store::files::data_dir().join("versions.json");
+    let mut all = tw_flow::store::files::read_json(&f).unwrap_or(json!({}));
+    all[k] = json!({ "v": v, "at": tw_flow::clock::now(), "found": true });
+    tw_flow::store::files::write_json(&f, &all).unwrap();
+}
+fn lv(e: &[&str]) -> serde_json::Value { json!(e.iter().map(|x| json!({ "effort": x, "description": "…" })).collect::<Vec<_>>()) }
+fn codex_catalog() -> String {
+    let all = ["low", "medium", "high", "xhigh", "max", "ultra"];
+    json!({ "models": [
+        { "slug": "gpt-6.1-sol", "visibility": "list", "supported_reasoning_levels": lv(&all) },
+        { "slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": lv(&all[..5]) },
+        { "slug": "codex-auto-review", "visibility": "hide", "supported_reasoning_levels": lv(&all[..5]) },
+    ] }).to_string()
+}
+const CODEX: &str = r#"{"models":[{"slug":"gpt-6.1-sol","visibility":"list"},{"slug":"gpt-6-luna","visibility":"list"},{"slug":"codex-auto-review","visibility":"hide"}]}"#;
+const PI: &str = "provider   model                      context  max-out  thinking  images\nanthropic  claude-opus-5-5            1M       128K     yes       yes\nfireworks  accounts/fw/models/glm-5p2  1.0M     16.4K    yes       no\n";
+const CODEX_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];
+const LUNA: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+
+#[test]
+fn the_four_kinds_are_in_the_one_table_after_omp_and_their_names_and_programs_are_as_they_were() {
+    let _w = world();
+    let names: Vec<&str> = all().map(|k| k.name).collect();
+    assert_eq!(names, ["omp", "claude", "codex", "pi", "opencode"]);
+    for n in ["claude", "codex", "pi", "opencode"] { assert!(kind(n).is_some_and(|k| !k.checked.is_empty()), "{n} says what was checked"); }
+    assert_eq!(program("claude"), "claude");
+    assert_eq!(program("opencode"), "opencode");
+}
+
+#[test]
+fn each_kind_starts_on_its_own_flags_for_its_model_effort_access_and_conversation() {
+    let w = world();
+    assert_eq!(args("claude", StartOpts { model: "opus".into(), effort: "high".into(), ..Default::default() }), ["--dangerously-skip-permissions", "--model", "opus", "--effort", "high"]);
+    assert_eq!(args("claude", StartOpts { resume: "s-1".into(), ..Default::default() }), ["--resume", "s-1", "--dangerously-skip-permissions"]);
+    assert_eq!(args("claude", StartOpts { session: "u-1".into(), ..Default::default() }), ["--session-id", "u-1", "--dangerously-skip-permissions"]);
+    assert_eq!(args("codex", StartOpts { model: "gpt-6.1-sol".into(), effort: "high".into(), ..Default::default() }), ["--dangerously-bypass-approvals-and-sandbox", "--no-daemon", "-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=\"high\""]);
+    assert_eq!(args("codex", StartOpts { resume: "s-1".into(), ..Default::default() }), ["resume", "s-1", "--dangerously-bypass-approvals-and-sandbox", "--no-daemon"], "codex reopens by a subcommand");
+    assert_eq!(args("pi", StartOpts { model: "anthropic/claude-opus-5-5".into(), effort: "high".into(), ..Default::default() }), ["--model", "anthropic/claude-opus-5-5", "--thinking", "high"]);
+    assert_eq!(args("pi", StartOpts { resume: "p-1".into(), ..Default::default() }), ["--session-id", "p-1"]);
+    assert_eq!(args("opencode", StartOpts { model: "anthropic/claude-opus-5-5".into(), ..Default::default() }), ["--auto", "-m", "anthropic/claude-opus-5-5"]);
+    assert_eq!(args("opencode", StartOpts { resume: "o-1".into(), ..Default::default() }), ["--session", "o-1", "--auto"]);
+    // A conversation the board names itself: Claude Code and pi take one; OpenCode and Codex name their own.
+    assert_eq!(adapter::new_session("claude").map(|s| s.len()), Some(36));
+    assert_eq!(adapter::new_session("pi").map(|s| s.len()), Some(36));
+    assert_eq!(adapter::new_session("opencode"), None);
+    assert_eq!(adapter::new_session("codex"), None);
+    // Standing rules as a file for Claude Code; pi's rules ride as an argument of their own, and Codex's are a -c setting.
+    let dir = w.base.clone();
+    assert_eq!(adapter::standing("claude", "rules", &dir).unwrap()[0], "--append-system-prompt-file");
+    assert_eq!(adapter::standing("pi", "rules", &dir).unwrap()[0], "--append-system-prompt");
+    assert!(adapter::standing("opencode", "rules", &dir).unwrap().is_empty(), "OpenCode takes its rules in the first prompt");
+}
+
+#[test]
+fn a_setting_that_names_one_of_the_four_is_valid_and_the_default_is_still_omp() {
+    let _w = world();
+    assert_eq!(setting_text("worker.agent", None), "omp");
+    assert_eq!(setting_text("reviewer.agent", None), "omp");
+    for k in ["claude", "codex", "pi", "opencode"] { taken("worker.agent", k); }
+    refused("worker.agent", "gemni", r#"no agent program "gemni"\. It must be omp, claude, codex, pi, opencode\."#);
+}
+
+#[test]
+fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_as_omp() {
+    let _w = world();
+    let host = plugin::host(|_, _| Ok(json!({})));
+    for k in ["claude", "codex", "pi", "opencode"] {
+        let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": k, "pane_id": "1", "args": [] })).unwrap_err();
+        assert_eq!(e.code, "adapter_not_ready", "{k}");
+        assert!(e.message.contains(&format!("{k} is a valid agent program")) && e.message.contains("Nothing was started"), "{}", e.message);
+    }
+    assert!(host.asked.lock().unwrap().is_empty(), "no tab was opened for any of them");
+    // The same request for omp gets past the gate (it then fails on the pane it names, which is not there).
+    let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": "1", "args": [] })).unwrap_err();
+    assert_ne!(e.code, "adapter_not_ready");
+}
+
+#[test]
+fn each_program_s_own_list_is_read_in_its_own_format() {
+    let c = read(Read::Catalog, CODEX);
+    assert_eq!(c.taken, ["gpt-6.1-sol", "gpt-6-luna", "codex-auto-review"]);
+    assert_eq!(c.shown, ["gpt-6.1-sol", "gpt-6-luna"], "a hidden one is taken, not shown");
+    let p = read(Read::Table, PI);
+    assert_eq!(p.taken, ["anthropic/claude-opus-5-5", "claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
+    assert_eq!(p.shown, ["anthropic/claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
+}
+
+#[test]
+fn a_codex_or_pi_model_the_program_does_not_take_is_refused_with_the_ones_it_does() {
+    let _w = world();
+    lists(json!({
+        "codex": { "taken": ["gpt-6.1-sol", "gpt-6-luna", "codex-auto-review"], "shown": ["gpt-6.1-sol", "gpt-6-luna"] },
+        "pi": { "taken": ["anthropic/claude-opus-5-5", "claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"], "shown": ["anthropic/claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"] },
+    }));
+    refused("worker.agent", "codex/gpt-5.5", r#"^worker\.agent: codex has no model "gpt-5\.5"\. It takes gpt-6\.1-sol, gpt-6-luna \(from `codex debug models`\)\. Write it after the program: codex/gpt-6\.1-sol\.$"#);
+    refused("worker.agent", "codex/gpt-6.1-sl", r"Did you mean gpt-6\.1-sol\?");
+    taken("worker.agent", "codex/gpt-6.1-sol");
+    taken("worker.agent", "codex/codex-auto-review");
+    taken("reviewer.agent", "pi/anthropic/claude-opus-5-5");
+    taken("reviewer.agent", "pi/claude-opus-5-5:high");
+    taken("reviewer.agent", "pi/fireworks/accounts/fw/models/glm-5p2");
+    refused("reviewer.agent", "pi/accounts/fw/models/glm-5p2", r"Did you mean fireworks/accounts/fw/models/glm-5p2\?");
+    refused("reviewer.agent", "pi/openai/claude-opus-5-5", r"Did you mean anthropic/claude-opus-5-5\?");
+    // A refused value changed nothing.
+    assert_eq!(setting_text("reviewer.agent", None), "pi/fireworks/accounts/fw/models/glm-5p2");
+}
+
+#[test]
+fn claude_s_names_follow_its_own_rule_and_a_pointed_at_provider_is_not_checked() {
+    let _w = world();
+    for m in ["opus", "sonnet", "haiku", "fable", "opusplan", "default", "opus[1m]", "claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-4-5-20250929"] { taken("worker.agent", &format!("claude/{m}")); }
+    refused("worker.agent", "claude/gpt-5", r#"^worker\.agent: claude has no model "gpt-5"\. It takes .*opus.*claude-opus-5-5.*, and \d+ more: `tern-wingman models claude` lists them all"#);
+    refused("worker.agent", "claude/claude-opus-this-model-does-not-exist", r#"claude has no model "claude-opus-this-model-does-not-exist"\. It takes claude-opus-5-5, claude-opus-5, .*Write it after the program: claude/claude-opus-5-5\.$"#);
+    refused("worker.agent", "claude/claude-opsu-5-5", r"Did you mean claude-opus-5-5\?");
+    refused("worker.agent", "claude/claude-opus-5-5[2m]", r"claude has no model");
+    // Pointed at a provider of its own (a gateway, a cloud), its names are that provider's: not checked.
+    for env in ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK"] {
+        unsafe { std::env::set_var(env, "1") };
+        let r = set_value("worker.agent", &json!("claude/us.anthropic.claude-opus-5-5-v1:0"), &Scope::you());
+        unsafe { std::env::remove_var(env) };
+        assert!(r.is_ok(), "{env}: {:?}", r.err().map(|e| e.msg));
+    }
+}
+
+#[test]
+fn codex_on_a_provider_of_its_own_is_not_checked_against_its_catalog() {
+    let w = world();
+    let cfg = w.base.join("config.toml");
+    unsafe { std::env::set_var("TERN_WINGMAN_CODEX_TOML", &cfg) };
+    lists(json!({ "codex": { "taken": ["gpt-6.1-sol"], "shown": ["gpt-6.1-sol"] } }));
+    refused("worker.agent", "codex/llama3", r"codex has no model");
+    std::fs::write(&cfg, "model_provider = \"ollama\"\n\n[model_providers.ollama]\nname = \"Ollama\"\n").unwrap();
+    taken("worker.agent", "codex/llama3");
+    unsafe { std::env::remove_var("TERN_WINGMAN_CODEX_TOML") };
+}
+
+#[test]
+fn codex_s_app_server_names_the_account_it_is_signed_in_with() {
+    let page = json!({ "data": [
+        { "id": "gpt-6.1-sol", "model": "gpt-6.1-sol", "hidden": false },
+        { "id": "gpt-6-luna", "model": "gpt-6-luna", "hidden": false },
+        { "id": "codex-auto-review", "model": "codex-auto-review", "hidden": true },
+    ] });
+    let mut n = tw_flow::agents::models::listed::Names::default();
+    server::read_page(&page, &mut n);
+    assert_eq!(n.taken, ["gpt-6.1-sol", "gpt-6-luna", "codex-auto-review"], "a hidden one is taken");
+    assert_eq!(n.shown, ["gpt-6.1-sol", "gpt-6-luna"], "not shown");
+    assert_eq!(server::signin_of(&json!({ "account": { "type": "chatgpt", "planType": "pro" } })), "ChatGPT sign-in (pro plan)");
+    assert_eq!(server::signin_of(&json!({ "account": { "type": "apiKey" } })), "API key");
+}
+
+#[test]
+fn codex_and_claude_levels_are_read_from_the_program_and_a_level_it_does_not_take_is_refused() {
+    let _w = world();
+    said(json!({
+        "codex": { "levels": CODEX_LEVELS, "by": { "gpt-6.1-sol": CODEX_LEVELS, "gpt-6-luna": LUNA } },
+        "claude": { "levels": ["low", "medium", "high", "xhigh", "max"], "by": {} },
+    }));
+    taken("worker.agent", "codex");
+    taken("worker.effort", "max");
+    taken("worker.effort", "ultra");
+    refused("worker.effort", "minimal", r#"^worker\.effort: codex has no effort "minimal": it takes low, medium, high, xhigh, max, ultra, as `codex debug models` lists them \(or default, for its own\)\.$"#);
+    refused("worker.effort", "maxx", r"Did you mean max\?");
+    // Each model its own: gpt-6-luna has no ultra.
+    taken("worker.agent", "codex/gpt-6-luna");
+    refused("worker.effort", "ultra", r#"^worker\.effort: codex's gpt-6-luna has no effort "ultra": it takes low, medium, high, xhigh, max, as `codex debug models` lists them"#);
+    taken("worker.effort", "max");
+    assert_eq!(efforts::levels("codex", "gpt-7", Ask::Kept).unwrap().levels, CODEX_LEVELS);
+    taken("reviewer.agent", "claude");
+    refused("reviewer.effort", "ultra", r#"claude has no effort "ultra": it takes low, medium, high, xhigh, max, as `claude --help` lists them"#);
+}
+
+#[test]
+fn opencode_takes_no_effort_when_the_board_starts_it_and_pi_s_levels_fall_back_to_the_table() {
+    let _w = world();
+    taken("reviewer.agent", "opencode");
+    refused("reviewer.effort", "high", r"opencode takes no effort level when the board starts it");
+    // Nothing said for pi (not installed, offline): the table's levels, never a refusal of every level.
+    taken("worker.agent", "pi");
+    taken("worker.effort", "max");
+    refused("worker.effort", "banana", r#"pi has no effort "banana""#);
+    assert!(efforts::why_not("pi", "", "high", Ask::Fresh).is_none(), "a level in the table is taken");
+    // Codex's levels with nothing said: the table's.
+    assert_eq!(efforts::levels("codex", "", Ask::Fresh).unwrap().levels, CODEX_LEVELS);
+}
+
+#[test]
+fn claude_and_codex_auto_mode_and_full_and_ask_flags_are_as_herdr_wingman_has_them() {
+    let _w = world();
+    assert_eq!(args("claude", with_access("auto")), ["--permission-mode", "auto"]);
+    assert_eq!(args("codex", with_access("auto")), ["--approve-for-me", "--no-daemon"]);
+    assert_eq!(args("claude", with_access("full")), ["--dangerously-skip-permissions"]);
+    assert!(args("claude", with_access("ask")).is_empty());
+    assert_eq!(args("codex", with_access("full")), ["--dangerously-bypass-approvals-and-sandbox", "--no-daemon"]);
+    assert_eq!(args("codex", with_access("ask")), ["--no-daemon"]);
+    assert_eq!(args("claude", with_access("")), ["--dangerously-skip-permissions"], "no access said is full");
+    let o = StartOpts { access: "auto".into(), model: "opus".into(), effort: "high".into(), ..Default::default() };
+    assert_eq!(start_args("claude", &o).unwrap(), ["--permission-mode", "auto", "--model", "opus", "--effort", "high"]);
+}
+
+#[test]
+fn a_program_without_an_auto_mode_is_refused_at_its_start_and_pi_cannot_ask() {
+    let _w = world();
+    for k in ["pi", "opencode"] {
+        let e = refused_start(k, "auto");
+        assert!(e.contains(&format!("{k} cannot be started with access \"auto\": it has no auto mode (only claude, codex have one)")), "{e}");
+        assert!(e.contains("Set the role's access to full or ask"), "{e}");
+    }
+    assert!(access_why_not("claude", "auto").is_empty() && access_why_not("codex", "auto").is_empty());
+    assert!(access_why_not("pi", "ask").contains("pi cannot do \"ask\": it never asks before it acts"));
+    assert!(refused_start("pi", "ask").contains("never asks before it acts"));
+}
+
+#[test]
+fn a_claude_or_codex_older_than_its_auto_mode_is_refused_with_how_to_put_it_right() {
+    let _w = world();
+    version("claude", "1.0.0");
+    let e = refused_start("claude", "auto");
+    assert!(e.contains("claude 1.0.0 has no auto mode: it came in claude 2.1.111"), "{e}");
+    assert!(e.contains("Update claude, or set the role's access to full or ask"), "{e}");
+    assert!(!too_old("claude", "auto").is_empty());
+    assert_eq!(args("claude", with_access("full")), ["--dangerously-skip-permissions"], "full does not care");
+    version("codex", "0.1.0");
+    assert!(refused_start("codex", "auto").contains("codex 0.1.0 has no auto mode"));
+}

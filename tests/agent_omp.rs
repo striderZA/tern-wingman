@@ -54,10 +54,10 @@ fn access_model_and_effort_are_omps_own_flags_and_an_unsupported_access_is_refus
 }
 
 #[test]
-fn omp_is_the_only_kind() {
-    assert_eq!(tw_flow::agents::kinds::all().map(|k| k.name).collect::<Vec<_>>(), ["omp"]);
+fn omp_is_the_only_kind_the_board_can_start() {
+    assert_eq!(tw_flow::agents::kinds::all().map(|k| k.name).collect::<Vec<_>>(), ["omp", "claude", "codex", "pi", "opencode"]);
     assert!(adapter::has_hook("omp") && !adapter::has_hook("pi"));
-    assert!(tw_flow::agents::kinds::kind("claude").is_none());
+    assert!(adapter::ready("omp") && !["claude", "codex", "pi", "opencode"].iter().any(|k| adapter::ready(k)));
 }
 
 #[test]
