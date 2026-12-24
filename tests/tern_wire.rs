@@ -212,18 +212,20 @@ fn the_bell_goes_to_the_plugin_as_a_line_for_the_block_s_pane() {
 #[test]
 fn the_repo_sidebar_is_sent_on_change_and_stands_when_the_board_closes() {
     let w = world();
+    w.add("Fix the login");
     let (mut p, h) = start(opts(false));
     hello(&mut p);
     p.send(json!({ "t": "open", "window": "", "cwd": w.root.display().to_string(), "cols": 120, "rows": 30, "pane": "7" }));
     let open = p.until("sidebar", 10000).expect("the sidebar is sent once the board is open");
-    assert!(open["data"]["repos"].is_array(), "{open}");
+    let repos = open["data"]["repos"].as_array().expect("the sidebar lists repos");
+    assert_eq!(repos.len(), 1, "the one task's repo: {open}");
+    assert_eq!(repos[0]["tasks"].as_array().map(Vec::len), Some(1), "the one live task: {open}");
     // Ticks go on while nothing changes: the same sidebar is not sent again.
     assert!(p.until("sidebar", 1500).is_none(), "an unchanged sidebar is not sent again");
-    // Closing the board does not blank the sidebar: this home's tasks are read without it, so it says the same.
+    // Closing the board changes no rows (they are read from this home without it), so nothing is sent.
     p.send(json!({ "t": "close", "pane": "7" }));
-    if let Some(after) = p.until("sidebar", 1500) {
-        assert_eq!(after["data"]["repos"], open["data"]["repos"], "{after}");
-    }
+    let after = p.until("sidebar", 2500);
+    assert!(after.is_none(), "closing the board must not change the sidebar: {after:?}");
     p.close();
     h.join().unwrap();
 }

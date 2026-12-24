@@ -16,7 +16,9 @@ The plugin adds three commands to Tern itself, in the command palette and on the
 
 ## The repo sidebar
 
-The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree. It stays on screen across tab switches (a window mount, not a pane).
+The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree.
+
+It shows only with Tern's vertical tabs on (`"tabs": "Vertical"` in Tern's settings). With the default horizontal tabs, the sidebar slot is not shown and nothing mounts, so the panel is not visible at all; Wingman does not turn the setting on for you. Once shown, it stays on screen across tab switches (a window mount, not a pane).
 
 The sidebar does not need the board open: with no board, serve reads this home's tasks itself on each tick, so it keeps listing them after the board closes.
 
