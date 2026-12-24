@@ -25,10 +25,10 @@ local SIDEBAR = "wingman-sidebar"
 local sidebar_mounted = false
 local sidebar_rev = nil
 
--- The bundle forwards a row's click as the event `focus` with the row's pane number as its value.
+-- The bundle forwards a row's click as the event `go` with the row's pane number as its value.
 local function sidebar_event(ev)
-	if ev.ev == "focus" and ev.value then
-		local pane = tonumber(ev.value)
+	local pane = ev.ev == "go" and tonumber(ev.value)
+	if pane then
 		tern.timer(0, function(cx)
 			cx.layout:focus(pane)
 		end)
@@ -40,7 +40,17 @@ local function ensure_sidebar()
 		return
 	end
 	sidebar_mounted = true
-	tern.ui.mount(SIDEBAR, { ui = "side", slot = "sidebar.panel", model = { board = false, repos = {} }, event = sidebar_event })
+	tern.ui.mount(SIDEBAR, {
+		ui = "side",
+		slot = "sidebar.panel",
+		model = { repos = {} },
+		event = sidebar_event,
+		-- A mount that closes (its bundle failed, or the slot went away) is mounted again by the next beat, and the reason is logged.
+		closed = function(reason)
+			tern.log.warn("wingman: the sidebar closed", tostring(reason))
+			sidebar_mounted = false
+		end,
+	})
 end
 
 local function pull_sidebar(cx)
@@ -61,9 +71,18 @@ local function beat(cx)
 	ensure_sidebar()
 	pull_sidebar(cx)
 end
--- Started at load, not on window_start: a reload runs this again without window_start, and the beat is what mounts the
--- sidebar and pulls its data.
-tern.timer(0, beat)
+-- The beat starts from window_start, and from a timer after load for a reload (a reload does not run window_start again for
+-- a plugin that already ran it). The timer starts the beat only when window_start has not, so there is one chain at a time.
+local beating = false
+local function start_beat(cx)
+	if beating then
+		return
+	end
+	beating = true
+	beat(cx)
+end
+tern.on("window_start", start_beat)
+tern.timer(3000, start_beat)
 
 tern.on("focus", function(ev, cx)
 	focused = ev.pane

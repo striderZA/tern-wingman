@@ -18,7 +18,9 @@ The plugin adds three commands to Tern itself, in the command palette and on the
 
 The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree. It stays on screen across tab switches (a window mount, not a pane).
 
-Data path: serve pushes the projection (`crates/board/src/view/sidebar.rs`) to the host half when it changes (`{"t":"sidebar"}`); the host keeps it with a rev number; the window half asks for it on its 2-second beat with the rev it has and gets the data only when the rev moved. The window half has no inbound push from the host (its only inbound path is the layout and show links), so it asks; a push would mean a link carrying the whole tree. The sidebar shows Wingman's states only; Tern's live agent states are not merged in yet.
+The sidebar does not need the board open: with no board, serve reads this home's tasks itself on each tick, so it keeps listing them after the board closes.
+
+Data path: serve projects the tasks (`crates/board/src/view/sidebar.rs`) and pushes the projection to the host half when it changes (`{"t":"sidebar"}`); the host keeps it with a rev that carries a value unique to its run; the window half asks for it on its 2-second beat with the rev it has and gets the data only when the rev moved. The window half has no inbound push from the host (its only inbound path is the layout and show links), so it asks; a push would mean a link carrying the whole tree. The sidebar shows Wingman's states only; Tern's live agent states are not merged in yet.
 
 ## The list
 

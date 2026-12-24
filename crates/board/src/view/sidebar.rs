@@ -2,7 +2,6 @@
 //! number once its tab is open. It is read from the tasks the board already has, and sent to the plugin's window half, which
 //! lists it in Tern's sidebar and focuses a pane when it is clicked. Nothing here creates, moves, renames or closes a session,
 //! a tab or a worktree: a row names a pane the board opened, and that is all.
-use crate::board::state::Rec;
 use crate::json::*;
 use crate::shown::states::{group_of, standing};
 use std::collections::BTreeMap;
@@ -14,9 +13,9 @@ fn agent(stable: &str, real: &impl Fn(&str) -> Option<String>) -> Value {
 
 /// The projection: the repos in name order, each with its live tasks in the board's order. `real` maps a board pane id to
 /// the Tern pane number it is bound to (Reg::pane). An archived task is left out, a task with no repo is kept under "".
-pub fn projection(items: &[Rec], real: impl Fn(&str) -> Option<String>) -> Value {
+pub fn projection<'a>(items: impl IntoIterator<Item = &'a Obj>, real: impl Fn(&str) -> Option<String>) -> Value {
     let mut repos: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for r in items.iter().filter(|r| !r.b("archivedAt")) {
+    for r in items.into_iter().filter(|r| !r.b("archivedAt")) {
         let link = r.at("link");
         let mut task = json!({
             "id": r.s("id"),
@@ -45,6 +44,9 @@ mod tests {
         for (k, v) in extra.as_object().cloned().unwrap_or_default() { o.insert(k, v); }
         Rec::new(o)
     }
+    fn proj(items: &[Rec]) -> Value {
+        projection(items.iter().map(|r| &**r), open)
+    }
     fn open(p: &str) -> Option<String> {
         match p { "tp1" => Some("7".into()), "tp3" => Some("9".into()), _ => None }
     }
@@ -56,7 +58,7 @@ mod tests {
             task("a/1", "alpha", json!({ "pane": "tp1", "reviewer": { "pane": "tp9" } }), json!({})),
             task("a/3", "alpha", json!({}), json!({ "state": "done", "stage": "done" })),
         ];
-        let p = projection(&items, open);
+        let p = proj(&items);
         assert_eq!(p.as_array().unwrap().len(), 2);
         assert_eq!(p[0]["repo"], json!("alpha"));
         assert_eq!(p[0]["tasks"][0]["id"], json!("a/1"));
@@ -74,7 +76,7 @@ mod tests {
             task("x/1", "alpha", json!({}), json!({ "archivedAt": 5 })),
             task("n/1", "", json!({}), json!({})),
         ];
-        let p = projection(&items, open);
+        let p = proj(&items);
         assert_eq!(p.as_array().unwrap().len(), 1, "the archived task is gone with its repo");
         assert_eq!(p[0]["repo"], json!(""));
         assert_eq!(p[0]["tasks"][0]["id"], json!("n/1"));

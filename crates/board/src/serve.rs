@@ -196,23 +196,20 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     ending.store(true, Ordering::SeqCst);
     code
 }
-/// The repo sidebar's data (view/sidebar.rs) from the tasks of a loaded board, with each agent's Tern pane number as this
-/// home's registry has it. No board open: the sidebar is told so (`board: false`), not left with the last tasks; a board
-/// open but not loaded yet has no repos yet. Sent only when it differs from what was last sent. False when the wire is gone.
+/// The repo sidebar's data (view/sidebar.rs), with each agent's Tern pane number as this home's registry has it. Its rows
+/// are a loaded board's tasks when a board is open, else this home's tasks read now, so the sidebar stands without a board.
+/// Sent only when it differs from what was last sent. False when the wire is gone.
 fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Value) -> bool {
-    let data = if boards.is_empty() {
-        json!({ "board": false, "repos": [] })
-    } else {
-        let repos = match boards.values().find(|b| b.s.data.loaded) {
-            Some(b) => {
-                let reg = tw_core::tern::reg::Reg::load();
-                let real = |stable: &str| reg.pane(stable).map(|p| p.s("real").to_string()).filter(|r| !r.is_empty());
-                crate::view::sidebar::projection(&b.s.data.items, real)
-            }
-            None => json!([]),
-        };
-        json!({ "board": true, "repos": repos })
+    let reg = tw_core::tern::reg::Reg::load();
+    let real = |stable: &str| reg.pane(stable).map(|p| p.s("real").to_string()).filter(|r| !r.is_empty());
+    let repos = match boards.values().find(|b| b.s.data.loaded) {
+        Some(b) => crate::view::sidebar::projection(b.s.data.items.iter().map(|r| &**r), real),
+        None => {
+            let rows = crate::shown::states::rows(false);
+            crate::view::sidebar::projection(rows.iter(), real)
+        }
     };
+    let data = json!({ "repos": repos });
     if data == *sent { return true; }
     *sent = data.clone();
     link.send_line(&wire::sidebar_line(&data)).is_ok()

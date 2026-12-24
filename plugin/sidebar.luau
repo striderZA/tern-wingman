@@ -11,7 +11,7 @@ local function agent(ui, parent, key, label, a)
 		kit.el(parent, key, "div", {
 			class = "wm-agent wm-open",
 			text = label,
-			on = { click = function() ui.send(key, "focus", a.pane) end },
+			on = { click = function() ui.send(key, "go", a.pane) end },
 		})
 	else
 		kit.el(parent, key, "div", { class = "wm-agent", text = label .. " (tab not open yet)" })
@@ -21,10 +21,6 @@ end
 local function render(ui, model)
 	view = view or kit.view()
 	view.render(ui, "", nil, function(root)
-		if not model.board then
-			kit.el(root, "idle", "div", { class = "wm-idle", text = "Open the Wingman board (Ctrl+Alt+W) to list its tasks here." })
-			return
-		end
 		if #model.repos == 0 then
 			kit.el(root, "idle", "div", { class = "wm-idle", text = "No tasks yet." })
 			return

@@ -210,16 +210,20 @@ fn the_bell_goes_to_the_plugin_as_a_line_for_the_block_s_pane() {
     assert_eq!((v["t"].as_str(), v["pane"].as_str(), v["text"].as_str()), (Some("bell"), Some("7"), Some("A task needs you")));
 }
 #[test]
-fn the_repo_sidebar_is_sent_with_the_board_open_and_says_so_when_it_closes() {
+fn the_repo_sidebar_is_sent_on_change_and_stands_when_the_board_closes() {
     let w = world();
     let (mut p, h) = start(opts(false));
     hello(&mut p);
     p.send(json!({ "t": "open", "window": "", "cwd": w.root.display().to_string(), "cols": 120, "rows": 30, "pane": "7" }));
-    let open = p.until("sidebar", 10000).expect("the sidebar is sent once the board has its tasks");
-    assert_eq!((open["data"]["board"].as_bool(), open["data"]["repos"].is_array()), (Some(true), true), "{open}");
+    let open = p.until("sidebar", 10000).expect("the sidebar is sent once the board is open");
+    assert!(open["data"]["repos"].is_array(), "{open}");
+    // Ticks go on while nothing changes: the same sidebar is not sent again.
+    assert!(p.until("sidebar", 1500).is_none(), "an unchanged sidebar is not sent again");
+    // Closing the board does not blank the sidebar: this home's tasks are read without it, so it says the same.
     p.send(json!({ "t": "close", "pane": "7" }));
-    let closed = p.until("sidebar", 10000).expect("closing the board sends the sidebar again");
-    assert_eq!((closed["data"]["board"].as_bool(), closed["data"]["repos"].as_array().map(|a| a.len())), (Some(false), Some(0)), "{closed}");
+    if let Some(after) = p.until("sidebar", 1500) {
+        assert_eq!(after["data"]["repos"], open["data"]["repos"], "{after}");
+    }
     p.close();
     h.join().unwrap();
 }

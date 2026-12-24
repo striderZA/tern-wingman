@@ -15,10 +15,17 @@ local fx = nil -- an EffectCx of a window half that spoke lately, kept to ask it
 local lapse = nil -- the timer that forgets it: a window half beats every 2 s, so 6 s of silence is a closed window
 local window = "" -- the key of the window that last spoke
 local waiting = {} -- serve's request id -> true while a window works on it
--- The repo sidebar's data as serve last sent it, with a rev that moves when it does: the window half asks for it on its
--- beat and is answered with the data only when its rev is not the one it has.
-local NO_BOARD = { board = false, repos = {} }
-local sidebar = { rev = 0, data = NO_BOARD }
+-- The repo sidebar's data as serve last sent it. The window half asks for it on its beat and is answered with the data only
+-- when the rev it has is not this one. The rev carries a value unique to this host's run, so a host restarted at 0 again is
+-- not mistaken for an unchanged one.
+local EMPTY = { repos = {} }
+local sidebar_epoch = tostring({})
+local sidebar_seq = 0
+local sidebar = { rev = sidebar_epoch .. "/0", data = EMPTY }
+local function set_sidebar(data)
+	sidebar_seq = sidebar_seq + 1
+	sidebar = { rev = sidebar_epoch .. "/" .. sidebar_seq, data = data }
+end
 
 local function send(msg)
 	if child then
@@ -163,7 +170,7 @@ local function on_line(line)
 	elseif msg.t == "refuse" then
 		tern.log.warn("wingman: serve refused: " .. tostring(msg.reason))
 	elseif msg.t == "sidebar" then
-		sidebar = { rev = sidebar.rev + 1, data = msg.data or NO_BOARD }
+		set_sidebar(msg.data or EMPTY)
 	elseif msg.t == "view" then
 		local pane = tonumber(msg.pane)
 		views[pane or 0] = { view = msg.view, title = msg.title, status = msg.status }
@@ -210,7 +217,7 @@ local function ensure_child()
 		exit = function(r)
 			child = nil
 			waiting = {}
-			sidebar = { rev = sidebar.rev + 1, data = NO_BOARD } -- no serve, no board: the sidebar says so
+			set_sidebar(EMPTY) -- no serve, no data
 			tern.log.warn("wingman: serve ended with " .. tostring(r.status))
 			if r.status == 2 or r.status == 3 then
 				local down = { state = "error", msg = "Wingman is not running: " .. (r.status == 2 and "plugin and binary disagree on the protocol" or "another Tern Wingman serve has this home"), kind = "error" }
