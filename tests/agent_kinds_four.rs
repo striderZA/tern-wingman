@@ -12,7 +12,7 @@ use tw_flow::agents::efforts::{self, Ask};
 use tw_flow::agents::kinds::{all, kind, program, EffortsRead, Read};
 use tw_flow::agents::models::listed::read;
 use tw_flow::agents::models::server;
-use tw_flow::agents::start::{start_args, StartOpts};
+use tw_flow::agents::start::{flag_args, start_args, StartOpts};
 use tw_flow::json::*;
 use tw_flow::store::settings::change::set_value;
 use tw_flow::store::settings::lookup::{setting_text, Scope};
@@ -20,9 +20,9 @@ use tw_flow::store::settings::lookup::{setting_text, Scope};
 fn has(text: &str, re: &str) -> bool { regex::Regex::new(re).unwrap().is_match(text) }
 fn refused(name: &str, value: &str, re: &str) { let e = set_value(name, &json!(value), &Scope::you()).unwrap_err(); assert!(has(&e.msg, re), "{name} {value}: {re}: {}", e.msg); }
 fn taken(name: &str, value: &str) { set_value(name, &json!(value), &Scope::you()).unwrap_or_else(|e| panic!("{name} {value}: {}", e.msg)); assert_eq!(setting_text(name, None), value); }
-fn args(k: &str, o: StartOpts) -> Vec<String> { start_args(k, &o).unwrap_or_else(|e| panic!("{k}: {}", e.msg)) }
+fn args(k: &str, o: StartOpts) -> Vec<String> { flag_args(k, &o).unwrap_or_else(|e| panic!("{k}: {}", e.msg)) }
 fn with_access(access: &str) -> StartOpts { StartOpts { access: access.into(), ..Default::default() } }
-fn refused_start(k: &str, access: &str) -> String { start_args(k, &with_access(access)).unwrap_err().msg }
+fn refused_start(k: &str, access: &str) -> String { flag_args(k, &with_access(access)).unwrap_err().msg }
 /// The lists the programs gave, as the board keeps them.
 fn lists(v: serde_json::Value) {
     let now = tw_flow::clock::now();
@@ -94,8 +94,10 @@ fn each_kind_starts_on_its_own_flags_for_its_model_effort_access_and_conversatio
 #[test]
 fn a_setting_that_names_one_of_the_four_is_valid_and_the_default_is_still_omp() {
     let _w = world();
-    assert_eq!(setting_text("worker.agent", None), "omp");
-    assert_eq!(setting_text("reviewer.agent", None), "omp");
+    // The built-in defaults, from the settings list: not the test world's own overrides.
+    for name in ["worker.agent", "reviewer.agent", "coordinator.agent"] {
+        assert_eq!(tw_flow::store::settings_list::entry_of(name).unwrap().builtin, json!("omp"), "{name}");
+    }
     for k in ["claude", "codex", "pi", "opencode"] { taken("worker.agent", k); }
     refused("worker.agent", "gemni", r#"no agent program "gemni"\. It must be omp, claude, codex, pi, opencode\."#);
 }
@@ -113,6 +115,27 @@ fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_a
     // The same request for omp gets past the gate (it then fails on the pane it names, which is not there).
     let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": "1", "args": [] })).unwrap_err();
     assert_ne!(e.code, "adapter_not_ready");
+}
+
+#[test]
+fn start_args_refuses_a_kind_the_board_cannot_start_before_anything_is_opened() {
+    let _w = world();
+    for k in ["claude", "codex", "pi", "opencode"] {
+        let e = start_args(k, &StartOpts::default()).unwrap_err().msg;
+        assert!(e.starts_with(&format!("{k} is a valid agent program")) && e.contains("Nothing was started"), "{e}");
+    }
+    assert!(start_args("omp", &StartOpts::default()).is_ok(), "omp still starts");
+}
+
+#[test]
+fn a_task_on_a_kind_the_board_cannot_start_fails_with_the_reason_and_no_agent_is_started() {
+    let w = world();
+    let id = w.add("On claude");
+    tw_flow::store::tasks::patch(&id, |t| { t.put("settings", json!({ "worker.agent": "claude" })); }).unwrap();
+    delegate(&id);
+    let t = settle(&id);
+    assert!(t.at("failure").to_string().contains("claude is a valid agent program, but the board cannot start it yet"), "{}", t.at("failure"));
+    assert!(calls(&w).iter().all(|c| !c.starts_with("agent start")), "{:?}", calls(&w));
 }
 
 #[test]
@@ -235,7 +258,7 @@ fn claude_and_codex_auto_mode_and_full_and_ask_flags_are_as_herdr_wingman_has_th
     assert_eq!(args("codex", with_access("ask")), ["--no-daemon"]);
     assert_eq!(args("claude", with_access("")), ["--dangerously-skip-permissions"], "no access said is full");
     let o = StartOpts { access: "auto".into(), model: "opus".into(), effort: "high".into(), ..Default::default() };
-    assert_eq!(start_args("claude", &o).unwrap(), ["--permission-mode", "auto", "--model", "opus", "--effort", "high"]);
+    assert_eq!(flag_args("claude", &o).unwrap(), ["--permission-mode", "auto", "--model", "opus", "--effort", "high"]);
 }
 
 #[test]

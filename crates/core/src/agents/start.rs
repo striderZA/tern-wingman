@@ -24,9 +24,17 @@ pub fn access_args(k: &str, access: &str) -> Res<Vec<String>> {
 }
 #[derive(Default, Clone)]
 pub struct StartOpts { pub model: String, pub effort: String, pub access: String, pub resume: String, pub session: String, pub extra: Vec<String>, pub folder: std::path::PathBuf }
-/// The arguments a worker, a reviewer or the Coordinator of this kind is started with. `resume` reopens a known
-/// conversation; `session` names a new one; `extra` are the hook and standing-rule arguments; `folder` is where it starts.
+/// The arguments a worker, a reviewer or the Coordinator of this kind is started with. A kind the board cannot start yet
+/// is refused here, before a pane or an agent is opened (adapter::ready), so a task fails with the reason and nothing runs.
 pub fn start_args(k: &str, o: &StartOpts) -> Res<Vec<String>> {
+    if !super::adapter::ready(k) {
+        crate::fail!("{k} is a valid agent program, but the board cannot start it yet: its turn-end hook, conversation reader and reopen are not ported (only omp is). Nothing was started; set the role to omp, or wait for the {k} adapter.");
+    }
+    flag_args(k, o)
+}
+/// The arguments a start of this kind is given, without the readiness check (start_args makes it): `resume` reopens a
+/// known conversation; `session` names a new one; `extra` are the hook and standing-rule arguments; `folder` is where it starts.
+pub fn flag_args(k: &str, o: &StartOpts) -> Res<Vec<String>> {
     let mut out: Vec<String> = kind(k).map(|a| super::kinds::fill(a.lead, "")).unwrap_or_default();
     if !o.resume.is_empty() { out.extend(resume_args(k, &o.resume)); }
     if o.resume.is_empty() { out.extend(session_args(k, &o.session)); out.extend(fresh_args(k)); }

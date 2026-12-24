@@ -58,7 +58,8 @@ pub fn world_with(o: Opts) -> World {
     for k in ["HERDR_ENV", "HERDR_SESSION", "TMUX", "NO_COLOR", "XDG_DATA_HOME", "TERN_WINGMAN_DATA_DIR", "TERN_WINGMAN_CONFIG_DIR", "TERN_WINGMAN_REPORTS_DIR", "TERN_WINGMAN_PROGRESS", "TERN_WINGMAN_SANDBOX", "TERN_WINGMAN_BOXED", "TERN_WINGMAN_RETRY_MS", "TERN_WINGMAN_ENDED_MS", "TERN_WINGMAN_QUIET_MS", "TERN_WINGMAN_READY_MS", "TERN_WINGMAN_SUBMIT_MS", "TERN_WINGMAN_TICK_MS", "TERN_WINGMAN_SIZE"] { unsafe { std::env::remove_var(k) } }
     std::fs::create_dir_all(base.join("tmp")).unwrap();
     // Agent-home variables the user may have set: unset, so omp finds its own folder under the test home.
-    for k in ["CLAUDE_CONFIG_DIR", "OMP_PROFILE"] { unsafe { std::env::remove_var(k) } }
+    // The provider checks (models/listed.rs own_provider) read these: a developer's own values must not decide a test.
+    for k in ["CLAUDE_CONFIG_DIR", "OMP_PROFILE", "CODEX_HOME", "TERN_WINGMAN_CODEX_TOML", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] { unsafe { std::env::remove_var(k) } }
     // The Tern home is the test's own: never the user's ~/.tern-wingman.
     for (k, v) in [("HOME", b("home")), ("TERN_WINGMAN_TMP", b("tmp")), ("TERN_WINGMAN_HOME", b("sw")), ("XDG_CONFIG_HOME", b("home/.config")), ("XDG_STATE_HOME", b("home/.state")), ("XDG_DATA_HOME", b("home/.local/share")),
         ("PI_CODING_AGENT_DIR", b("pi")),
