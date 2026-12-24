@@ -387,6 +387,9 @@ fn asking_for_a_new_coordinator_on_a_kind_the_board_cannot_start_keeps_the_runni
     let _ = tw_flow::coordinator::requests::send(&w.root, "say hi", false, "", &so);
     tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
     assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the omp coordinator is running");
+    let kept = tw_flow::coordinator::state::get(&so).unwrap_or_default();
+    let (session, kind) = (kept.s("session").to_string(), kept.at("run").s("kind").to_string());
+    assert!(!session.is_empty() && kind == "omp", "the running coordinator has a session and runs omp: {kept:?}");
     let before = calls(&w).len();
     let pick = tw_flow::json::obj(json!({ "kind": "claude", "model": "", "effort": "", "access": "full" }));
     let _ = tw_flow::coordinator::requests::fresh(Some(pick), &so);
@@ -394,6 +397,9 @@ fn asking_for_a_new_coordinator_on_a_kind_the_board_cannot_start_keeps_the_runni
     let look = tw_flow::coordinator::look::look(&so);
     assert!(look.error.contains("cannot start claude yet"), "{}", look.error);
     assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the running coordinator keeps its pane");
+    let now = tw_flow::coordinator::state::get(&so).unwrap_or_default();
+    assert_eq!(now.s("session"), session, "the running coordinator keeps its conversation: {now:?}");
+    assert_eq!(now.at("run").s("kind"), kind, "and its program");
     let after = calls(&w)[before..].to_vec();
     assert!(after.iter().all(|c| !c.starts_with("pane.close") && !c.starts_with("workspace.close") && !c.starts_with("workspace.create") && !c.contains("tab")), "nothing closed or opened before the refusal: {after:?}");
 }
