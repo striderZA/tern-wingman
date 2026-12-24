@@ -126,7 +126,7 @@ pub fn run_as(s: &mut State, k: K, p: &Press, r: Option<&Obj>, fx: &mut Vec<Effe
         K::Stop => match r { Some(r) => act::stop(s, r, fx), None => s.flash("Select a task first.", Ink::Muted) },
         K::Archive => match r { Some(r) => act::archive_selected(s, r, fx), None => s.flash("Select a task to archive or restore.", Ink::Muted) },
         K::Pin => super::pinned::key(s, r, fx),
-        K::OpenLink => if let Some(r) = r { super::link::open(s, r, fx) },
+        K::OpenLink => match r { Some(r) => super::link::open(s, r, fx), None => s.flash("Select a task first.", Ink::Muted) },
         K::Settings => super::edit::open(s, r, fx),
         K::Undo => act::undo(s, fx),
         K::Find => { s.mode = Mode::Find; s.full = false; let f = s.filter.clone(); s.input.set_text(&f); }

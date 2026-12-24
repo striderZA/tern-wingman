@@ -23,7 +23,7 @@
 use super::cli::{err, TernError, TernRes};
 use crate::json::*;
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// A message from the plugin.
 #[derive(Debug, Clone, PartialEq)]

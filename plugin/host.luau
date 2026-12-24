@@ -1,8 +1,9 @@
 -- The host half: runs on the daemon, so the board keeps working with no window open. It spawns `tern-wingman serve` and
--- speaks the JSON-lines wire to it (core/tern/wire.rs, protocol 1): the board block shows the view serve sends and passes
--- keys and events back; serve's pane requests are answered here (pane.list, pane.write) or by the window half (layout.*).
+-- speaks the JSON-lines wire to it (core/tern/wire.rs, protocol 2): the board block shows the view serve sends and passes
+-- keys and events back; serve's pane requests are answered here (pane.list, pane.write, clipboard.copy) or by the window half
+-- (layout.*, show.file: a report shown in Tern's own viewer).
 -- Nothing of the board's logic is here.
-local PROTOCOL = 1
+local PROTOCOL = 2
 local VERSION = "0.2.0"
 
 local child = nil
@@ -103,6 +104,27 @@ local function request(id, op, p)
 		end)
 		answer(id, true, {})
 		cx:exit(0)
+	elseif op == "clipboard.copy" then
+		-- The board's copy when it must know it worked (a report whose page could not open): answered, not logged only.
+		local cx = blocks[tonumber(p.pane)]
+		if not cx then
+			return answer(id, false, nil, "no_block", "no such board block")
+		end
+		local ok2, err = pcall(function()
+			cx:copy(p.text or "")
+		end)
+		if ok2 then
+			answer(id, true, {})
+		else
+			answer(id, false, nil, "copy_failed", tostring(err))
+		end
+	elseif op == "show.file" then
+		-- Tern's own viewer shows a report: the window half opens it (a browser block or a file block) and answers.
+		if not fx then
+			return answer(id, false, nil, "no_window", "no window has spoken to this plugin yet")
+		end
+		waiting[id] = true
+		fx:open("wingman://show?id=" .. id .. "&p=" .. enc(tern.json.encode(p)), { window = window })
 	elseif string.sub(op, 1, 7) == "layout." then
 		if not fx then
 			return answer(id, false, nil, "no_window", "no window has spoken to this plugin yet")
@@ -151,6 +173,7 @@ local function on_line(line)
 			end)
 			if not ok2 then
 				tern.log.warn("wingman: the clipboard did not take the text: " .. tostring(err))
+				cx:toast("error", "Could not copy the report link", tostring(err))
 			end
 		end
 	elseif msg.t == "bell" then
@@ -285,6 +308,15 @@ tern.on("message", function(ev, cx)
 				answer(d.id, true, { pane = tostring(d.pane), text = d.text })
 			else
 				answer(d.id, false, nil, "layout_failed", d.message)
+			end
+		end
+	elseif d.op == "show_done" then
+		if waiting[d.id] then
+			waiting[d.id] = nil
+			if d.ok then
+				answer(d.id, true, {})
+			else
+				answer(d.id, false, nil, "show_failed", d.message)
 			end
 		end
 	elseif d.op == "signal" then

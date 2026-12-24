@@ -50,6 +50,8 @@ pub enum Effect {
     Attach { command: String, args: Vec<String> },
     /// Take the board's terminal back from the viewer that holds it, at this size (size.rs).
     Take { cols: u16, rows: u16 },
+    /// A report on this machine: Tern's viewer shows it (serve.rs), or its link is copied and the board says why.
+    Show { path: String, what: String },
 }
 pub fn update(s: &mut State, ev: Event) -> Vec<Effect> {
     let mut fx = vec![];

@@ -139,3 +139,58 @@ fn bell_rings_once_for_what_happens_while_the_board_is_open_and_not_for_what_was
     assert_eq!(bells(&with_notice(&mut s, "tell-me", "repo/c", 1_000_030)), 0);
     assert_eq!(bells(&with_notice(&mut s, "none", "repo/c", 1_000_040)), 0);
 }
+
+/// A board whose selected task is `r` (a finished row), with the list relisted so that the row is the one under the cursor.
+fn with_row(r: serde_json::Value) -> State {
+    let mut s = board();
+    s.data.items = vec![Rec::new(obj(r))];
+    super::list::relist(&mut s);
+    s.sel = "repo/a".into();
+    s
+}
+fn finished(report: Option<&str>, pr: Option<&str>, host: Option<&str>) -> serde_json::Value {
+    let mut r = json!({ "id": "repo/a", "title": "research a", "state": "done", "stage": "done", "research": true });
+    if let Some(link) = report { r["report"] = json!({ "file": "report.md", "link": link, "at": 1 }); }
+    if let Some(pr) = pr { r["pr"] = json!(pr); }
+    if let Some(host) = host { r["host"] = json!(host); }
+    r
+}
+
+#[test]
+fn ctrl_d_on_a_local_report_asks_tern_to_show_it_and_runs_no_opener() {
+    let link = r"C:\Users\u086578\.herdr-wingman\reports\tern-wingman\22\report.md";
+    let mut s = with_row(finished(Some(link), None, None));
+    let fx = chord(&mut s, "ctrl+d");
+    assert_eq!(fx.len(), 1, "one effect: {fx:?}");
+    assert!(matches!(&fx[0], Effect::Show { path, what } if path == link && what == "report"), "shown by Tern: {fx:?}");
+}
+#[test]
+fn ctrl_d_on_a_report_or_pull_request_on_another_machine_copies_its_path_and_says_so() {
+    let mut s = with_row(finished(Some(r"\\box\reports\r.md"), None, Some("box")));
+    let fx = chord(&mut s, "ctrl+d");
+    assert!(fx.iter().any(|e| matches!(e, Effect::Osc(_))), "its path is copied: {fx:?}");
+    assert!(s.msg.starts_with("Its report is a file on box: copied its path."), "{}", s.msg);
+}
+#[test]
+fn ctrl_d_on_a_pull_request_opens_the_web_address_with_the_opener() {
+    let mut s = with_row(finished(None, Some("https://github.com/striderZA/tern-wingman/pull/9"), None));
+    let fx = chord(&mut s, "ctrl+d");
+    assert!(matches!(fx.as_slice(), [Effect::Run(Job::OpenLink { link, what })] if link == "https://github.com/striderZA/tern-wingman/pull/9" && what == "pull request"), "{fx:?}");
+}
+#[test]
+fn ctrl_d_on_a_task_with_no_report_or_pull_request_says_there_is_nothing_to_open() {
+    let mut s = with_row(finished(None, None, None));
+    let fx = chord(&mut s, "ctrl+d");
+    assert!(fx.is_empty(), "nothing runs: {fx:?}");
+    assert_eq!(s.msg, "This task has no report or pull request to open yet.");
+}
+
+#[test]
+fn ctrl_d_with_words_in_the_box_still_shows_the_report_and_keeps_the_words() {
+    let link = r"C:\Users\x y\reports\tern-wingman\22\report.md";
+    let mut s = with_row(finished(Some(link), None, None));
+    s.input.set_text("hello");
+    let fx = chord(&mut s, "ctrl+d");
+    assert!(matches!(fx.as_slice(), [Effect::Show { path, what }] if path == link && what == "report"), "shown with words in the box: {fx:?}");
+    assert_eq!(s.value(), "hello", "the words are kept");
+}

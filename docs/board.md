@@ -38,7 +38,7 @@ At most `board.agents` agents (default 4) work at once; the rest queue.
 | `Ctrl+X` | stop the agent (on a task with none: asks to remove it) |
 | `Ctrl+A` | archive or restore |
 | `Ctrl+P` | pin or unpin |
-| `Ctrl+D` | open its report or pull request in the browser |
+| `Ctrl+D` | open its report in Tern (an HTML page in a browser block, anything else in a file block), or its pull request in the browser; where Tern cannot show it, copies its link and says why |
 | `Ctrl+E` | the task's settings, full screen |
 | `Ctrl+F` | find |
 | `Ctrl+Z` | undo |
