@@ -18,6 +18,8 @@
 //!   {"t":"hello","protocol":1,"binary":"0.1.0"}              the answer to hello
 //!   {"t":"refuse","reason":"..."}                            the versions do not agree: serve then ends
 //!   {"t":"view","pane":"7","view":{main,dock,layer},"title":"...","status":{"state":"blocked","kind":"question","msg":"..."}}
+//!   {"t":"sidebar","data":{"repos":[{"repo":"x","tasks":[{"id","title","group","standing","worker":{"stable","pane"},"reviewer":{…}}]}]}}
+//!                                                             the repo sidebar's data (view/sidebar.rs), sent when it changed; the host keeps it for the window half to ask
 //!   {"t":"copy","pane":"7","text":"..."}                      put the text on the clipboard (the block's `cx:copy`)
 //!   {"t":"req","id":3,"op":"pane.write","params":{...}}      a request the plugin answers with `res`
 use super::cli::{err, TernError, TernRes};
@@ -75,6 +77,8 @@ pub fn view_line(pane: &str, view: &Value, title: &str, status: &Value) -> Strin
 pub fn copy_line(pane: &str, text: &str) -> String { json!({ "t": "copy", "pane": pane, "text": text }).to_string() }
 /// A task newly needs you (`board.notify bell`): the plugin shows it on the board's block as a toast.
 pub fn bell_line(pane: &str) -> String { json!({ "t": "bell", "pane": pane, "text": "A task needs you" }).to_string() }
+/// The repo sidebar's data, as the board has it now (`view::sidebar`).
+pub fn sidebar_line(data: &Value) -> String { json!({ "t": "sidebar", "data": data }).to_string() }
 pub fn req_line(id: u64, op: &str, params: &Value) -> String { json!({ "t": "req", "id": id, "op": op, "params": params }).to_string() }
 /// A plugin answer as the plugin writes it (the fake peer of the tests, and the Luau half, write exactly this).
 pub fn res_line(id: u64, result: &TernRes<Value>) -> String {

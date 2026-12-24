@@ -10,6 +10,7 @@ mod dock;
 mod head;
 pub mod input;
 mod list;
+pub mod sidebar;
 mod overlay;
 mod settings;
 pub mod tone;

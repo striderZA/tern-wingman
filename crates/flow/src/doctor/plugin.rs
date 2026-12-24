@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 /// The manifest's id.
 pub const ID: &str = "wingman";
 /// The files the package is: written by `tern-wingman plugin write`, read back here.
-pub const FILES: [&str; 3] = ["plugin.toml", "host.luau", "window.luau"];
+pub const FILES: [&str; 5] = ["plugin.toml", "host.luau", "window.luau", "sidebar.luau", "sidebar.css"];
 /// A package found on disk: its folder, whether it is linked, and each file's text (None: missing).
 #[derive(Clone, Debug)]
 pub struct Package { pub dir: PathBuf, pub linked: bool, pub files: Vec<(String, Option<String>)> }

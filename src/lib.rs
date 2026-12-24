@@ -6,4 +6,6 @@ pub const PLUGIN_FILES: &[(&str, &str)] = &[
     ("plugin.toml", include_str!("../plugin/plugin.toml")),
     ("host.luau", include_str!("../plugin/host.luau")),
     ("window.luau", include_str!("../plugin/window.luau")),
+    ("sidebar.luau", include_str!("../plugin/sidebar.luau")),
+    ("sidebar.css", include_str!("../plugin/sidebar.css")),
 ];

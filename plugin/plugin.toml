@@ -1,5 +1,5 @@
 # The Tern Wingman plugin: a thin host half that runs `tern-wingman serve` and shows its view in the board block, and a
-# window half that does what only a window can (tabs, focus) and reports what only a window hears (agent states).
+# window half that does what only a window can (tabs, focus, the sidebar) and reports what only a window hears (agent states).
 schema = 1
 id = "wingman"
 name = "Tern Wingman"
@@ -13,3 +13,8 @@ window = "window.luau"
 id = "board"
 title = "Wingman board"
 icon = "sparkle"
+
+# The repo sidebar: a window entry (window.luau mounts it in Tern's sidebar), not a pane's.
+[ui.side]
+entry = "sidebar.luau"
+styles = ["sidebar.css"]

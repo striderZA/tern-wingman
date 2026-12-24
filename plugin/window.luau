@@ -18,13 +18,71 @@ local function tell(cx, data)
 	cx.hosts:send(nil, data):next(function() end)
 end
 
+-- The repo sidebar: a window mount of the bundle `side` (sidebar.luau) in Tern's sidebar slot. Its data is the host half's,
+-- asked for on each beat with the rev it has (the host answers with the data only when that rev moved). A click on a row
+-- focuses its pane and nothing else: the sidebar never opens, moves, renames or closes a session, tab or worktree.
+local SIDEBAR = "wingman-sidebar"
+local sidebar_mounted = false
+local sidebar_rev = nil
+
+-- The bundle forwards a row's click as the event `go` with the row's pane number as its value.
+local function sidebar_event(ev)
+	local pane = ev.ev == "go" and tonumber(ev.value)
+	if pane then
+		tern.timer(0, function(cx)
+			cx.layout:focus(pane)
+		end)
+	end
+end
+
+local function ensure_sidebar()
+	if sidebar_mounted then
+		return
+	end
+	sidebar_mounted = true
+	tern.ui.mount(SIDEBAR, {
+		ui = "side",
+		slot = "sidebar.panel",
+		model = { repos = {} },
+		event = sidebar_event,
+		-- A mount that closes (its bundle failed, or the slot went away) is mounted again by the next beat, and the reason is logged.
+		closed = function(reason)
+			tern.log.warn("wingman: the sidebar closed", tostring(reason))
+			sidebar_mounted = false
+		end,
+	})
+end
+
+local function pull_sidebar(cx)
+	cx.hosts:send(nil, { op = "sidebar", rev = sidebar_rev }):next(function(res, err)
+		if err or type(res) ~= "table" or res.rev == nil or res.rev == sidebar_rev then
+			return
+		end
+		sidebar_rev = res.rev
+		tern.ui.update(SIDEBAR, res.data)
+	end)
+end
+
 -- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
 -- A timer callback gets a fresh cx; a cx is valid only during the call that received it, so none is kept for later.
 local function beat(cx)
 	tern.timer(2000, beat)
 	tell(cx, { op = "signal", name = "window", data = {} })
+	ensure_sidebar()
+	pull_sidebar(cx)
 end
-tern.on("window_start", beat)
+-- The beat starts from window_start, and from a timer after load for a reload (a reload does not run window_start again for
+-- a plugin that already ran it). The timer starts the beat only when window_start has not, so there is one chain at a time.
+local beating = false
+local function start_beat(cx)
+	if beating then
+		return
+	end
+	beating = true
+	beat(cx)
+end
+tern.on("window_start", start_beat)
+tern.timer(3000, start_beat)
 
 tern.on("focus", function(ev, cx)
 	focused = ev.pane

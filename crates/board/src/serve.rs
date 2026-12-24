@@ -152,8 +152,11 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     }
     // One state per board block (a block's pane is its key): two boards beside two repos never share a repo or a draft.
     let mut boards: HashMap<String, Board> = HashMap::new();
+    let mut sent_sidebar = Value::Null;
     let code = 'run: loop {
         let Ok(m) = rx.recv_timeout(Duration::from_secs(60)).or_else(|e| if e == RecvTimeoutError::Timeout { Ok(Msg::Tick) } else { Err(e) }) else { break 0 };
+        // What changed the tasks or the boards: the repo sidebar is sent again then, when its data moved.
+        let refresh = matches!(m, Msg::Tick | Msg::Loaded(..) | Msg::Done(..) | Msg::In(In::Open { .. }) | Msg::In(In::Close { .. }));
         // What each board is told this turn: its events and effects.
         let mut todo: Vec<(String, Vec<Event>, Vec<Effect>)> = vec![];
         match m {
@@ -188,9 +191,28 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             let Some(b) = boards.get_mut(&p) else { continue };
             if !drive(&p, b, events, effects, link, tx) { break 'run 0; }
         }
+        if refresh && !push_sidebar(link, &boards, &mut sent_sidebar) { break 'run 0; }
     };
     ending.store(true, Ordering::SeqCst);
     code
+}
+/// The repo sidebar's data (view/sidebar.rs), with each agent's Tern pane number as this home's registry has it. Its rows
+/// are a loaded board's tasks when a board is open, else this home's tasks read now, so the sidebar stands without a board.
+/// Sent only when it differs from what was last sent. False when the wire is gone.
+fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Value) -> bool {
+    let reg = tw_core::tern::reg::Reg::load();
+    let real = |stable: &str| reg.pane(stable).map(|p| p.s("real").to_string()).filter(|r| !r.is_empty());
+    let repos = match boards.values().find(|b| b.s.data.loaded) {
+        Some(b) => crate::view::sidebar::projection(b.s.data.items.iter().map(|r| &**r), real),
+        None => {
+            let rows = crate::shown::states::rows(false);
+            crate::view::sidebar::projection(rows.iter(), real)
+        }
+    };
+    let data = json!({ "repos": repos });
+    if data == *sent { return true; }
+    *sent = data.clone();
+    link.send_line(&wire::sidebar_line(&data)).is_ok()
 }
 /// What the window half asked: `approve_pane`, the focused agent's task is approved (it asks first, as the key does).
 fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {
