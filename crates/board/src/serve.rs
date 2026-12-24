@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tw_core::tern::{cli, link::Link, ops, relay, wire::{self, In}};
 
@@ -153,6 +153,8 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     // One state per board block (a block's pane is its key): two boards beside two repos never share a repo or a draft.
     let mut boards: HashMap<String, Board> = HashMap::new();
     let mut sent_sidebar = Value::Null;
+    // The tab title each agent tab was last asked to have (by its Tern pane number): asked once, not on every beat.
+    let titles: Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
     // When the window half last beat: Tern's live states are shown only while one is there to hear them.
     let mut window_heard: Option<Instant> = None;
     let code = 'run: loop {
@@ -204,6 +206,7 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             if !drive(&p, b, events, effects, link, tx) { break 'run 0; }
         }
         if refresh && !push_sidebar(link, &boards, &mut sent_sidebar, window_fresh(window_heard, Instant::now())) { break 'run 0; }
+        if refresh { push_titles(link, &boards, &titles, window_fresh(window_heard, Instant::now())); }
     };
     ending.store(true, Ordering::SeqCst);
     code
@@ -234,6 +237,40 @@ fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Va
     if data == *sent { return true; }
     *sent = data.clone();
     link.send_line(&wire::sidebar_line(&data)).is_ok()
+}
+/// Marks the tabs of the board's agents with their task's state (`view::sidebar::tab_titles`), asked of the window half only
+/// when a title changed. The rename waits for the window, so it runs on its own thread and the loop never waits for it; a
+/// rename that failed is asked again on the next change. Nothing is asked while no window is there to answer.
+fn push_titles(link: &Arc<Link>, boards: &HashMap<String, Board>, titles: &Arc<Mutex<HashMap<String, String>>>, window_fresh: bool) {
+    if !window_fresh { return; }
+    let reg = tw_core::tern::reg::Reg::load();
+    // Only a tab the window named (layout.tab) with the board's own name, while it is open.
+    let tab_of = |stable: &str| {
+        let p = reg.pane(stable)?;
+        let (real, name) = (p.s("real"), p.s("label"));
+        (p.b("named") && !real.is_empty() && !name.is_empty()).then(|| (real.to_string(), name.to_string()))
+    };
+    let want = match boards.values().find(|b| b.s.data.loaded) {
+        Some(b) => crate::view::sidebar::tab_titles(b.s.data.items.iter().map(|r| &**r), tab_of),
+        None => {
+            let rows = crate::shown::states::rows(false);
+            crate::view::sidebar::tab_titles(rows.iter(), tab_of)
+        }
+    };
+    let mut applied = titles.lock().unwrap_or_else(|e| e.into_inner());
+    // A tab that is no longer an agent's is forgotten, so a pane number Tern reuses is named again.
+    applied.retain(|real, _| want.iter().any(|(w, _)| w == real));
+    for (real, title) in want {
+        if applied.get(&real) == Some(&title) { continue; }
+        applied.insert(real.clone(), title.clone());
+        let (link, titles) = (link.clone(), titles.clone());
+        std::thread::spawn(move || {
+            if ops::name_tab(&link, &real, &title).is_err() {
+                let mut a = titles.lock().unwrap_or_else(|e| e.into_inner());
+                if a.get(&real) == Some(&title) { a.remove(&real); }
+            }
+        });
+    }
 }
 /// What the window half asked: `approve_pane`, the focused agent's task is approved (it asks first, as the key does).
 fn from_message(s: &mut State, data: &Value) -> Vec<Effect> {

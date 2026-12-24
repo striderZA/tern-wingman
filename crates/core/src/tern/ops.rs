@@ -162,16 +162,20 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
     launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
     let argv = launch::argv(&spec);
-    let real = if p.b("real") {
+    let reused = p.b("real");
+    let real = if reused {
         write(link, &real_of(&p)?, &launch::command_line(&argv), true)?; // a shell left at its prompt
         p.t("real")
     } else {
         opened(&layout(link, "layout.tab", json!({ "cwd": p.at("cwd"), "name": p.at("label"), "argv": argv, "command": launch::command_line(&argv) }))?)?
     };
     reg.bind(id, &real);
-    if let Some(p) = reg.pane_mut(id) { p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null }); }
+    // A tab the window opened with its name (layout.tab) is one whose title the board marks; a shell it reused is not.
+    if let Some(p) = reg.pane_mut(id) { p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null }); p["named"] = json!(!reused); }
     Ok(json!({ "agent": agent_out(&reg.pane(id).cloned().unwrap_or_default()) }))
 }
+/// Names the tab of an agent the board opened (its Tern pane number) through the window half, which renames the tab it is in.
+pub fn name_tab(link: &Link, real: &str, name: &str) -> TernRes<Value> { link.request_for("layout.name", &json!({ "pane": real, "name": name }), layout_ms()) }
 /// Ends the agent with Ctrl+C and waits for Tern to say it left: gone only when it was seen to go.
 fn quit(link: &Link, req: &Value) -> TernRes<Value> {
     let id = req.s("pane_id");

@@ -310,6 +310,14 @@ local function lay_out(op, p, cx)
 			end
 		end
 		return pane
+	elseif op == "layout.name" then
+		-- The board marks an agent's tab by its task's state: the tab of the pane is renamed, and nothing else is touched.
+		local tab = cx.session:tab_of(tonumber(p.pane))
+		if not tab then
+			error("Tern has no tab for pane " .. tostring(p.pane))
+		end
+		cx.layout:name_tab(tab, p.name)
+		return tonumber(p.pane)
 	elseif op == "layout.split" then
 		local pane = cx.layout:split(tonumber(p.pane), p.dir or "right", { cwd = p.cwd }, { focus = false })
 		if not pane then
