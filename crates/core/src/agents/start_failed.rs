@@ -40,6 +40,10 @@ pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
     if said.contains("tern program was not found") { return why("Tern was not found".into(), format!("Install Tern so that `tern` runs here, then {again}.")); }
     // Tern's own word that the terminal was not at its prompt is why: a "not found" line on it is from before.
     let not_at_prompt = said.contains("pane_busy") || said.contains("not an available shell") || said.contains("not at its shell prompt");
+    // Installing a program the board cannot start yet does not let it start: the remedy is the role's omp setting.
+    if !s.kind.is_empty() && !super::adapter::ready(s.kind) {
+        return why(format!("{k} cannot be started by the board yet"), format!("Set {} to omp, or choose another program the board can start, then {again}.", s.setting));
+    }
     if !s.kind.is_empty() && (!installed(s.kind) || (!not_at_prompt && missing_here(super::kinds::program(s.kind), screen))) {
         return why(format!("{k} is not installed here"), format!("Install {k} so that `{}` runs in a terminal here, or choose another program ({}), then {again}.", super::kinds::program(k), s.setting));
     }

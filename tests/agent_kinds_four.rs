@@ -348,3 +348,52 @@ fn set_and_doctor_say_a_role_on_a_kind_the_board_cannot_start_yet_is_not_run() {
     assert!(found.iter().any(|f| f.problem && f.what.contains("reviewer.agent") && f.what.contains("the board cannot start claude yet")), "{:?}", found.iter().map(|f| f.what.clone()).collect::<Vec<_>>());
     assert!(found.iter().all(|f| f.what != "The agent, model and effort settings are valid"), "a refused start is not valid");
 }
+
+#[test]
+fn a_worker_queued_on_omp_is_refused_before_a_workspace_once_its_setting_is_a_kind_the_board_cannot_start() {
+    // The task takes omp (the setting it read at delegate) and its job has not run yet; the setting changes before it does.
+    let w = world_with(Opts { repo: true, ..Default::default() });
+    let id = w.add("Queued on omp");
+    delegate(&id);
+    assert_eq!(tw_flow::store::tasks::get(&id).unwrap().s("agent"), "omp");
+    taken("worker.agent", "claude");
+    let t = settle(&id);
+    assert!(t.at("failure").to_string().contains("cannot start claude yet"), "{}", t.at("failure"));
+    assert!(t.at("failure").t("next").contains("Set worker.agent to omp"), "the remedy is for claude, not omp: {}", t.at("failure"));
+    assert!(calls(&w).iter().all(|c| !c.starts_with("workspace.create")), "no workspace before the refusal: {:?}", calls(&w));
+    assert!(calls(&w).iter().all(|c| !c.starts_with("agent start")), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_worker_on_a_kind_that_is_neither_installed_nor_startable_is_not_told_to_install_it() {
+    let w = world();
+    not_installed("claude");
+    let id = w.add("On an uninstalled claude");
+    tw_flow::store::tasks::patch(&id, |t| { t.put("settings", json!({ "worker.agent": "claude" })); }).unwrap();
+    delegate(&id);
+    let t = settle(&id);
+    let f = t.at("failure").to_string();
+    assert!(f.contains("Set worker.agent to omp"), "{f}");
+    assert!(!f.contains("Install claude"), "installing does not make claude startable: {f}");
+}
+
+#[test]
+fn asking_for_a_new_coordinator_on_a_kind_the_board_cannot_start_keeps_the_running_one() {
+    let w = world_with(Opts { repo: true, settings: json!({ "coordinator.agent": "omp", "review.when": "never" }), ..Default::default() });
+    let home = w.base.join("home-coord-new");
+    std::fs::create_dir_all(&home).unwrap();
+    unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", &home); std::env::remove_var(tw_flow::coordinator::requests::ENV); }
+    let so = w.socket.clone();
+    let _ = tw_flow::coordinator::requests::send(&w.root, "say hi", false, "", &so);
+    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the omp coordinator is running");
+    let before = calls(&w).len();
+    let pick = tw_flow::json::obj(json!({ "kind": "claude", "model": "", "effort": "", "access": "full" }));
+    let _ = tw_flow::coordinator::requests::fresh(Some(pick), &so);
+    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    let look = tw_flow::coordinator::look::look(&so);
+    assert!(look.error.contains("cannot start claude yet"), "{}", look.error);
+    assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the running coordinator keeps its pane");
+    let after = calls(&w)[before..].to_vec();
+    assert!(after.iter().all(|c| !c.starts_with("pane.close") && !c.starts_with("workspace.close") && !c.starts_with("workspace.create") && !c.contains("tab")), "nothing closed or opened before the refusal: {after:?}");
+}

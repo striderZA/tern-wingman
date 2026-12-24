@@ -64,15 +64,17 @@ pub fn active(co: impl Into<Co>, c: &Obj) -> Option<String> {
     if let Some(i) = &id { if i != c.s("session") { let (since_v, i2) = (c.at("since").clone(), i.clone()); let _ = change(co, |x| { if *x.at("since") != since_v || x.s("session") == i2 { return false; } x.put("session", i2.clone()); true }); } }
     id.or_else(|| c.so("session").map(String::from))
 }
+/// The program a Coordinator would run: the board must be able to start it, and it must be installed here.
+fn vet(k: &str, co: &Co) -> Res<()> {
+    start::ensure_startable(k)?;
+    if !installed::installed(k) { crate::fail!("\"{k}\" is not installed here, so it cannot be the {}.", co.name()); }
+    Ok(())
+}
 fn ensure(api: &Tern, co: &Co) -> Res<(Obj, bool)> {
     let mut c = get(co).unwrap_or_default();
     if c.b("run") { active(co, &c); c = get(co).unwrap_or_default(); }
     // The program it would run is checked before its tab opens or any rule file is written.
-    if let Some(run) = c.o("run").cloned().or_else(|| c.o("pick").cloned()).or_else(|| choice_of(co)) {
-        let k = run.t("kind");
-        start::ensure_startable(&k)?;
-        if !installed::installed(&k) { crate::fail!("\"{k}\" is not installed here, so it cannot be the {}.", co.name()); }
-    }
+    if let Some(run) = c.o("run").cloned().or_else(|| c.o("pick").cloned()).or_else(|| choice_of(co)) { vet(&run.t("kind"), co)?; }
     std::fs::create_dir_all(home(co))?;
     // Its standing rules are files in its folder, brought up to date before every message.
     let who = c.o("run").cloned().or_else(|| c.o("pick").cloned()).or_else(|| choice_of(co));
@@ -141,6 +143,12 @@ fn run_pump(co: &Co, taken: &mut HashSet<String>) -> Res<()> {
         let mut c = get(co).unwrap_or_default();
         if let Some(w) = c.o("want").cloned() {
             taken.insert(w.t("at"));
+            // A replacement the board cannot run is refused before the current one is closed: the request is dropped, and the
+            // running one keeps its pane and its conversation.
+            if w.s("what") == "new" {
+                let k = w.o("pick").cloned().or_else(|| choice_of(co)).map(|r| r.t("kind"));
+                if let Some(k) = k { if let Err(e) = vet(&k, co) { change(co, |c| { if c.at("want").at("at") == w.at("at") { c.put("want", Value::Null); } true })?; return Err(e); } }
+            }
             // Its conversation is known before its terminal goes: a restart reopens it.
             if w.s("what") != "open" { if c.b("run") { active(co, &c); c = get(co).unwrap_or(c); } close_place(&api, &c); }
             let _ = change(co, |c| {

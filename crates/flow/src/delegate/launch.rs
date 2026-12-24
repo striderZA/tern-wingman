@@ -109,9 +109,25 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
 /// a conversation that is reopened keeps its program, which is the one that holds it.
 pub fn agent_now(g: &mut Guard, t: Task) -> Res<Task> {
     if t.b("startedAgentAt") && resumable(&t) { return Ok(t); }
-    let k = agent_of(&if t.b("on") { t.t("on") } else { setting_text("worker.agent", Some(&t)) }).kind;
-    if !k.is_empty() && k != t.s("agent") { return g.set(|t| { t.put("agent", k.clone()); t.put("app", k.clone()); t.put("session", Value::Null); t.put("transcript", Value::Null); }); }
+    let k = kind_now(&t);
+    if !k.is_empty() && k != t.s("agent") { return take_kind(g, t, &k); }
     Ok(t)
+}
+/// Writes the kind a worker runs as onto the task, then refuses it if the board cannot start it. The task then carries
+/// the kind its failure is written for. A kind the task already has is only checked.
+pub fn take_kind(g: &mut Guard, t: Task, k: &str) -> Res<Task> {
+    let t = if k != t.s("agent") {
+        let kk = k.to_string();
+        g.set(|t| { t.put("agent", kk.clone()); t.put("app", kk.clone()); t.put("session", Value::Null); t.put("transcript", Value::Null); })?
+    } else { t };
+    crate::agents::start::ensure_startable(k)?;
+    Ok(t)
+}
+/// The program the worker would run right now: the one a reopened conversation holds, else `worker.agent` as it reads
+/// now (empty when the setting is empty, which keeps the task's own).
+pub fn kind_now(t: &Task) -> String {
+    if t.b("startedAgentAt") && resumable(t) { return t.t("agent"); }
+    agent_of(&if t.b("on") { t.t("on") } else { setting_text("worker.agent", Some(t)) }).kind
 }
 /// It resumes the conversation whose id the board chose (or learned) at launch, when the program still has it. A
 /// program whose files the board does not read is taken at its word: the id Tern's integration reported, or the one
