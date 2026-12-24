@@ -10,9 +10,11 @@ local BOX = "rows"
 
 local view = nil
 local ui_ref = nil
--- A key of the sidebar's own moved the cursor: the row it moves to takes the focus when the model names it. (A command does
--- not: it leaves the focus where it is.)
-local want_focus = false
+-- Where the focus is: `inside` while a row has it, and `focus_row` names that row. A cursor move while the focus is inside the
+-- sidebar (a key, or a command from a chord) moves the focus to the cursor's row too, so the focus ring and the cursor agree.
+-- A cursor move from outside the sidebar leaves the focus where it is.
+local inside = false
+local focus_row = nil
 -- The rows of the model as they show, by their place: a click handler reads the row that is there when it runs.
 local shown = {}
 local shown_cursor = nil
@@ -28,7 +30,16 @@ local function row_on(i)
 		focusin = function()
 			local row = shown[i]
 			if row then
+				inside = true
+				focus_row = row.id
 				ui_ref.send(full_key(i), "focused", row.id)
+			end
+		end,
+		focusout = function()
+			local row = shown[i]
+			if row and focus_row == row.id then
+				focus_row = nil
+				inside = false
 			end
 		end,
 		click = function()
@@ -76,23 +87,35 @@ local function apply(ui, model)
 	ui_ref = ui
 	shown = model.rows or {}
 	render(ui, model)
+	-- A row that left the model (a fold, a task gone) takes the focus with it. Its focusout may not arrive, so forget it here.
+	if focus_row then
+		local present = false
+		for _, r in ipairs(shown) do
+			if r.id == focus_row then
+				present = true
+			end
+		end
+		if not present then
+			focus_row = nil
+			inside = false
+		end
+	end
 	if model.cursor ~= shown_cursor and not model.empty then
 		shown_cursor = model.cursor
 		for i, r in ipairs(shown) do
 			if r.id == model.cursor then
 				ui.scroll_into_view(full_key(i), "nearest")
-				if want_focus then
+				if inside and focus_row ~= r.id then
+					focus_row = r.id
 					ui.focus(full_key(i))
 				end
 			end
 		end
 	end
-	-- The window half answers each key with a model, so the first model after a key is its answer: the request ends there.
-	want_focus = false
 end
 
--- The sidebar's own keys, claimed while focus is inside it (a mount cannot take focus from outside, so the commands are the
--- way in; these are for when focus is there already).
+-- The sidebar's own keys, claimed while focus is inside it. Focus enters the sidebar from Tern's own fields (a Tab from the
+-- "Filter tabs" field reaches the rows), and the commands and chords move the cursor, so the keys work from there.
 local function bind_keys(ui)
 	local bindings = {
 		{ "down", "next", "Next row" },
@@ -117,7 +140,6 @@ return {
 	end,
 	event = function(ui, ev)
 		if ev.ev == "shortcut" then
-			want_focus = true
 			ui.send(BOX, "key", ev.value)
 		end
 		if view then
