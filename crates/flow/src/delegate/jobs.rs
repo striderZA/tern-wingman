@@ -66,6 +66,11 @@ pub fn delegate_job(id: &str) {
     release(id, false);
 }
 fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
+    // A worker the board cannot start is refused before a workspace, a worktree or a pane is made. It is the program
+    // the worker would run now (worker.agent as it reads now), not the one it was queued with.
+    let live = super::launch::kind_now(&t);
+    let live = if live.is_empty() { t.t("agent") } else { live };
+    t = super::launch::take_kind(g, t, &live)?;
     let api = flow::task::h(&t);
     let root = folder_of(t.s("id"));
     let label = crate::names::space_label(&t);

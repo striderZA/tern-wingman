@@ -150,6 +150,8 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
 }
 /// The tab opens here, running the agent's launch. An agent that is already there is never started twice.
 fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
+    let kind = req.s("kind");
+    if let Err(e) = crate::agents::start::ensure_startable(kind) { return Err(err("adapter_not_ready", e.msg)); }
     let id = req.s("pane_id");
     let p = pane_of(reg, id)?;
     if p.at("agent").is_object() { return Err(err("agent_running", format!("pane {id} already has its agent {}: end it first", p.at("agent").s("name")))); }

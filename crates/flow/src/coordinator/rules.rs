@@ -22,7 +22,7 @@ pub fn rules(cmd: &str) -> String { rules_of(&Co::top(""), cmd) }
 pub fn rules_of(co: &Co, cmd: &str) -> String {
     let words = text(&lookup("coordinator.instructions", &Scope::coord(Coord::of(&co.settings_key())), &yours()).map(|f| f.value).unwrap_or_default());
     let (delegate, enter, title_rule, home) = (key_name("delegate"), key_name("enter"), TITLE_RULE, user_home().display().to_string());
-    let agents = crate::agents::kinds::KIND_NAMES.join(", ");
+    let agents = crate::agents::kinds::all().map(|k| k.name).filter(|n| crate::agents::adapter::ready(n)).collect::<Vec<_>>().join(", ");
     let (intro, where_rule, folder_rule) = super::rules_place::place_rules(co, &home);
     let me = match &co.level { Level::Top => String::new(), Level::Project(r) => format!(" --project {r}") };
     let body = format!("{intro} You are an ordinary agent in a long-lived chat: you have all your tools, you may answer questions, look things up, ask the human something when you need to, and do what they ask of you. What the human types in the box at the bottom of the board reaches you word for word; the only thing ever added is one line in square brackets under their words when they sent them with {delegate} (see below). The human sees your last message in the chat at the bottom of the board, so answer briefly and lead with the result.

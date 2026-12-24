@@ -128,9 +128,11 @@ pub const BASE: Kind = Kind {
     resume: &[], session: &[], fresh: &[], standing: &[], integration: "", needs_integration: false, login: None, cannot: &[], checked: "",
 };
 mod omp;
+mod own;
+mod opencode;
 
-/// Every program, in the order they are named.
-pub fn all() -> impl Iterator<Item = &'static Kind> { omp::KINDS.iter() }
+/// Every program, in the order they are named: omp (the default) first, then the others.
+pub fn all() -> impl Iterator<Item = &'static Kind> { omp::KINDS.iter().chain(own::KINDS.iter()).chain(opencode::KINDS.iter()) }
 /// The programs' names, as a setting gives them.
 pub static KIND_NAMES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| all().map(|k| k.name).collect());
 pub fn kind(name: &str) -> Option<&'static Kind> { all().find(|k| k.name == name) }

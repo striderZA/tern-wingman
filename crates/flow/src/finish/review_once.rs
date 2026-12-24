@@ -26,6 +26,12 @@ pub struct Plan { pub brief: Box<dyn Fn(&Obj, &Path) -> String> }
 fn sleep(ms: i64) { std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64)); }
 #[allow(clippy::too_many_arguments)]
 pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, to_land: bool, ch: &Obj, check: &str, plan: Option<&Plan>) -> Res<Reviewed> {
+    // A reviewer the board cannot start is refused before anything changes, and never reviewed on another program: not
+    // even the working agent's, which the fallback below would take when the reviewer's is not installed.
+    let pre = get(id).unwrap_or_default();
+    let configured = agent_of(&if pre.b("reviewerOn") { pre.t("reviewerOn") } else { ch.t("reviewer.agent") }).kind;
+    start::ensure_startable(&configured)?;
+    if !installed::installed(&configured) && installed::installed(pre.s("agent")) { start::ensure_startable(pre.s("agent"))?; }
     let mut t = g.set(|t| {
         t.put("msg", if plan.is_some() { "The reviewer checks the plan" } else { "Under review" });
         t.put("stage", "reviewing"); t.put("watch", Value::Null); t.put("waiting", Value::Null); t.put("reviewAt", now());

@@ -121,3 +121,7 @@ pub fn hook_args(kind: &str, h: &Hook) -> Res<Option<Vec<String>>> {
     Ok(Some(vec!["-e".into(), file.display().to_string()]))
 }
 pub fn has_hook(kind: &str) -> bool { kind == "omp" }
+/// Whether the board can start a kind and follow its turns: its turn-end hook, conversation reader and reopen are written
+/// for omp only. A kind that is not ready is still a valid setting (kinds.rs); a task that would start it is refused
+/// (tern/ops.rs `start`), never started as omp instead.
+pub fn ready(kind: &str) -> bool { kind == "omp" }

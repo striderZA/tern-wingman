@@ -24,9 +24,21 @@ pub fn access_args(k: &str, access: &str) -> Res<Vec<String>> {
 }
 #[derive(Default, Clone)]
 pub struct StartOpts { pub model: String, pub effort: String, pub access: String, pub resume: String, pub session: String, pub extra: Vec<String>, pub folder: std::path::PathBuf }
-/// The arguments a worker, a reviewer or the Coordinator of this kind is started with. `resume` reopens a known
-/// conversation; `session` names a new one; `extra` are the hook and standing-rule arguments; `folder` is where it starts.
+/// A role's kind the board cannot start yet is refused with the reason. Every flow calls this before it opens a tab,
+/// a workspace or a pane, or writes a file, so a refused role changes nothing and is never run on another program.
+/// An empty kind (no program for the role) is not refused here.
+pub fn ensure_startable(k: &str) -> Res<()> {
+    if k.is_empty() || super::adapter::ready(k) { return Ok(()); }
+    crate::fail!("Set the role to omp: the board cannot start {k} yet (its turn-end hook, conversation reader and reopen are not ported).");
+}
+/// The arguments a worker, a reviewer or the Coordinator of this kind is started with (after ensure_startable).
 pub fn start_args(k: &str, o: &StartOpts) -> Res<Vec<String>> {
+    ensure_startable(k)?;
+    flag_args(k, o)
+}
+/// The arguments a start of this kind is given, without the readiness check (start_args makes it): `resume` reopens a
+/// known conversation; `session` names a new one; `extra` are the hook and standing-rule arguments; `folder` is where it starts.
+pub fn flag_args(k: &str, o: &StartOpts) -> Res<Vec<String>> {
     let mut out: Vec<String> = kind(k).map(|a| super::kinds::fill(a.lead, "")).unwrap_or_default();
     if !o.resume.is_empty() { out.extend(resume_args(k, &o.resume)); }
     if o.resume.is_empty() { out.extend(session_args(k, &o.session)); out.extend(fresh_args(k)); }
