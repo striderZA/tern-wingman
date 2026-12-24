@@ -135,6 +135,19 @@ fn a_pane_tern_restored_is_the_same_pane_of_the_board_and_starts_no_second_agent
     assert_eq!(asked.iter().filter(|(o, _)| o == "layout.tab").count(), 1, "one tab was ever opened");
     assert_eq!(asked.last().unwrap().1.at("pane").as_str(), Some("77"));
 }
+/// Whether the board marks the tab of a pane (`named`), as the registry keeps it; None when the pane is not the board's.
+fn named_of(pane: &str) -> Option<bool> { tw_core::tern::reg::Reg::load().pane(pane).map(|p| p.b("named")) }
+#[test]
+fn a_tab_the_window_named_stays_named_when_its_agent_restarts_in_it() {
+    let w = world();
+    let h = fake();
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    assert_eq!(named_of(&pane), Some(true), "the window opened the tab with the board's name");
+    assert_eq!(ops::signal("agent_state", &json!({ "pane": real, "new": "exited" })), Some(pane.clone()));
+    ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": pane, "args": ["--session-id", "s-1", "--auto-approve"] })).unwrap();
+    assert_eq!(named_of(&pane), Some(true), "a restart writes into the same tab, which keeps its mark");
+    assert_eq!(h.asked.lock().unwrap().iter().filter(|(o, _)| o == "layout.tab").count(), 1, "one tab was ever opened");
+}
 /// A stub for the Tern command line, in the world's own folder: it logs its arguments and prints a pane.
 fn stub(w: &World) -> std::path::PathBuf {
     let log = w.base.join("tern-argv.log");
@@ -165,7 +178,8 @@ fn with_no_window_the_tab_opens_through_the_tern_command_line_and_never_the_real
     let argv = std::fs::read_to_string(w.base.join("tern-argv.log")).unwrap();
     assert!(argv.contains("new tab --json --cwd") && argv.contains("-- ") && argv.contains("-- omp"), "{argv}");
     assert_eq!(ops_of(&h), vec!["layout.tab", "layout.tab"], "the window was asked first, each time");
-    assert_eq!(ops::signal("agent_state", &json!({ "pane": "55", "new": "working" })), Some(pane), "the pane the command line opened is the board's");
+    assert_eq!(ops::signal("agent_state", &json!({ "pane": "55", "new": "working" })), Some(pane.clone()), "the pane the command line opened is the board's");
+    assert_eq!(named_of(&pane), Some(false), "the command line names no tab, so the board does not mark it");
 }
 
 #[test]

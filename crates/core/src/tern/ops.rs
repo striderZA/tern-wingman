@@ -42,12 +42,14 @@ fn agent_out(p: &Value) -> Value {
 fn agent_pane(reg: &Reg, target: &str) -> Option<Value> { reg.panes().into_iter().find(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) }
 fn opened(r: &Value) -> TernRes<String> { let p = r.t("pane"); if p.is_empty() { Err(err("plugin_error", "the plugin opened no pane")) } else { Ok(p) } }
 
-fn layout(link: &Link, op: &str, params: Value) -> TernRes<Value> {
+fn layout(link: &Link, op: &str, params: Value) -> TernRes<Value> { layout_from(link, op, params).map(|(v, _)| v) }
+/// A layout op's reply, and whether a window answered it (false: the Tern command line did, which names no tab).
+fn layout_from(link: &Link, op: &str, params: Value) -> TernRes<(Value, bool)> {
     match link.request_for(op, &params, layout_ms()) {
         // The host said, before it asked any window, that none is there: the rare case the CLI is for. A timeout is not
         // that: the window may have opened the tab after all, and a second tab would run the agent twice.
-        Err(e) if e.code == "no_window" => fallback::layout(op, &params).map_err(|f| err(&f.code, format!("{}; and the Tern command line: {}", e.message, f.message))),
-        r => r,
+        Err(e) if e.code == "no_window" => fallback::layout(op, &params).map(|v| (v, false)).map_err(|f| err(&f.code, format!("{}; and the Tern command line: {}", e.message, f.message))),
+        r => r.map(|v| (v, true)),
     }
 }
 fn write(link: &Link, real: &str, text: &str, submit: bool) -> TernRes<Value> { link.request("pane.write", &json!({ "pane": real, "text": text, "submit": submit })) }
@@ -162,16 +164,27 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
     launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
     let argv = launch::argv(&spec);
-    let real = if p.b("real") {
+    let reused = p.b("real");
+    // A tab the window opened with the board's name (layout.tab) is one whose title the board marks. A tab reused on a restart
+    // keeps what it was (its mark stays, and a shell is not named), so `named` is set only when the tab is opened here.
+    let mut named = None;
+    let real = if reused {
         write(link, &real_of(&p)?, &launch::command_line(&argv), true)?; // a shell left at its prompt
         p.t("real")
     } else {
-        opened(&layout(link, "layout.tab", json!({ "cwd": p.at("cwd"), "name": p.at("label"), "argv": argv, "command": launch::command_line(&argv) }))?)?
+        let (v, from_window) = layout_from(link, "layout.tab", json!({ "cwd": p.at("cwd"), "name": p.at("label"), "argv": argv, "command": launch::command_line(&argv) }))?;
+        named = Some(from_window && !p.s("label").is_empty());
+        opened(&v)?
     };
     reg.bind(id, &real);
-    if let Some(p) = reg.pane_mut(id) { p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null }); }
+    if let Some(p) = reg.pane_mut(id) {
+        p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null });
+        if let Some(n) = named { p["named"] = json!(n); }
+    }
     Ok(json!({ "agent": agent_out(&reg.pane(id).cloned().unwrap_or_default()) }))
 }
+/// Names the tab of an agent the board opened (its Tern pane number) through the window half, which renames the tab it is in.
+pub fn name_tab(link: &Link, real: &str, name: &str) -> TernRes<Value> { link.request_for("layout.name", &json!({ "pane": real, "name": name }), layout_ms()) }
 /// Ends the agent with Ctrl+C and waits for Tern to say it left: gone only when it was seen to go.
 fn quit(link: &Link, req: &Value) -> TernRes<Value> {
     let id = req.s("pane_id");
