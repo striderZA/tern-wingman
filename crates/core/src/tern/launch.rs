@@ -30,6 +30,19 @@ pub fn write_spec(s: &Spec) -> Result<(), String> {
     if !s.session.is_empty() && name_ok(&s.session) { write_private(&session_file(&s.session), v.to_string().as_bytes()).map_err(|e| e.msg)?; }
     Ok(())
 }
+/// Records the session a launch's program named only after it started (codex and opencode name theirs on the first turn).
+/// The launch must hold no session yet, the id must not be held by another launch (its session file), and the launch's
+/// arguments become the kind's reopen line for that id, so a restore names it once. Nothing is written on a refusal.
+pub fn learn_session(name: &str, id: &str) -> Result<(), String> {
+    let mut s = read_spec(name).ok_or_else(|| format!("no launch named `{name}`"))?;
+    if !s.session.is_empty() { return Err(format!("`{name}` already names session {}", s.session)); }
+    if !name_ok(id) { return Err(format!("`{id}` is not a session id the board can record")); }
+    if session_file(id).exists() { return Err(format!("session {id} is already held by another launch")); }
+    let kind = crate::agents::kinds::kind_named(&s.program).map(|k| k.name).ok_or_else(|| format!("{} is not an agent kind", s.program))?;
+    s.args = crate::agents::session::reopen_line(kind, &s.args, id).ok_or_else(|| format!("{} cannot be reopened by session id as launched", s.program))?;
+    s.session = id.into();
+    write_spec(&s)
+}
 pub fn read_spec(name: &str) -> Option<Spec> {
     if !name_ok(name) { return None; }
     let o = read_obj(&spec_file(name))?;

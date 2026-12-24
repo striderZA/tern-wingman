@@ -97,7 +97,7 @@ fn codex_starts_unknown_and_is_restored_once_its_conversation_is_known() {
     assert!(refused.contains("nothing was started"), "{refused}");
     // Once codex has named its thread, the board records it, and a restore of that thread resumes it, once.
     let learned = launch_of("codex", StartOpts { resume: "t-1".into(), ..Default::default() });
-    let back = restore("tw-c-2", "codex", learned, "t-1", &["--resume", "C:/codex/t-1.jsonl"]).unwrap();
+    let back = restore("tw-c-2", "codex", learned, "t-1", &["--resume", "t-1"]).unwrap();
     assert_eq!(&back[..2], ["resume", "t-1"], "{back:?}");
     assert_eq!(count(&back, "resume"), 1, "one session, never two: {back:?}");
     assert!(!back.iter().any(|a| a.contains("jsonl")), "Tern's file is not codex's argument: {back:?}");
@@ -140,4 +140,61 @@ fn pi_restores_the_session_it_was_given_once() {
     let back = restore("tw-pi-1", "pi", first, &id, &["--resume", id.as_str()]).unwrap();
     assert_eq!(count(&back, "--session-id"), 1, "{back:?}");
     assert!(back.windows(2).any(|w| w == ["--session-id", id.as_str()]), "{back:?}");
+}
+
+#[test]
+fn codex_learns_its_session_after_start_and_a_restore_resumes_it_once() {
+    let _w = world();
+    launch::write_spec(&Spec { name: "tw-learn-1".into(), program: "codex".into(), args: launch_of("codex", StartOpts::default()), env: vec![], cwd: String::new(), session: String::new() }).unwrap();
+    launch::learn_session("tw-learn-1", "t-9").expect("the first id is learned");
+    let spec = launch::read_spec("tw-learn-1").unwrap();
+    assert_eq!(spec.session, "t-9");
+    assert_eq!(&spec.args[..2], ["resume", "t-9"], "the stored line reopens it: {:?}", spec.args);
+    assert!(launch::session_file("t-9").exists(), "the session is recorded under its id");
+    let back = plan(&spec, &s(&["--resume", "t-9"])).unwrap().args;
+    assert_eq!(count(&back, "resume"), 1, "{back:?}");
+    assert!(launch::learn_session("tw-learn-1", "t-10").unwrap_err().contains("already names"), "a second id is refused");
+}
+
+#[test]
+fn an_id_another_launch_holds_is_refused_and_nothing_is_written() {
+    let _w = world();
+    for n in ["tw-own-1", "tw-own-2"] {
+        launch::write_spec(&Spec { name: n.into(), program: "codex".into(), args: launch_of("codex", StartOpts::default()), env: vec![], cwd: String::new(), session: String::new() }).unwrap();
+    }
+    launch::learn_session("tw-own-1", "t-shared").unwrap();
+    let err = launch::learn_session("tw-own-2", "t-shared").unwrap_err();
+    assert!(err.contains("already held"), "{err}");
+    assert_eq!(launch::read_spec("tw-own-2").unwrap().session, "", "the refused launch names nothing");
+    assert_eq!(launch::read_spec("tw-own-1").unwrap().session, "t-shared", "the holder keeps its session");
+}
+
+#[test]
+fn a_launch_carrying_a_switch_a_reopen_must_not_have_is_not_reopened_by_id() {
+    assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--bg"]), "c-1").is_none());
+    assert!(reopen_line("opencode", &s(&["--session", "ses_1", "--continue"]), "ses_1").is_none());
+    assert!(reopen_line("codex", &s(&["resume", "t-1", "--last"]), "t-1").is_none());
+    assert!(reopen_line("pi", &s(&["--session-id", "p-1", "--background"]), "p-1").is_none());
+    assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--model", "x"]), "c-1").is_some(), "other switches are kept");
+}
+
+#[test]
+fn a_restore_names_exactly_the_session_the_launch_holds() {
+    let _w = world();
+    let claude = launch_of("claude", StartOpts { session: "c-1".into(), ..Default::default() });
+    let spec = Spec { name: "tw-exact-1".into(), program: "claude".into(), args: claude, env: vec![], cwd: String::new(), session: "c-1".into() };
+    assert!(plan(&spec, &s(&["--resume", "codex:c-1"])).is_err(), "an ACP handle is another conversation");
+    assert!(plan(&spec, &s(&["--resume", "not-c-1-this-session"])).is_err(), "a substring is another conversation");
+    assert!(plan(&spec, &s(&["--resume", "c-1"])).is_ok(), "the exact id restores");
+}
+
+#[test]
+fn a_restore_accepts_the_bare_id_or_its_own_kind_prefix_and_refuses_any_other_handle() {
+    let _w = world();
+    let claude = launch_of("claude", StartOpts { session: "c-1".into(), ..Default::default() });
+    let spec = Spec { name: "tw-token-1".into(), program: "claude".into(), args: claude, env: vec![], cwd: String::new(), session: "c-1".into() };
+    assert!(plan(&spec, &s(&["--resume", "claude:c-1"])).is_ok(), "the kind's own ACP handle restores");
+    assert!(plan(&spec, &s(&["--resume", "codex:c-1"])).is_err(), "another agent's handle is refused");
+    assert!(plan(&spec, &s(&["--resume", "claude:c-1:extra"])).is_err(), "a longer handle is refused");
+    assert!(plan(&spec, &s(&["--resume", "xclaude:c-1"])).is_err(), "a lookalike prefix is refused");
 }

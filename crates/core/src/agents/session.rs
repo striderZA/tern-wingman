@@ -4,8 +4,12 @@
 //! only the first word of a line. Nothing here starts a program or reads a file.
 //!
 //! A reopen is never given an empty id: an id the board does not know yet (codex, opencode) reopens nothing, because a
-//! bare `resume` or `--continue` would pick a conversation of its own choosing, and that may be another task's.
+//! bare `resume` or `--continue` would pick a conversation of its own choosing, and that may be another task's. A launch
+//! that carries a switch which would run another conversation or detach the pane (`NEVER`) is not reopened by id at all.
 use super::kinds::{fill, kind};
+
+/// Switches a reopen must never carry: each picks a conversation of its own choosing, or runs the agent detached.
+pub const NEVER: [&str; 5] = ["--continue", "-c", "--last", "--bg", "--background"];
 
 /// The flags that name a conversation in a kind's launch line: its `session` and `resume` rows with an id after them.
 fn flags(name: &str) -> Vec<&'static str> {
@@ -33,12 +37,14 @@ pub fn without_session(name: &str, args: &[String]) -> Vec<String> {
     }
     out
 }
+/// Whether a launch line carries a switch a reopen must never have (`NEVER`).
+pub fn conflicting(args: &[String]) -> bool { args.iter().any(|a| NEVER.contains(&a.as_str())) }
 /// The launch line that reopens `session`: the kind's resume arguments placed where start.rs places them (after its lead),
-/// the rest of the launch as it was, and no other session flag. None when the kind cannot be reopened by id or the id is
-/// not known yet.
+/// the rest of the launch as it was, and no other session flag. None when the kind cannot be reopened by id, the id is
+/// not known yet, or the launch carries a switch a reopen must never have.
 pub fn reopen_line(name: &str, args: &[String], session: &str) -> Option<Vec<String>> {
     let k = kind(name)?;
-    if session.is_empty() || k.resume.is_empty() { return None; }
+    if session.is_empty() || k.resume.is_empty() || conflicting(args) { return None; }
     let mut out = without_session(name, args);
     let at = k.lead.len().min(out.len());
     out.splice(at..at, fill(k.resume, session));

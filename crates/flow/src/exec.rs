@@ -20,14 +20,21 @@ pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
     };
     if extra[at] == "--fork" { return Err("a fork is not the task's agent: nothing was started".into()); }
     let session = extra.get(at + 1).cloned().unwrap_or_default();
-    if spec.session.is_empty() || !session.contains(&spec.session) { return Err(format!("Tern restores `{}`, which is not session {} of {}: nothing was started", if session.is_empty() { "?" } else { &session }, spec.session, spec.name)); }
-    // A kind that reopens by its session id gets its own line. omp, and a program that is no kind (its session flags are
-    // omp's, as before), keep their session flags out and Tern's flag in.
     let kind = crate::agents::kinds::kind_named(&spec.program).map(|k| k.name).unwrap_or("omp");
-    let by_id = crate::agents::session::reopen_line(kind, &spec.args, &spec.session).filter(|_| kind != "omp");
-    let args = match by_id {
-        Some(args) => args,
-        None => crate::agents::session::without_session(kind, &spec.args).into_iter().chain(extra.iter().cloned()).collect(),
+    // A kind that reopens by its session id gets its own line, and must name exactly the session the launch holds: a
+    // substring, a prefix (an ACP handle `agent:session`) or another id is some other conversation. omp, and a program
+    // that is no kind, keep the launch's session flags out and Tern's flag in, as before.
+    if kind == "omp" {
+        if spec.session.is_empty() || !session.contains(&spec.session) { return Err(format!("Tern restores `{}`, which is not session {} of {}: nothing was started", if session.is_empty() { "?" } else { &session }, spec.session, spec.name)); }
+        let args = crate::agents::session::without_session(kind, &spec.args).into_iter().chain(extra.iter().cloned()).collect();
+        return Ok(Plan { program: spec.program.clone(), args, relink: true });
+    }
+    // Tern names an ACP chat's session as `<agent>:<session>` (tern acp --resume), a bare id otherwise. Only the launch's
+    // own kind may prefix it: another agent's handle, or a substring, names another conversation.
+    let named = session == spec.session || session.strip_prefix(kind).and_then(|r| r.strip_prefix(':')) == Some(spec.session.as_str());
+    if spec.session.is_empty() || !named { return Err(format!("Tern restores `{}`, which is not session {} of {}: nothing was started", if session.is_empty() { "?" } else { &session }, spec.session, spec.name)); }
+    let Some(args) = crate::agents::session::reopen_line(kind, &spec.args, &spec.session) else {
+        return Err(format!("{} cannot be reopened by session id as launched: nothing was started", spec.program));
     };
     Ok(Plan { program: spec.program.clone(), args, relink: true })
 }
