@@ -3,8 +3,10 @@
 -- the agents (agent_state, agent_finished) and which pane has the focus.
 local focused = nil
 -- A report page is opened at its file address with this query: Tern lists the block's address with it, so a report block
--- opened before a restart is still found and closed, while blocks the user opened never carry it.
+-- is found by its address even when it lost its saved id. The blocks this window opened are also saved in tern.kv (their
+-- id and their report folder), so a block that navigated within its report is still found after a restart.
 local REPORT_MARK = "wingman-report=1"
+local REPORTS_KEY = "reports"
 
 local function dec(s)
 	return (string.gsub(s, "%%(%x%x)", function(h)
@@ -84,22 +86,41 @@ local function failure(err, res)
 	end
 	return type(e) == "table" and tostring(e.message or e) or tostring(e)
 end
--- Closes the report blocks in `blocks` (the ones carrying the mark) one after another, then calls `after` with the fresh
--- cx of the last answer. The user's own blocks never carry the mark, so they are left alone.
-local function close_reports(c, blocks, i, after)
+-- A block is a report of this window when it carries the mark, or when it is a block this window saved (same id) and its
+-- address is still in that report's folder. The user's own blocks match neither.
+local function is_report(b, saved)
+	if type(b) ~= "table" or type(b.url) ~= "string" then
+		return false
+	end
+	if string.find(b.url, REPORT_MARK, 1, true) then
+		return true
+	end
+	for _, s in ipairs(saved) do
+		if s.block == b.block and string.sub(b.url, 1, #s.folder) == s.folder then
+			return true
+		end
+	end
+	return false
+end
+-- Closes the report blocks in `blocks` one after another, then calls `after` with the fresh cx of the last answer.
+local function close_reports(c, blocks, saved, i, after)
 	if i > #blocks then
 		return after(c)
 	end
 	local b = blocks[i]
-	if type(b) ~= "table" or type(b.url) ~= "string" or not string.find(b.url, REPORT_MARK, 1, true) then
-		return close_reports(c, blocks, i + 1, after)
+	if not is_report(b, saved) then
+		return close_reports(c, blocks, saved, i + 1, after)
 	end
 	c.browser:call({ op = "close", block = b.block }):next(function(_, _, c2)
-		close_reports(c2, blocks, i + 1, after)
+		close_reports(c2, blocks, saved, i + 1, after)
 	end)
 end
--- Opens the report beside the board (a browser block takes only beside, below or over), then hands its block back, so
--- no script keeps driving it.
+-- The folder a report's address is in: a page navigated within it keeps this prefix.
+local function folder_of(url)
+	return string.match(url, "^(.*/)") or url
+end
+-- Opens the report beside the board (a browser block takes only beside, below or over), saves its id and folder, then
+-- hands its block back, so no script keeps driving it.
 local function open_page(c, p, done)
 	local url = p.url .. "?" .. REPORT_MARK
 	c.browser:call({ op = "open", url = url, owner = tonumber(p.pane), how = "beside", show = true }):next(function(res, err, c2)
@@ -111,30 +132,34 @@ local function open_page(c, p, done)
 		if not block then
 			return done(c2, true)
 		end
+		tern.kv.set(REPORTS_KEY, { { block = block, folder = folder_of(p.url) } })
 		c2.browser:call({ op = "release", block = block }):next(function(_, _, c3)
 			done(c3, true)
 		end)
 	end)
 end
--- Before an HTML report is shown, the report blocks Tern lists (this window's, restored ones included) are closed, so at
--- most one docks beside the board. A Markdown report takes a tab and leaves the blocks alone.
+-- Before a report is shown, the report blocks Tern lists (this window's, restored ones included) are closed, so at most
+-- one docks beside the board. A Markdown report takes a tab after that.
 local function show(p, cx, done)
-	if not p.html then
-		local ok, err = pcall(function()
-			cx:open(p.path, "tab")
-		end)
-		return done(cx, ok, (not ok) and tostring(err) or nil)
-	end
 	cx.browser:call({ op = "blocks" }):next(function(res, err, c)
 		local why = failure(err, res)
 		if why then
 			return done(c, false, why)
 		end
-		close_reports(c, (answer_of(res) or {}).blocks or {}, 1, function(c2)
-			open_page(c2, p, done)
+		local saved = tern.kv.get(REPORTS_KEY) or {}
+		close_reports(c, (answer_of(res) or {}).blocks or {}, saved, 1, function(c2)
+			if p.html then
+				return open_page(c2, p, done)
+			end
+			tern.kv.set(REPORTS_KEY, nil)
+			local ok, e = pcall(function()
+				c2:open(p.path, "tab")
+			end)
+			done(c2, ok, (not ok) and tostring(e) or nil)
 		end)
 	end)
 end
+
 tern.route.link(function(link, cx)
 	local show_id, show_payload = string.match(link.url, "^wingman://show%?id=(%d+)&p=(.*)$")
 	if show_id then
