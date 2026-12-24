@@ -1,0 +1,7 @@
+.wm-repo { margin-top: 8px; }
+.wm-repo-name { font-weight: 600; }
+.wm-task { padding-left: 10px; margin-top: 4px; }
+.wm-task-title { font-size: 0.95em; }
+.wm-agent { padding-left: 14px; font-size: 0.9em; opacity: 0.8; }
+.wm-open { cursor: pointer; }
+.wm-idle { opacity: 0.7; }

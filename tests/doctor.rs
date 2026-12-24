@@ -73,7 +73,7 @@ fn setup(w: &World) -> Setup {
     program_file(&binary);
     let home = w.base.join("tw-home");
     std::fs::create_dir_all(&dir).unwrap();
-    let want = plugin::Expected { files: vec![("plugin.toml".into(), TOML.into()), ("host.luau".into(), HOST.into()), ("window.luau".into(), "-- window\n".into())], binary: binary.clone(), home: home.clone(), protocol: 1 };
+    let want = plugin::Expected { files: vec![("plugin.toml".into(), TOML.into()), ("host.luau".into(), HOST.into()), ("window.luau".into(), "-- window\n".into()), ("sidebar.luau".into(), "-- side\n".into()), ("sidebar.css".into(), "".into())], binary: binary.clone(), home: home.clone(), protocol: 1 };
     for (n, t) in &want.files { std::fs::write(dir.join(n), t).unwrap(); }
     std::fs::write(dir.join("binary.txt"), binary.display().to_string()).unwrap();
     std::fs::write(dir.join("home.txt"), home.display().to_string()).unwrap();

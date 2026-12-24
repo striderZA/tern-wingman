@@ -209,3 +209,17 @@ fn the_bell_goes_to_the_plugin_as_a_line_for_the_block_s_pane() {
     let v: serde_json::Value = serde_json::from_str(&tw_core::tern::wire::bell_line("7")).unwrap();
     assert_eq!((v["t"].as_str(), v["pane"].as_str(), v["text"].as_str()), (Some("bell"), Some("7"), Some("A task needs you")));
 }
+#[test]
+fn the_repo_sidebar_is_sent_with_the_board_open_and_says_so_when_it_closes() {
+    let w = world();
+    let (mut p, h) = start(opts(false));
+    hello(&mut p);
+    p.send(json!({ "t": "open", "window": "", "cwd": w.root.display().to_string(), "cols": 120, "rows": 30, "pane": "7" }));
+    let open = p.until("sidebar", 10000).expect("the sidebar is sent once the board has its tasks");
+    assert_eq!((open["data"]["board"].as_bool(), open["data"]["repos"].is_array()), (Some(true), true), "{open}");
+    p.send(json!({ "t": "close", "pane": "7" }));
+    let closed = p.until("sidebar", 10000).expect("closing the board sends the sidebar again");
+    assert_eq!((closed["data"]["board"].as_bool(), closed["data"]["repos"].as_array().map(|a| a.len())), (Some(false), Some(0)), "{closed}");
+    p.close();
+    h.join().unwrap();
+}

@@ -18,13 +18,52 @@ local function tell(cx, data)
 	cx.hosts:send(nil, data):next(function() end)
 end
 
+-- The repo sidebar: a window mount of the bundle `side` (sidebar.luau) in Tern's sidebar slot. Its data is the host half's,
+-- asked for on each beat with the rev it has (the host answers with the data only when that rev moved). A click on a row
+-- focuses its pane and nothing else: the sidebar never opens, moves, renames or closes a session, tab or worktree.
+local SIDEBAR = "wingman-sidebar"
+local sidebar_mounted = false
+local sidebar_rev = nil
+
+-- The bundle forwards a row's click as the event `focus` with the row's pane number as its value.
+local function sidebar_event(ev)
+	if ev.ev == "focus" and ev.value then
+		local pane = tonumber(ev.value)
+		tern.timer(0, function(cx)
+			cx.layout:focus(pane)
+		end)
+	end
+end
+
+local function ensure_sidebar()
+	if sidebar_mounted then
+		return
+	end
+	sidebar_mounted = true
+	tern.ui.mount(SIDEBAR, { ui = "side", slot = "sidebar.panel", model = { board = false, repos = {} }, event = sidebar_event })
+end
+
+local function pull_sidebar(cx)
+	cx.hosts:send(nil, { op = "sidebar", rev = sidebar_rev }):next(function(res, err)
+		if err or type(res) ~= "table" or res.rev == nil or res.rev == sidebar_rev then
+			return
+		end
+		sidebar_rev = res.rev
+		tern.ui.update(SIDEBAR, res.data)
+	end)
+end
+
 -- Beats while the window is open, so the host knows one is there to lay out tabs (and answers no_window when none is).
 -- A timer callback gets a fresh cx; a cx is valid only during the call that received it, so none is kept for later.
 local function beat(cx)
 	tern.timer(2000, beat)
 	tell(cx, { op = "signal", name = "window", data = {} })
+	ensure_sidebar()
+	pull_sidebar(cx)
 end
-tern.on("window_start", beat)
+-- Started at load, not on window_start: a reload runs this again without window_start, and the beat is what mounts the
+-- sidebar and pulls its data.
+tern.timer(0, beat)
 
 tern.on("focus", function(ev, cx)
 	focused = ev.pane
