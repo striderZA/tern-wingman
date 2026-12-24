@@ -74,7 +74,9 @@ pub fn check(progs: &[Prog]) -> Vec<Found> {
         if !p.version.is_empty() && a.min_version != "0" && !at_least(&p.version, a.min_version) {
             out.push(Found::bad(format!("{k}{v} is older than {}, the oldest the board was checked on: its turn-end hook may not run", a.min_version), format!("Update {k}.")));
         }
-        match &p.sign {
+        // A login does not make a kind the board cannot start yet startable: the settings check says so instead.
+        let sign = if crate::agents::adapter::ready(k) { &p.sign } else { &Sign::In };
+        match sign {
             Sign::Out => out.push(Found::bad(format!("{k} is not signed in ({by})"), format!("Run `{}` in a terminal here.", a.login.as_ref().map(|l| l.how).unwrap_or(k)))),
             Sign::NoAnswer(why) => out.push(Found::bad(format!("Could not tell whether {k} is signed in: `{}`: {why}", status_line(k)), format!("Run `{}` in a terminal here to see why; if it says you are signed out, run `{}`.", status_line(k), a.login.as_ref().map(|l| l.how).unwrap_or(k)))),
             _ => {}

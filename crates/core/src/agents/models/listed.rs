@@ -69,7 +69,9 @@ pub fn listed(k: &str, fresh: bool) -> Listing {
         Ok(None) => return Listing::Unchecked,
         Err(_) => match run(program(k), a.models.list) { Ok(Some(out)) => read(a.models.read, &out), Ok(None) => return Listing::Unchecked, Err(why) => return Listing::Failed(why) },
     };
-    if names.taken.is_empty() { return Listing::Failed(format!("`{}` listed no models", list_command(k))); }
+    // A run that succeeded but listed nothing (pi signed out prints "No models available") says it cannot tell us the
+    // names: not a failure, and not kept, so the next try asks again.
+    if names.taken.is_empty() { return Listing::Unchecked; }
     let mut all = read_obj(&file()).unwrap_or_default();
     all.put(k, json!({ "at": now(), "taken": names.taken, "shown": names.shown, "signin": names.signin, "from": names.from }));
     let _ = write_json(&file(), &Value::Object(all));
@@ -106,9 +108,13 @@ pub fn read(how: Read, out: &str) -> Names {
             for m in v.arr("models") { if one_word(m.s("slug")) { add(m.s("slug"), m.s("visibility") != "hide", &mut n); } }
         }
         Read::Table => {
+            // Rows only after the `provider model` header: pi's "No models available. ..." text has no table, and its
+            // words must not read as a provider and a model.
+            let mut in_table = false;
             for l in out.lines() {
                 let cols: Vec<&str> = l.split_whitespace().collect();
-                if cols.len() < 2 || (cols[0] == "provider" && cols[1] == "model") { continue; }
+                if cols.len() >= 2 && cols[0] == "provider" && cols[1] == "model" { in_table = true; continue; }
+                if !in_table || cols.len() < 2 { continue; }
                 add(&format!("{}/{}", cols[0], cols[1]), true, &mut n);
                 if !cols[1].contains('/') { add(cols[1], false, &mut n); } // without its provider, where that cannot be misread
             }

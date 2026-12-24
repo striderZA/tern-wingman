@@ -10,7 +10,7 @@ use tw_flow::agents::access::{too_old, why_not as access_why_not};
 use tw_flow::agents::adapter;
 use tw_flow::agents::efforts::{self, Ask};
 use tw_flow::agents::kinds::{all, kind, program, EffortsRead, Read};
-use tw_flow::agents::models::listed::read;
+use tw_flow::agents::models::listed::{listed, read, Listing};
 use tw_flow::agents::models::server;
 use tw_flow::agents::start::{flag_args, start_args, StartOpts};
 use tw_flow::json::*;
@@ -147,6 +147,22 @@ fn each_program_s_own_list_is_read_in_its_own_format() {
     let p = read(Read::Table, PI);
     assert_eq!(p.taken, ["anthropic/claude-opus-5-5", "claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
     assert_eq!(p.shown, ["anthropic/claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"]);
+}
+
+#[test]
+fn pi_signed_out_says_no_models_and_lists_none_so_no_fabricated_name_is_taken() {
+    // The real text `pi --list-models` prints with exit 0 when no provider is signed in (pi 1.5.2).
+    let signed_out = "No models available. Use /login to log into a provider via OAuth or API key. See:\n  docs/providers.md\n  docs/models.md\n";
+    let p = read(Read::Table, signed_out);
+    assert!(p.taken.is_empty() && p.shown.is_empty(), "the words of that sentence are not a provider and a model: {:?}", p.taken);
+}
+
+#[test]
+fn a_pi_model_is_accepted_unchecked_when_the_program_lists_none() {
+    let _w = world();
+    // No kept list for pi: nothing it lists can be checked, so the name is not refused on its say-so.
+    taken("worker.agent", "pi/anthropic/claude-opus-5-5");
+    assert!(!matches!(listed("pi", false), Listing::Names(_)), "no list of names is kept for a signed-out pi");
 }
 
 #[test]
