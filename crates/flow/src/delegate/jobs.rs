@@ -66,6 +66,8 @@ pub fn delegate_job(id: &str) {
     release(id, false);
 }
 fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
+    // A worker the board cannot start is refused before a workspace, a worktree or a pane is made.
+    crate::agents::start::ensure_startable(&t.t("agent"))?;
     let api = flow::task::h(&t);
     let root = folder_of(t.s("id"));
     let label = crate::names::space_label(&t);

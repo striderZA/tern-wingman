@@ -89,7 +89,13 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let ch = work(Some(t));
     let who = start::role_of("reviewer", &|n| ch.at(n).clone());
     let (mut k, mut model, mut effort) = (who.kind.clone(), who.model.clone(), who.effort.clone());
-    if !installed::installed(&k) && passed.first().map(|p| installed::installed(p.s("agent"))).unwrap_or(false) { k = passed[0].t("agent"); model = String::new(); effort = String::new(); }
+    // A reviewer the board cannot start is refused before the picker's tab is made, and never run on another program:
+    // the fallback below (taken when the reviewer's program is not installed) must not hide it.
+    if let Err(e) = start::ensure_startable(&k) { return Ok(obj(json!({ "error": e.msg, "by": k }))); }
+    if !installed::installed(&k) && passed.first().map(|p| installed::installed(p.s("agent"))).unwrap_or(false) {
+        k = passed[0].t("agent"); model = String::new(); effort = String::new();
+        if let Err(e) = start::ensure_startable(&k) { return Ok(obj(json!({ "error": e.msg, "by": k }))); }
+    }
     let writes = is_research(t) && t.at("comparing").s("pick") == "reviewer";
     let brief = format!("{}\n\n{}{}", task_line_as(t, "reviewer", 0), compare_brief(t, &passed, writes), if who.instructions.is_empty() { String::new() } else { format!("\n\n{}", start::own_words(&who.instructions)) });
     let cwd = passed.first().map(|c| c.t("worktree")).filter(|w| !w.is_empty() && Path::new(w).exists()).map(PathBuf::from).unwrap_or_else(|| folder_of(t.s("id")));

@@ -67,7 +67,7 @@ pub fn check() -> Vec<Found> {
     for at in places() {
         for (name, n, from) in agents_at(&at) {
             let why = if kind(&n.kind).is_none() { Some(format!("no agent program \"{}\"", n.kind)) }
-                else { refusal(&name, &n.kind, !n.model.is_empty()).map(|w| w.trim_start_matches(&format!("{name}: ")).to_string()).or_else(|| crate::agents::models::why_not(&n.kind, &n.model)) };
+                else { refusal(&name, &n.kind, !n.model.is_empty()).map(|w| w.trim_start_matches(&format!("{name}: ")).to_string()).or_else(|| (!crate::agents::adapter::ready(&n.kind)).then(|| format!("the board cannot start {} yet", n.kind))).or_else(|| crate::agents::models::why_not(&n.kind, &n.model)) };
             let Some(why) = why else { continue };
             let fix = format!("Set it again: tern-wingman set {name} <program/model>{}  (or tern-wingman unset {name}{})", at.flag, at.flag);
             add(format!("{from}: {name}: {why}"), Found::bad(format!("{name}{}: {}", at.label, why.trim_end_matches('.')), fix), &mut out);

@@ -24,12 +24,16 @@ pub fn access_args(k: &str, access: &str) -> Res<Vec<String>> {
 }
 #[derive(Default, Clone)]
 pub struct StartOpts { pub model: String, pub effort: String, pub access: String, pub resume: String, pub session: String, pub extra: Vec<String>, pub folder: std::path::PathBuf }
-/// The arguments a worker, a reviewer or the Coordinator of this kind is started with. A kind the board cannot start yet
-/// is refused here, before a pane or an agent is opened (adapter::ready), so a task fails with the reason and nothing runs.
+/// A role's kind the board cannot start yet is refused with the reason. Every flow calls this before it opens a tab,
+/// a workspace or a pane, or writes a file, so a refused role changes nothing and is never run on another program.
+/// An empty kind (no program for the role) is not refused here.
+pub fn ensure_startable(k: &str) -> Res<()> {
+    if k.is_empty() || super::adapter::ready(k) { return Ok(()); }
+    crate::fail!("Set the role to omp: the board cannot start {k} yet (its turn-end hook, conversation reader and reopen are not ported).");
+}
+/// The arguments a worker, a reviewer or the Coordinator of this kind is started with (after ensure_startable).
 pub fn start_args(k: &str, o: &StartOpts) -> Res<Vec<String>> {
-    if !super::adapter::ready(k) {
-        crate::fail!("{k} is a valid agent program, but the board cannot start it yet: its turn-end hook, conversation reader and reopen are not ported (only omp is). Nothing was started; set the role to omp, or wait for the {k} adapter.");
-    }
+    ensure_startable(k)?;
     flag_args(k, o)
 }
 /// The arguments a start of this kind is given, without the readiness check (start_args makes it): `resume` reopens a

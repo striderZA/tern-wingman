@@ -77,15 +77,19 @@ pub fn listed(k: &str, fresh: bool) -> Listing {
 }
 /// The program's own command that lists its models, as typed.
 pub fn list_command(k: &str) -> String { std::iter::once(program(k)).chain(kind(k).map(|a| a.models.list).unwrap_or(&[]).iter().copied()).collect::<Vec<_>>().join(" ") }
+/// The time a program's list is given. opencode sets up its own database on its first run (12 to 25 s on the machine it
+/// was checked on): a list cut at 10 s fails on every try until someone runs it by hand, so it is given a minute.
+fn budget(prog: &str) -> u64 { if prog == "opencode" { 60_000 } else { RUN_MS } }
 /// What the program printed; None when it is not installed here; Err: why it gave nothing.
 pub fn run(prog: &str, args: &[&str]) -> Result<Option<String>, String> {
     let cmd = std::iter::once(prog).chain(args.iter().copied()).collect::<Vec<_>>().join(" ");
+    let ms = budget(prog);
     let child = match Command::new(prog).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("`{cmd}` could not be run: {e}")),
     };
-    let r = crate::proc::wait_with_timeout(child, RUN_MS).map_err(|_| format!("`{cmd}` gave no answer within {} seconds", RUN_MS / 1000))?;
+    let r = crate::proc::wait_with_timeout(child, ms).map_err(|_| format!("`{cmd}` gave no answer within {} seconds", ms / 1000))?;
     if r.status == 0 { return Ok(Some(r.stdout)); }
     let said = r.stderr.lines().chain(r.stdout.lines()).map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(200).collect::<String>();
     Err(format!("`{cmd}` failed (exit {}){}", r.status, if said.is_empty() { String::new() } else { format!(": {said}") }))

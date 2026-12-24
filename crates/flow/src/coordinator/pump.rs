@@ -67,6 +67,12 @@ pub fn active(co: impl Into<Co>, c: &Obj) -> Option<String> {
 fn ensure(api: &Tern, co: &Co) -> Res<(Obj, bool)> {
     let mut c = get(co).unwrap_or_default();
     if c.b("run") { active(co, &c); c = get(co).unwrap_or_default(); }
+    // The program it would run is checked before its tab opens or any rule file is written.
+    if let Some(run) = c.o("run").cloned().or_else(|| c.o("pick").cloned()).or_else(|| choice_of(co)) {
+        let k = run.t("kind");
+        start::ensure_startable(&k)?;
+        if !installed::installed(&k) { crate::fail!("\"{k}\" is not installed here, so it cannot be the {}.", co.name()); }
+    }
     std::fs::create_dir_all(home(co))?;
     // Its standing rules are files in its folder, brought up to date before every message.
     let who = c.o("run").cloned().or_else(|| c.o("pick").cloned()).or_else(|| choice_of(co));
@@ -82,7 +88,6 @@ fn ensure(api: &Tern, co: &Co) -> Res<(Obj, bool)> {
     // Its program is not running: start it. The same conversation when there was one and the program can reopen it.
     let run = match c.o("run").cloned().or_else(|| c.o("pick").cloned().map(|mut p| { p.put("oneOff", true); p })).or_else(|| choice_of(co)) { Some(r) => r, None => crate::fail!("{OFF_WORDS}") };
     let k = run.t("kind");
-    if !installed::installed(&k) { crate::fail!("\"{k}\" is not installed here, so it cannot be the {}.", co.name()); }
     let saved = !crate::agents::kinds::kind(&k).map(|a| a.reads_turn).unwrap_or(false) || adapter::transcript(&k, c.s("session"), &home(co)).is_some();
     let resume = if c.b("run") && c.b("session") && !adapter::resume_args(&k, "x").is_empty() && saved { Some(c.t("session")) } else { None };
     let session = if resume.is_none() { adapter::new_session(&k) } else { None };

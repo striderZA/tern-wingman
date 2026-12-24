@@ -109,7 +109,7 @@ fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_a
     for k in ["claude", "codex", "pi", "opencode"] {
         let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": k, "pane_id": "1", "args": [] })).unwrap_err();
         assert_eq!(e.code, "adapter_not_ready", "{k}");
-        assert!(e.message.contains(&format!("{k} is a valid agent program")) && e.message.contains("Nothing was started"), "{}", e.message);
+        assert!(e.message.starts_with(&format!("Set the role to omp: the board cannot start {k} yet")), "{}", e.message);
     }
     assert!(host.asked.lock().unwrap().is_empty(), "no tab was opened for any of them");
     // The same request for omp gets past the gate (it then fails on the pane it names, which is not there).
@@ -122,7 +122,7 @@ fn start_args_refuses_a_kind_the_board_cannot_start_before_anything_is_opened() 
     let _w = world();
     for k in ["claude", "codex", "pi", "opencode"] {
         let e = start_args(k, &StartOpts::default()).unwrap_err().msg;
-        assert!(e.starts_with(&format!("{k} is a valid agent program")) && e.contains("Nothing was started"), "{e}");
+        assert!(e.starts_with(&format!("Set the role to omp: the board cannot start {k} yet")), "{e}");
     }
     assert!(start_args("omp", &StartOpts::default()).is_ok(), "omp still starts");
 }
@@ -134,8 +134,9 @@ fn a_task_on_a_kind_the_board_cannot_start_fails_with_the_reason_and_no_agent_is
     tw_flow::store::tasks::patch(&id, |t| { t.put("settings", json!({ "worker.agent": "claude" })); }).unwrap();
     delegate(&id);
     let t = settle(&id);
-    assert!(t.at("failure").to_string().contains("claude is a valid agent program, but the board cannot start it yet"), "{}", t.at("failure"));
+    assert!(t.at("failure").to_string().contains("Set the role to omp: the board cannot start claude yet"), "{}", t.at("failure"));
     assert!(calls(&w).iter().all(|c| !c.starts_with("agent start")), "{:?}", calls(&w));
+    assert!(calls(&w).iter().all(|c| !c.starts_with("workspace.create")), "no workspace is made before the refusal: {:?}", calls(&w));
 }
 
 #[test]
@@ -285,4 +286,63 @@ fn a_claude_or_codex_older_than_its_auto_mode_is_refused_with_how_to_put_it_righ
     assert_eq!(args("claude", with_access("full")), ["--dangerously-skip-permissions"], "full does not care");
     version("codex", "0.1.0");
     assert!(refused_start("codex", "auto").contains("codex 0.1.0 has no auto mode"));
+}
+
+fn not_installed(k: &str) {
+    let f = tw_flow::store::files::data_dir().join("versions.json");
+    let mut all = tw_flow::store::files::read_json(&f).unwrap_or(json!({}));
+    all[k] = json!({ "v": "", "at": tw_flow::clock::now(), "found": false });
+    tw_flow::store::files::write_json(&f, &all).unwrap();
+}
+
+#[test]
+fn a_reviewer_the_board_cannot_start_is_refused_and_not_reviewed_on_omp_even_when_it_is_not_installed() {
+    let w = world_with(Opts { repo: true, settings: json!({ "reviewer.agent": "claude" }), ..Default::default() });
+    not_installed("claude");
+    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }] }));
+    let id = w.add("reviewed by claude");
+    delegate(&id);
+    let t = settle(&id);
+    assert_ne!(t.s("stage"), "approval", "a reviewer the board cannot start must not approve on omp");
+    assert!(t.at("fallbacks").at("reviewer").is_null(), "no fallback to omp: {}", t.at("fallbacks"));
+    assert!(t.at("failure").to_string().contains("Set the role to omp: the board cannot start claude yet"), "{}", t.at("failure"));
+    assert!(calls(&w).iter().all(|c| !(c.starts_with("agent start") && c.contains("--kind omp") && c.contains("-r "))), "{:?}", calls(&w));
+}
+
+#[test]
+fn a_coordinator_the_board_cannot_start_is_refused_before_its_tab_or_rule_files() {
+    let w = world_with(Opts { repo: true, settings: json!({ "coordinator.agent": "claude", "review.when": "never" }), ..Default::default() });
+    let home = w.base.join("home-coord");
+    std::fs::create_dir_all(&home).unwrap();
+    unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", &home); std::env::remove_var(tw_flow::coordinator::requests::ENV); }
+    let so = w.socket.clone();
+    let _ = tw_flow::coordinator::requests::send(&w.root, "build a login page", false, "", &so);
+    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    assert!(w.state().arr("panes").iter().all(|p| !p.at("agent").is_object()), "no agent was started");
+    assert_eq!(std::fs::read_dir(&home).map(|d| d.count()).unwrap_or(0), 0, "no rule file was written");
+    let reason = w.state().arr("calls").iter().map(text).collect::<Vec<_>>();
+    assert!(reason.iter().all(|c| !c.starts_with("tab") && !c.starts_with("workspace.create")), "{reason:?}");
+}
+
+#[test]
+fn a_comparison_whose_reviewer_the_board_cannot_start_is_refused_and_not_run_on_omp() {
+    let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself", "merge.pr": false, "reviewer.agent": "claude" }), ..Default::default() });
+    not_installed("claude");
+    w.script(json!({ "worker": [step(1), step(2)], "picker": [{ "comparison": { "pick": "b", "why": "B is smaller.", "attempts": [{ "letter": "A", "note": "Large." }, { "letter": "B", "note": "Small." }] } }] }));
+    let id = w.add("Council");
+    delegate_with(&id, json!({ "attempts.by": "omp, omp", "attempts.pick": "reviewer" }));
+    let t = settle_all(&id);
+    assert!(t.at("comparison").s("error").contains("Set the role to omp: the board cannot start claude yet"), "{}", t.at("comparison"));
+    assert!(t.at("picked").is_null(), "no attempt was picked by a reviewer on omp: {}", t.at("picked"));
+    assert!(calls(&w).iter().all(|c| !(c.starts_with("agent start") && c.contains("-pick "))), "{:?}", calls(&w));
+}
+
+#[test]
+fn set_and_doctor_say_a_role_on_a_kind_the_board_cannot_start_yet_is_not_run() {
+    let _w = world_with(Opts { repo: true, settings: json!({ "reviewer.agent": "claude" }), ..Default::default() });
+    let row = tw_flow::store::settings::show::rows(&tw_flow::store::settings::lookup::Scope::default()).into_iter().find(|r| r.name == "reviewer.agent").expect("reviewer.agent is shown");
+    assert_eq!(row.note, "the board cannot start claude yet: a task on it is refused; set omp to run it", "{}", row.note);
+    let found = tw_flow::doctor::settings::check();
+    assert!(found.iter().any(|f| f.problem && f.what.contains("reviewer.agent") && f.what.contains("the board cannot start claude yet")), "{:?}", found.iter().map(|f| f.what.clone()).collect::<Vec<_>>());
+    assert!(found.iter().all(|f| f.what != "The agent, model and effort settings are valid"), "a refused start is not valid");
 }
