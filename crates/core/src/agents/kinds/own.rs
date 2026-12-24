@@ -1,8 +1,7 @@
-//! Claude Code, Codex and pi: their kind rows as herdr-wingman had them (flags, models, efforts, access, sessions). Only
-//! the rows are here. Their turn-end hook, conversation reader, reopen and trust are not ported, so the board does not
-//! start them (adapter::ready): a setting that names one is valid, and a task that would start it is refused.
-//! The facts are herdr-wingman's, checked on claude 2.1.296 to 2.1.300, codex 0.153.4 to 0.162.1 and pi 1.1.0
-//! (herdr-wingman docs/checked-on-herdr.md). Not re-checked here.
+//! Claude Code, Codex and pi: kind rows carried from herdr-wingman (flags, models, efforts, access, sessions). Only the
+//! rows are here: their turn-end hook, conversation reader, reopen and trust are not ported, so the board does not start
+//! them (adapter::ready). A setting that names one is valid; a task that would start one is refused with the reason.
+//! What Tern checked is each row's `checked` text (flags and levels read from each CLI's own help or catalog).
 use super::{EffortsRead, Kind, Login, Models, Read, BASE, NO_MODELS};
 
 pub static KINDS: &[Kind] = &[
@@ -14,9 +13,9 @@ pub static KINDS: &[Kind] = &[
         // full names Claude Code 2.1.301 knows. `[1m]` after one asks for the long context. On a cloud or a gateway
         // of its own (models/listed.rs `own_provider`) its names are that provider's, and not checked.
         models: Models { aliases: &["default", "fable", "opus", "sonnet", "haiku", "opusplan"], known: CLAUDE_MODELS, suffix: &["[1m]"], example: "claude/claude-opus-5-5", ..NO_MODELS },
-        effort: &["--effort", "{}"], resume: &["--resume", "{}"], session: &["--session-id", "{}"], standing: &["--append-system-prompt-file", "{}"], integration: "claude",
+        effort: &["--effort", "{}"], resume: &["--resume", "{}"], session: &["--session-id", "{}"], standing: &["--append-system-prompt-file", "{}"],
         login: Some(Login { status: &["auth", "status"], how: "claude auth login" }),
-        checked: "herdr-wingman: flags, auto mode and model names on claude 2.1.296 to 2.1.300; not re-checked on Tern", ..BASE },
+        checked: "flags --resume, --session-id, --permission-mode, --dangerously-skip-permissions read from claude --help on 2.1.300 and 2.1.358; --effort levels read from the same help; model names from the table, not a list command; no start yet (adapter not ready)", ..BASE },
     // --no-daemon: a shared Codex background server of another version shows a restart dialog that the board reads as
     // idle, so a prompt would be typed into it. Each agent runs on its own instead. Codex before 0.156.0 has no shared
     // server and no such flag (HP-11).
@@ -25,16 +24,16 @@ pub static KINDS: &[Kind] = &[
         access_auto: Some((&["--approve-for-me", "--no-daemon"], "0.147.0")),
         fast: true, tokens: true, rules_file: Some("AGENTS.md"), since: &[("--no-daemon", "0.156.0")], reads_turn: true, model: &["-m", "{}"],
         models: Models { list: &["debug", "models"], read: Read::Catalog, server: &["app-server"], example: "codex/gpt-6.1-sol", ..NO_MODELS },
-        effort: &["-c", "model_reasoning_effort=\"{}\""], resume: &["resume", "{}"], integration: "codex",
+        effort: &["-c", "model_reasoning_effort=\"{}\""], resume: &["resume", "{}"],
         login: Some(Login { status: &["login", "status"], how: "codex login" }),
-        checked: "herdr-wingman: flags, catalog and app-server models on codex 0.153.4 to 0.162.1; not re-checked on Tern", ..BASE },
+        checked: "top-level codex --help on 0.162.1 and 0.180.0 names --no-daemon, --approve-for-me, -c and -m; model and effort lists read from `codex debug models --bundled` (0.162.1 and 0.180.0); the account list (app-server) needs a login, not run; no start yet (adapter not ready)", ..BASE },
     // pi never asks before running something: it has no `ask`.
     Kind { name: "pi", min_version: "1.1.0", efforts: &["off", "minimal", "low", "medium", "high", "xhigh", "max"], access_ask: None,
         tokens: true, rules_file: Some("AGENTS.md"), reads_turn: true, model: &["--model", "{}"], effort: &["--thinking", "{}"],
         // pi/<provider>/<model>; `:high` after it is a thinking level of its own.
         models: Models { list: &["--list-models"], read: Read::Table, suffix: &[":"], example: "pi/anthropic/claude-opus-5-5", ..NO_MODELS },
-        resume: &["--session-id", "{}"], session: &["--session-id", "{}"], standing: &["--append-system-prompt", "{}"], integration: "pi",
-        checked: "herdr-wingman: flags and model list on pi 1.1.0; pi 1.5.2 `--help` and `--list-models` seen on Windows (WNG-37); not re-checked on Tern", ..BASE },
+        resume: &["--session-id", "{}"], session: &["--session-id", "{}"], standing: &["--append-system-prompt", "{}"],
+        checked: "--model, --thinking, --session-id, --append-system-prompt read from pi --help on 1.5.2; --thinking levels from the same help; the model list (--list-models) is empty without a login and pi has no launchable .exe on Windows, so names are not checked here; no start yet (adapter not ready)", ..BASE },
 ];
 /// Claude Code's full model names, newest first; a new one is one more entry.
 const CLAUDE_MODELS: &[&str] = &[
