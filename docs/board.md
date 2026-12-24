@@ -4,21 +4,30 @@ The board is a Tern block drawn by `tern-wingman serve`, which the plugin runs. 
 
 ## Tern shortcuts
 
-The plugin adds three commands to Tern itself, in the command palette and on these chords (they work from any pane, not only in the board):
+The plugin adds eight commands to Tern itself, in the command palette and on these chords (they work from any pane, not only in the board):
 
 | Chord | Command | Does |
 |---|---|---|
 | `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder |
 | `Ctrl+Alt+A` | Approve the task of the focused agent | asks first, as `Ctrl+L` does, then approves the task whose agent tab is focused (not a one-key merge); "Focus a task's agent first" otherwise |
 | `Ctrl+Alt+K` | Go to the Wingman Coordinator | goes to the Coordinator's tab, starting it first when it is not running |
+| `Ctrl+Alt+N` | Go to the next task that needs you | moves the sidebar cursor to the most urgent task that needs you (a failed review or merge, then what waits for your yes, then a waiting agent) and focuses its agent's pane; again for the next one |
+| `Ctrl+Alt+M` | Next row in the Wingman sidebar | moves the sidebar's cursor down one row (repo, task, or agent) |
+| `Ctrl+Alt+H` | Previous row in the Wingman sidebar | moves the cursor up one row |
+| `Ctrl+Alt+O` | Fold or unfold the Wingman sidebar's repo | folds or unfolds the cursor's repo (on a task or agent, folds its repo) |
+| `Ctrl+Alt+I` | Open the Wingman sidebar's row | focuses the pane of the row under the cursor (an agent, or a task's agent) |
 
-`Ctrl+Alt+W` and `Ctrl+Alt+K` were checked on a real Tern; `Ctrl+Alt+A` was not run live. Tern's own presets bind some other chords (for example `Ctrl+Alt+C`), which is why these are used.
+`Ctrl+Alt+W`, `Ctrl+Alt+K` and `Ctrl+Alt+N` were checked on a real Tern (N with a bound pane). In an isolated Tern window, the five sidebar chords were pressed through the harness's key input as `Meta+Alt+<key>`: `M` moved the cursor and focus, `H` moved it back, `O` folded a repo (its heading text changed to `▸`), `I` focused the cursor row's pane, and `N` focused the bound pane of the top task. `Ctrl+Alt+<key>` sent to the harness does nothing. Real OS key presses could not be sent from the test session (no foreground window), so a physical keyboard was not used. `Ctrl+Alt+A` was not run live. Tern's own presets bind some other chords (for example `Ctrl+Alt+C`), which is why these are used.
 
 ## The repo sidebar
 
 The window half mounts a read-only sidebar in Tern's sidebar slot (`sidebar.panel`). It lists the board's live tasks as repo → task → worker and reviewer, from the same tasks as the board. Each task carries its Wingman status (working, needs approval, ready for review, failed review, review round), on a line of its own. Each worker or reviewer row is followed by its omp state (`omp working`, `omp waiting`, `omp idle`) on a line of its own: Tern's live state, kept apart from the Wingman status. A worker or reviewer whose tab is open is a row you click to focus its pane. A row whose tab is not open yet is plain, and its omp line says there is no live state. The sidebar only focuses; it never opens, moves, renames or closes a session, a tab or a worktree.
 
 It shows only with Tern's vertical tabs on (`"tabs": "Vertical"` in Tern's settings). With the default horizontal tabs, the sidebar slot is not shown and nothing mounts, so the panel is not visible at all; Wingman does not turn the setting on for you. Once shown, it stays on screen across tab switches (a window mount, not a pane).
+
+Keys. Five global commands drive the sidebar from anywhere (palette, or their chords): `Ctrl+Alt+M` next row, `Ctrl+Alt+H` previous row, `Ctrl+Alt+O` fold or unfold the cursor's repo, `Ctrl+Alt+I` open the cursor's row (focus its agent's pane), and `Ctrl+Alt+N` go to the next task that needs you (focus its pane). The cursor moves through the same rows the sidebar shows; a repo folded by a command stays folded while the window is open. Focus can enter the sidebar: Tab from Tern's "Filter tabs" field lands on its rows, and the row that takes the focus becomes the cursor. So the sidebar's own keys (`↑` `↓` move, `←` `→` fold or unfold, `Enter` open or fold, `n` the next task that needs you) act on the focused row, the same row a click on it acts on. While focus is in the sidebar, a cursor move from a chord moves the focus to the new row too; from a pane, the chord moves the cursor and leaves the focus in the pane. The chords were checked against Tern's defaults (no preset conflict is logged).
+
+Attention order. The projection gives each task an `attention` number: twice its Wingman rank (a failed review or a went-wrong merge is 4; ready for review, needs approval, behind main, a plan or a pick, or a reviewer that needs you is 3; anything else is 0), plus one when an open worker or reviewer waits for input. The jump goes to the highest number first, in the sidebar's order on a tie, and a task with 0 is never a jump. `focus` is the pane a jump focuses: the agent that waits on you first, else the first open agent; a task with no open tab has none, and the jump says so.
 
 The sidebar does not need the board open: with no board, serve reads this home's tasks itself on each tick, so it keeps listing them after the board closes.
 

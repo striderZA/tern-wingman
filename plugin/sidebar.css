@@ -1,11 +1,13 @@
-.wm-repo { margin-top: 8px; }
-.wm-repo-name { font-weight: 600; }
-.wm-task { padding-left: 10px; margin-top: 4px; }
+.wm-repo, .wm-task, .wm-agent { display: block; width: 100%; text-align: left; background: none; border: 0; font: inherit; color: inherit; padding: 0; }
+.wm-repo { margin-top: 8px; font-weight: 600; cursor: pointer; padding: 0; }
+.wm-task { padding: 0 0 0 10px; margin-top: 4px; }
 .wm-task-title { font-size: 0.95em; }
 .wm-wingman { padding-left: 10px; font-size: 0.85em; }
 .wm-st-failed-review, .wm-st-ready, .wm-st-wrong, .wm-st-behind { font-weight: 600; }
-.wm-agent { padding-left: 14px; font-size: 0.9em; opacity: 0.8; }
+.wm-agent { padding: 0 0 0 14px; font-size: 0.9em; opacity: 0.8; }
 .wm-open { cursor: pointer; }
 .wm-omp { padding-left: 24px; font-size: 0.8em; opacity: 0.7; }
 .wm-omp-none { font-style: italic; opacity: 0.5; }
 .wm-idle { opacity: 0.7; }
+.wm-cursor { outline: 1px solid currentColor; outline-offset: -1px; }
+.wm-hint { margin-top: 12px; font-size: 0.75em; opacity: 0.6; }

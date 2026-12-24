@@ -4,7 +4,7 @@
 //! to the plugin's window half, which lists it in Tern's sidebar and focuses a pane when it is clicked. Nothing here creates,
 //! moves, renames or closes a session, a tab or a worktree, and nothing here changes a task.
 use crate::json::*;
-use crate::shown::states::{failed_review, failure_for, in_review, reviewing, standing, who_stands};
+use crate::shown::states::{failed_review, failure_for, in_review, needs_you, reviewing, standing, who_stands};
 use crate::shown::queue::queued;
 use std::collections::BTreeMap;
 
@@ -18,47 +18,53 @@ pub fn omp_word(state: &str) -> Option<&'static str> {
     match state { "working" => Some("working"), "waiting_input" => Some("waiting"), "idle" => Some("idle"), _ => None }
 }
 
-/// A task's Wingman status: a key (the row's style) and the words that say it. The review and approval states come first,
-/// as the board's own list has them; then working; else the one list's standing (to do, done, asks you, ...).
-pub fn wingman(r: &Obj) -> (&'static str, String) {
-    if failed_review(r) { return ("failed-review", "failed review".into()); }
-    if in_review(r) { return ("ready", "ready for review".into()); }
-    if reviewing(r) && r.s("state") == "working" { return ("review", format!("review round {}", tw_core::store::reviews::review_round(r).max(1))); }
+/// A task's Wingman status: a key (the row's style), the words that say it, and how much it needs you (`rank`, 0 for none,
+/// higher first). A failure or a failed review needs you most; then what waits for your yes or your answer.
+pub fn wingman(r: &Obj) -> (&'static str, String, u8) {
+    if failed_review(r) { return ("failed-review", "failed review".into(), 4); }
+    if in_review(r) { return ("ready", "ready for review".into(), 3); }
+    if reviewing(r) && r.s("state") == "working" { return ("review", format!("review round {}", tw_core::store::reviews::review_round(r).max(1)), 0); }
     // A merge that failed, a branch behind main, or an error: the board's own words for it, never "needs approval".
     let (_, said) = who_stands(r);
-    if said == tw_core::status_words::words::WRONG { return ("wrong", said); }
-    if said == tw_core::status_words::words::BEHIND { return ("behind", said); }
-    if r.s("state") == "working" && !queued(r) { return ("working", "working".into()); }
+    if said == tw_core::status_words::words::WRONG { return ("wrong", said, 4); }
+    if said == tw_core::status_words::words::BEHIND { return ("behind", said, 3); }
+    if r.s("state") == "working" && !queued(r) { return ("working", "working".into(), 0); }
     // A permission the board asks for in a step of its own (pushing, merging): not a reviewer's or the plan's, nor a failure.
     let plain_ask = r.s("state") == "blocked" && r.s("kind") == "permission" && !reviewing(r) && !["plan", "pick"].contains(&r.s("stage")) && failure_for(r).is_none();
-    if plain_ask { return ("approval", "needs approval".into()); }
-    ("other", standing(r))
+    if plain_ask { return ("approval", "needs approval".into(), 3); }
+    ("other", standing(r), if needs_you(r) { 3 } else { 0 })
 }
 
 /// One agent of a task: the board's own pane id (`tp…`), its Tern pane number (null until it is open) and its live omp state.
-fn agent(stable: &str, live: &impl Fn(&str) -> Live) -> Value {
+/// `open` collects the agent's pane and whether its omp waits on you, for the task's focus and attention.
+fn agent(task: &mut Value, name: &str, stable: &str, live: &impl Fn(&str) -> Live, open: &mut Vec<(bool, String)>) {
+    if stable.is_empty() { return; }
     let l = live(stable);
-    json!({ "stable": stable, "pane": l.pane, "omp": l.omp })
+    if let Some(p) = &l.pane { open.push((l.omp == Some("waiting"), p.clone())); }
+    task[name] = json!({ "stable": stable, "pane": l.pane, "omp": l.omp });
 }
 
 /// The projection: the repos in name order, each with its live tasks in the board's order. `live` maps a board pane id to
 /// its Tern pane and live state. An archived task is left out, a task with no repo is kept under "".
+/// A task carries `attention`: twice its Wingman rank, plus one when an open agent of it waits on you, so the Wingman state
+/// decides the order and the native state only breaks a tie (0 when nothing needs you). `focus` is the Tern pane a jump to
+/// the task focuses: the agent that waits on you first, else the first one open (null when none is open).
 pub fn projection<'a>(items: impl IntoIterator<Item = &'a Obj>, live: impl Fn(&str) -> Live) -> Value {
     let mut repos: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     for r in items.into_iter().filter(|r| !r.b("archivedAt")) {
         let link = r.at("link");
-        let (key, text) = wingman(r);
+        let (key, text, rank) = wingman(r);
         let mut task = json!({
             "id": r.s("id"),
             "title": r.s("title"),
             "wingman": { "key": key, "text": text },
         });
-        if !link.s("pane").is_empty() {
-            task["worker"] = agent(link.s("pane"), &live);
-        }
-        if !link.at("reviewer").s("pane").is_empty() {
-            task["reviewer"] = agent(link.at("reviewer").s("pane"), &live);
-        }
+        let mut open = Vec::new();
+        agent(&mut task, "worker", link.s("pane"), &live, &mut open);
+        agent(&mut task, "reviewer", link.at("reviewer").s("pane"), &live, &mut open);
+        let waiting = open.iter().any(|(w, _)| *w);
+        task["attention"] = json!(rank * 2 + u8::from(waiting));
+        task["focus"] = json!(open.iter().find(|(w, _)| *w).or(open.first()).map(|(_, p)| p.clone()));
         repos.entry(r.s("repo").to_string()).or_default().push(task);
     }
     Value::Array(repos.into_iter().map(|(repo, tasks)| json!({ "repo": repo, "tasks": tasks })).collect())
@@ -126,7 +132,7 @@ mod tests {
 
     #[test]
     fn wingman_states_are_told_apart_by_the_board_s_own_fields() {
-        let w = |extra: Value| { let r = task("w/1", "alpha", json!({}), extra); wingman(&r) };
+        let w = |extra: Value| { let r = task("w/1", "alpha", json!({}), extra); let (k, t, _) = wingman(&r); (k, t) };
         assert_eq!(w(json!({ "state": "working", "stage": "working" })), ("working", "working".into()));
         assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "pushing" })), ("approval", "needs approval".into()));
         assert_eq!(w(json!({ "state": "blocked", "kind": "permission", "stage": "approval" })), ("ready", "ready for review".into()));
@@ -142,5 +148,56 @@ mod tests {
         assert_eq!(w(json!({ "state": "working", "stage": "queued" })), ("other", "waiting for a free slot".into()));
         assert_eq!(w(json!({ "state": "blocked", "stage": "plan" })), ("other", "plan ready".into()));
         assert_eq!(w(json!({ "state": "blocked", "stage": "pick" })), ("other", "pick one".into()));
+    }
+
+    #[test]
+    fn a_task_needs_you_by_its_wingman_state_first() {
+        let rank = |extra: Value| { let r = task("w/1", "alpha", json!({}), extra); wingman(&r).2 };
+        assert_eq!(rank(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "review": { "score": 2, "recommend": false } })), 4, "a failed review is the most urgent");
+        assert_eq!(rank(json!({ "state": "blocked", "kind": "permission", "stage": "approval", "mergeFailed": true })), 4);
+        assert_eq!(rank(json!({ "state": "blocked", "kind": "permission", "stage": "approval" })), 3, "ready for review waits for your yes");
+        assert_eq!(rank(json!({ "state": "blocked", "stage": "pick" })), 3);
+        assert_eq!(rank(json!({ "state": "working", "stage": "working" })), 0);
+        assert_eq!(rank(json!({ "state": "done", "stage": "done" })), 0);
+    }
+
+    #[test]
+    fn the_projection_orders_attention_by_wingman_state_then_a_waiting_agent_and_focuses_the_one_that_waits() {
+        // tp1: a working worker (open, omp working); tp3: an open worker waiting on you; tp4: an idle open worker.
+        let live = |p: &str| match p {
+            "tp1" => Live { pane: Some("7".into()), omp: Some("working") },
+            "tp3" => Live { pane: Some("9".into()), omp: Some("waiting") },
+            "tp4" => Live { pane: Some("11".into()), omp: Some("idle") },
+            _ => Live { pane: None, omp: None },
+        };
+        let items = vec![
+            task("a/1", "alpha", json!({ "pane": "tp1" }), json!({})),
+            task("a/2", "alpha", json!({ "pane": "tp3" }), json!({ "state": "blocked", "kind": "permission", "stage": "approval" })),
+            task("a/3", "alpha", json!({ "pane": "tp4", "reviewer": { "pane": "tp5" } }), json!({ "state": "working", "stage": "working" })),
+        ];
+        let p = projection(items.iter().map(|r| &**r), live);
+        let t = &p[0]["tasks"];
+        assert_eq!(t[0]["attention"], json!(0), "a working task nobody waits on needs nothing");
+        assert_eq!(t[0]["focus"], json!("7"));
+        assert_eq!(t[1]["attention"], json!(7), "ready for review (3 twice) plus a waiting worker (one)");
+        assert_eq!(t[1]["focus"], json!("9"), "the agent that waits on you is the one focused");
+        assert_eq!(t[2]["attention"], json!(0), "an idle worker is no attention");
+        assert_eq!(t[2]["focus"], json!("11"), "the first open agent is focused when none waits");
+        let none = projection(items[2..].iter().map(|r| &**r), |_| Live { pane: None, omp: None });
+        assert_eq!(none[0]["tasks"][0]["focus"], json!(null), "a task with no open tab has nothing to focus");
+    }
+
+    #[test]
+    fn a_waiting_agent_alone_makes_a_task_a_jump_target() {
+        // Wingman rank 0 (working), but its open worker waits on you: the native state alone is attention 1, and it is focused.
+        let live = |p: &str| match p {
+            "tp1" => Live { pane: Some("7".into()), omp: Some("waiting") },
+            _ => Live { pane: None, omp: None },
+        };
+        let items = vec![task("a/1", "alpha", json!({ "pane": "tp1" }), json!({ "state": "working", "stage": "working" }))];
+        let p = projection(items.iter().map(|r| &**r), live);
+        let t = &p[0]["tasks"][0];
+        assert_eq!(t["attention"], json!(1), "rank 0 twice is 0, plus one for the waiting agent");
+        assert_eq!(t["focus"], json!("7"), "the waiting agent's pane is what the jump focuses");
     }
 }

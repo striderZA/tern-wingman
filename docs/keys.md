@@ -60,4 +60,4 @@ In this build `tern-wingman set` and `show` do not report a pair that was left o
 | `allDone` | `alt+d` | show or hide done tasks | yes |
 | `open` | `alt+o` | go into the row's agent tab | yes |
 
-The Tern-level shortcuts (`Ctrl+Alt+W`, `Ctrl+Alt+A`, `Ctrl+Alt+K`) belong to the plugin, not to this table; see [board.md](board.md#tern-shortcuts).
+The Tern-level shortcuts (`Ctrl+Alt+W`, `Ctrl+Alt+A`, `Ctrl+Alt+K`, `Ctrl+Alt+N`, `Ctrl+Alt+M`, `Ctrl+Alt+H`, `Ctrl+Alt+O`, `Ctrl+Alt+I`) belong to the plugin, not to this table; see [board.md](board.md#tern-shortcuts).

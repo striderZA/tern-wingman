@@ -18,7 +18,7 @@
 //!   {"t":"hello","protocol":1,"binary":"0.1.0"}              the answer to hello
 //!   {"t":"refuse","reason":"..."}                            the versions do not agree: serve then ends
 //!   {"t":"view","pane":"7","view":{main,dock,layer},"title":"...","status":{"state":"blocked","kind":"question","msg":"..."}}
-//!   {"t":"sidebar","data":{"repos":[{"repo":"x","tasks":[{"id","title","wingman":{"key","text"},"worker":{"stable","pane","omp"},"reviewer":{…}}]}]}}
+//!   {"t":"sidebar","data":{"repos":[{"repo":"x","tasks":[{"id","title","wingman":{"key","text"},"attention","focus","worker":{"stable","pane","omp"},"reviewer":{…}}]}]}}
 //!                                                             the repo sidebar's data (view/sidebar.rs), sent when it changed; the host keeps it for the window half to ask
 //!   {"t":"copy","pane":"7","text":"..."}                      put the text on the clipboard (the block's `cx:copy`)
 //!   {"t":"req","id":3,"op":"pane.write","params":{...}}      a request the plugin answers with `res`
