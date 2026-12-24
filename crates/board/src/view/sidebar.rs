@@ -71,16 +71,19 @@ pub fn projection<'a>(items: impl IntoIterator<Item = &'a Obj>, live: impl Fn(&s
 }
 
 /// The title each open agent tab of the board shows: the mark of its task's state (the board's own mark, `tone::mark`), then
-/// the tab's name as the window opened it. `tab_of` gives a board pane's Tern pane number and that name, or None when the
-/// board did not name its tab (or it is not open). The name is never read back from Tern, so marks never stack up.
+/// the tab's name as the window opened it. An archived task's tabs show the name alone, so no tab keeps a state that is over.
+/// `tab_of` gives a board pane's Tern pane number and that name, or None when the board did not name its tab (or it is not
+/// open). The name is never read back from Tern, so marks never stack up.
 pub fn tab_titles<'a>(items: impl IntoIterator<Item = &'a Obj>, tab_of: impl Fn(&str) -> Option<(String, String)>) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for r in items.into_iter().filter(|r| !r.b("archivedAt")) {
-        let mark = super::tone::mark(r);
+    for r in items {
+        let archived = r.b("archivedAt");
         let link = r.at("link");
         for stable in [link.s("pane"), link.at("reviewer").s("pane")] {
             if stable.is_empty() { continue; }
-            if let Some((real, name)) = tab_of(stable) { out.push((real, format!("{mark} {name}"))); }
+            if let Some((real, name)) = tab_of(stable) {
+                out.push((real, if archived { name } else { format!("{} {name}", super::tone::mark(r)) }));
+            }
         }
     }
     out
@@ -141,7 +144,7 @@ mod tests {
             _ => None,
         };
         let got = tab_titles(items.iter().map(|r| &**r), tabs);
-        assert_eq!(got, vec![("7".to_string(), "✓ Agent A (omp)".to_string()), ("9".to_string(), "✓ Reviewer #1 (omp)".to_string())], "the worker and the reviewer both carry the task's mark; an unnamed tab and an archived task are left alone");
+        assert_eq!(got, vec![("7".to_string(), "✓ Agent A (omp)".to_string()), ("9".to_string(), "✓ Reviewer #1 (omp)".to_string()), ("11".to_string(), "Agent (omp)".to_string())], "the worker and the reviewer carry the task's mark; an archived task's tab drops the mark; an unnamed tab is left alone");
     }
 
     #[test]

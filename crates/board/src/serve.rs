@@ -153,8 +153,9 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     // One state per board block (a block's pane is its key): two boards beside two repos never share a repo or a draft.
     let mut boards: HashMap<String, Board> = HashMap::new();
     let mut sent_sidebar = Value::Null;
-    // The tab title each agent tab was last asked to have (by its Tern pane number): asked once, not on every beat.
-    let titles: Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
+    // Each agent tab's mark as it was last asked of the window (by its Tern pane number): asked once, not on every beat.
+    let marks: Marks = Arc::new(Mutex::new(HashMap::new()));
+    let renames = spawn_renamer(link.clone(), marks.clone());
     // When the window half last beat: Tern's live states are shown only while one is there to hear them.
     let mut window_heard: Option<Instant> = None;
     let code = 'run: loop {
@@ -206,7 +207,7 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
             if !drive(&p, b, events, effects, link, tx) { break 'run 0; }
         }
         if refresh && !push_sidebar(link, &boards, &mut sent_sidebar, window_fresh(window_heard, Instant::now())) { break 'run 0; }
-        if refresh { push_titles(link, &boards, &titles, window_fresh(window_heard, Instant::now())); }
+        if refresh { push_titles(&renames, &marks, &boards, window_fresh(window_heard, Instant::now())); }
     };
     ending.store(true, Ordering::SeqCst);
     code
@@ -238,10 +239,33 @@ fn push_sidebar(link: &Arc<Link>, boards: &HashMap<String, Board>, sent: &mut Va
     *sent = data.clone();
     link.send_line(&wire::sidebar_line(&data)).is_ok()
 }
-/// Marks the tabs of the board's agents with their task's state (`view::sidebar::tab_titles`), asked of the window half only
-/// when a title changed. The rename waits for the window, so it runs on its own thread and the loop never waits for it; a
-/// rename that failed is asked again on the next change. Nothing is asked while no window is there to answer.
-fn push_titles(link: &Arc<Link>, boards: &HashMap<String, Board>, titles: &Arc<Mutex<HashMap<String, String>>>, window_fresh: bool) {
+/// The title last asked of an agent tab, and where that ask stands: queued, done, or failed at a time.
+#[derive(Clone)]
+enum Ask { Queued(String), Done(String), Failed(String, Instant) }
+impl Ask { fn title(&self) -> &str { match self { Ask::Queued(t) | Ask::Done(t) | Ask::Failed(t, _) => t } } }
+type Marks = Arc<Mutex<HashMap<String, Ask>>>;
+/// How long a rename that failed waits before it is asked again: a tab that is gone is not asked on every beat.
+const RETRY_AFTER: Duration = Duration::from_secs(5);
+/// The one thread that asks the window to rename tabs, in the order the titles were decided. Each rename waits for the one
+/// before it, so a late answer never overtakes a newer rename and a tab's last mark is the last one asked. The loop only
+/// queues; it never waits for the window. The thread ends when the loop drops the sender.
+fn spawn_renamer(link: Arc<Link>, marks: Marks) -> Sender<(String, String)> {
+    let (tx, rx) = channel::<(String, String)>();
+    std::thread::spawn(move || {
+        for (real, title) in rx {
+            let ok = ops::name_tab(&link, &real, &title).is_ok();
+            let mut m = marks.lock().unwrap_or_else(|e| e.into_inner());
+            // An answer for a title since replaced is stale: the newer rename decides the mark.
+            if let Some(a) = m.get_mut(&real) {
+                if a.title() == title { *a = if ok { Ask::Done(title) } else { Ask::Failed(title, Instant::now()) }; }
+            }
+        }
+    });
+    tx
+}
+/// Marks the tabs of the board's agents with their task's state (`view::sidebar::tab_titles`). A tab is asked when its title
+/// changed, or when its last ask failed and `RETRY_AFTER` has passed; nothing is asked while no window is there to answer.
+fn push_titles(renames: &Sender<(String, String)>, marks: &Marks, boards: &HashMap<String, Board>, window_fresh: bool) {
     if !window_fresh { return; }
     let reg = tw_core::tern::reg::Reg::load();
     // Only a tab the window named (layout.tab) with the board's own name, while it is open.
@@ -252,24 +276,22 @@ fn push_titles(link: &Arc<Link>, boards: &HashMap<String, Board>, titles: &Arc<M
     };
     let want = match boards.values().find(|b| b.s.data.loaded) {
         Some(b) => crate::view::sidebar::tab_titles(b.s.data.items.iter().map(|r| &**r), tab_of),
-        None => {
-            let rows = crate::shown::states::rows(false);
-            crate::view::sidebar::tab_titles(rows.iter(), tab_of)
-        }
+        None => crate::view::sidebar::tab_titles(crate::shown::states::rows(true).iter(), tab_of),
     };
-    let mut applied = titles.lock().unwrap_or_else(|e| e.into_inner());
+    let mut applied = marks.lock().unwrap_or_else(|e| e.into_inner());
     // A tab that is no longer an agent's is forgotten, so a pane number Tern reuses is named again.
     applied.retain(|real, _| want.iter().any(|(w, _)| w == real));
     for (real, title) in want {
-        if applied.get(&real) == Some(&title) { continue; }
-        applied.insert(real.clone(), title.clone());
-        let (link, titles) = (link.clone(), titles.clone());
-        std::thread::spawn(move || {
-            if ops::name_tab(&link, &real, &title).is_err() {
-                let mut a = titles.lock().unwrap_or_else(|e| e.into_inner());
-                if a.get(&real) == Some(&title) { a.remove(&real); }
-            }
-        });
+        let due = match applied.get(&real) {
+            None => true,
+            Some(a) if a.title() != title => true,
+            Some(Ask::Failed(_, at)) => at.elapsed() >= RETRY_AFTER,
+            Some(_) => false,
+        };
+        if due {
+            applied.insert(real.clone(), Ask::Queued(title.clone()));
+            let _ = renames.send((real, title));
+        }
     }
 }
 /// What the window half asked: `approve_pane`, the focused agent's task is approved (it asks first, as the key does).
