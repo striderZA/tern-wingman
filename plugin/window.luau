@@ -100,15 +100,18 @@ local function push()
 end
 
 -- Focuses a pane on the next turn of the loop (a command's own focus is handed back to the pane when it closes, after it).
+-- A pane that is not open, or that Tern no longer has, says so in a toast: a click or key on a row never does nothing.
 local function focus_pane(pane)
 	local n = tonumber(pane)
-	if not n then
-		return false
-	end
 	tern.timer(0, function(cx)
-		cx.layout:focus(n)
+		if not n then
+			cx:toast("info", "Its agent's tab is not open yet")
+		elseif not cx.session:tab_of(n) then
+			cx:toast("info", "Its agent's tab is closed")
+		else
+			cx.layout:focus(n)
+		end
 	end)
-	return true
 end
 
 -- The tasks that need you, the most urgent first (the board's Wingman state, then a waiting agent: the `attention` number
@@ -169,6 +172,8 @@ local function act(action, id, focus)
 				folded[r.repo] = not folded[r.repo] or nil
 			elseif r.kind == "agent" then
 				focus_pane(r.agent.pane)
+			else
+				focus_pane(r.task.focus)
 			end
 		end
 	elseif action == "next" then
@@ -188,10 +193,8 @@ local function act(action, id, focus)
 		else
 			folded[pick.repo] = nil
 			cursor = "t:" .. pick.task.id
-			if focus and not focus_pane(pick.task.focus) then
-				tern.timer(0, function(cx)
-					cx:toast("info", "Its agent's tab is not open yet")
-				end)
+			if focus then
+				focus_pane(pick.task.focus)
 			end
 		end
 	elseif here then
@@ -213,7 +216,7 @@ local function act(action, id, focus)
 				folded[here.repo] = not folded[here.repo] or nil
 			elseif here.kind == "agent" then
 				focus_pane(here.agent.pane)
-			elseif here.task.focus then
+			else
 				focus_pane(here.task.focus)
 			end
 		end
