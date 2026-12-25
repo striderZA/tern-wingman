@@ -109,10 +109,10 @@ fn a_package_not_in_tern_s_folder_is_said_with_how_to_put_it_there() {
     std::fs::remove_dir_all(&s.dir).unwrap();
     let f = bad(&check(&s, &Ok(vec![]), false));
     assert_eq!(f.len(), 1);
-    assert!(f[0].starts_with("The wingman plugin is not in Tern's plugins folder") && f[0].contains("tern-wingman plugin write") && f[0].contains("tern plugin reload wingman"), "{f:?}");
+    assert!(f[0].starts_with("The wingman plugin is not in Tern's plugins folder") && f[0].contains("tern-wingman install"), "{f:?}");
     // No folder known at all.
     let none = plugin::check(None, &Ok(vec![]), None, &s.want, false);
-    assert!(none[0].problem && none[0].fix.contains("<plugins folder>/wingman"));
+    assert!(none[0].problem && none[0].fix.contains("tern-wingman install"));
 }
 
 #[test]

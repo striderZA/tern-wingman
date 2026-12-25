@@ -70,7 +70,7 @@ pub const HELP: &str = r#"tern-wingman: a work board for omp on Tern
   tern-wingman coordinator --project REPO …  the same for a repo's project coordinator
                                                 its tasks under way, its settings
   tern-wingman sweep [--dry]                 remove what ended tasks left behind now: their temporary files, agents'
-                                                files for worktrees that are gone, old build output (docs/disk-space.md);
+                                                files for worktrees that are gone, old build output (docs/troubleshooting.md);
                                                 --dry: only say what would go
   tern-wingman doctor                        check Tern, the plugin, omp, the home and its worktrees, disk space and leftovers;
                                                 says what to do for each problem, changes nothing; exits 1 on a problem

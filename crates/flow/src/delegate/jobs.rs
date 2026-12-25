@@ -98,6 +98,9 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         if exists(t.s("worktree")) {
             attach_worktree(&root, Path::new(t.s("worktree")), t.s("branch"))?;
             res = api.workspace_create(t.s("worktree"), &label, &board_env())?;
+            // A start that failed before it finished (fresh still set): its record and files are those the first start saved.
+            let retry = t.b("fresh");
+            copy = retry;
             patch = Obj::new();
         } else if can_worktree(&root) && !t.b("startedOnce") { // a task in a repo always works in a worktree of its own
             let from = match base_ref(&root, &t) { Ok(f) => f, Err(e) => return refuse_start(g, &e.msg) };
@@ -113,17 +116,21 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
             // its upstream written into the repo's shared .git/config, which two starts at once fight over. The push
             // at the finish sets the upstream (`push -u`).
             let base = if from == "HEAD" { let h = flow::git::head_of(&root); if h.is_empty() { git_out(&root, &["rev-parse", &from])? } else { h } } else { git_out(&root, &["rev-parse", &from])? };
+            // The repo's own file, read from the commit the worktree starts from: its facts, and what it was refused.
+            let (facts, refused) = repo_file(&root, Some(&base));
+            // The task's worktree record, saved before Tern makes the workspace: a start that fails there leaves this worktree,
+            // and the next start attaches it with all of this (ownBranch decides cleanup, from what sync merges from).
+            let worktree_patch = obj(json!({ "worktree": dir.clone(), "branch": branch.clone(), "ownBranch": true, "from": from, "fromNamed": named_start(&t), "baseSha": base.clone(), "repoFile": facts, "repoRefused": refused, "fresh": true, "ownNote": true }));
             // An attempt works in a tab of its task's one space; any other task in a space of its own.
             res = if t.b("attemptOf") {
                 making(&root, &branch, &base, || crate::attempts::place::open_place(&api, &root, &t, &branch, &base))?
             } else {
                 making(&root, &branch, &base, || add_worktree(&root, Path::new(&dir), &branch, &base).map(|_| Value::Null))?;
+                t = g.set(|t| { for (k, v) in worktree_patch.clone() { t.insert(k, v); } })?;
                 api.workspace_create(&dir, &label, &board_env())?
             };
-            // The repo's own file, read from the commit the worktree starts from: its facts, and what it was refused.
-            let (facts, refused) = repo_file(&root, Some(&base));
             exclude_rule_dir(&root);
-            patch = obj(json!({ "worktree": dir, "branch": branch, "ownBranch": true, "from": from, "fromNamed": named_start(&t), "baseSha": base, "repoFile": facts, "repoRefused": refused, "fresh": true, "ownNote": true }));
+            patch = worktree_patch;
             copy = true;
         } else {
             res = api.workspace_create(&root.display().to_string(), &label, &board_env())?;

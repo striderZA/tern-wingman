@@ -89,6 +89,8 @@ impl Peer for FakePeer {
                 None => Err(err("workspace_not_found", format!("workspace {wid} not found"))),
             },
             "workspace.create" => {
+                // `workspaceCreateFails`: Tern refuses to make the workspace (the start fails after its worktree exists).
+                if st.b("workspaceCreateFails") { return Err(err("unavailable", "Tern does not answer yet")); }
                 let (w, t, p) = FakePeer::make_workspace(&mut st, req.s("cwd"), req.s("label"), Value::Null);
                 Ok(json!({ "workspace": ws_out(&w), "tab": tab_out(&t), "root_pane": pane_out(&p) }))
             }
