@@ -9,9 +9,9 @@
 use super::kinds::{fill, kind};
 
 /// Switches a reopen must never carry: each picks a conversation of its own choosing, runs the agent detached, or forks it.
-pub const NEVER: [&str; 6] = ["--continue", "-c", "--last", "--bg", "--background", "--fork"];
+pub const NEVER: [&str; 7] = ["--continue", "-c", "--last", "--bg", "--background", "--fork", "--fork-session"];
 /// Codex takes `-c key=value` as a config override, not a continue switch, so its list leaves `-c` out.
-const NEVER_CODEX: [&str; 5] = ["--continue", "--last", "--bg", "--background", "--fork"];
+const NEVER_CODEX: [&str; 6] = ["--continue", "--last", "--bg", "--background", "--fork", "--fork-session"];
 fn never(name: &str) -> &'static [&'static str] { if name == "codex" { &NEVER_CODEX } else { &NEVER } }
 
 /// The flags that name a conversation in a kind's launch line: its `session` and `resume` rows with an id after them.

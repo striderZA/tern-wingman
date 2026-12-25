@@ -212,3 +212,10 @@ fn codex_config_overrides_are_not_switches_and_a_fork_never_reopens() {
     assert!(reopen_line("opencode", &s(&["--session", "ses_1", "--fork"]), "ses_1").is_none(), "a saved fork never reopens");
     assert!(reopen_line("codex", &s(&["resume", "t-1", "--fork"]), "t-1").is_none(), "a fork is refused for codex too");
 }
+
+#[test]
+fn a_claude_fork_session_never_reopens() {
+    let _w = world();
+    assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--fork-session"]), "c-1").is_none(), "claude's --fork-session forks a new session");
+    assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--model", "x"]), "c-1").is_some(), "other claude switches are kept");
+}
