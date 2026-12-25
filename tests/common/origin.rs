@@ -8,6 +8,9 @@ pub const ORIGIN_URL: &str = "git@github.com:o/r.git";
 
 /// Makes the origin of the clone at `root` answer from `path` (a folder that is not there: the remote cannot be reached).
 pub fn reach(root: &Path, path: &str) { answer(root, "insteadof", path) }
+/// `reach` for a clone that has no answer yet (a template copy, template.rs): one git call, where `reach` first looks for
+/// the answers already there. The origin of such a clone is `ORIGIN_URL`.
+pub fn reach_new(root: &Path, path: &str) { super::worktrees::git(root, &["config", &format!("url.{}.insteadof", path.replace('\\', "/")), ORIGIN_URL]).unwrap_or_else(|e| panic!("reach {path}: {e}")); }
 /// The same for pushes only (`pushInsteadOf`): the fetches answer from where `reach` says.
 pub fn reach_push(root: &Path, path: &str) { answer(root, "pushinsteadof", path) }
 fn answer(root: &Path, kind: &str, path: &str) {
