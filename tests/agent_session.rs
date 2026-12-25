@@ -39,6 +39,7 @@ fn omp_launch_and_reopen_arguments_are_unchanged() {
 
 #[test]
 fn the_session_a_line_names_is_read_per_kind_and_only_as_a_flag_or_a_first_word() {
+    let _w = world();
     assert_eq!(named_by("claude", &s(&["--session-id", "c-1", "--model", "x"])), "c-1");
     assert_eq!(named_by("claude", &s(&["--resume", "c-2"])), "c-2");
     assert_eq!(named_by("pi", &s(&["--session-id", "p-1"])), "p-1");
@@ -53,6 +54,7 @@ fn the_session_a_line_names_is_read_per_kind_and_only_as_a_flag_or_a_first_word(
 
 #[test]
 fn a_reopen_carries_one_session_flag_and_never_a_continue_or_a_background_one() {
+    let _w = world();
     let claude = launch_of("claude", StartOpts { session: "c-1".into(), access: "full".into(), ..Default::default() });
     let back = reopen_line("claude", &claude, "c-1").unwrap();
     assert_eq!(&back[..2], ["--resume", "c-1"]);
@@ -77,6 +79,7 @@ fn a_reopen_carries_one_session_flag_and_never_a_continue_or_a_background_one() 
 
 #[test]
 fn a_session_not_known_yet_reopens_nothing_so_no_other_conversation_is_attached() {
+    let _w = world();
     // codex and opencode name their conversation only once they have one: until then there is nothing to reopen.
     assert!(reopen_line("codex", &s(&["--no-daemon"]), "").is_none());
     assert!(reopen_line("opencode", &s(&["--auto"]), "").is_none());
@@ -171,6 +174,7 @@ fn an_id_another_launch_holds_is_refused_and_nothing_is_written() {
 
 #[test]
 fn a_launch_carrying_a_switch_a_reopen_must_not_have_is_not_reopened_by_id() {
+    let _w = world();
     assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--bg"]), "c-1").is_none());
     assert!(reopen_line("opencode", &s(&["--session", "ses_1", "--continue"]), "ses_1").is_none());
     assert!(reopen_line("codex", &s(&["resume", "t-1", "--last"]), "t-1").is_none());
@@ -197,4 +201,14 @@ fn a_restore_accepts_the_bare_id_or_its_own_kind_prefix_and_refuses_any_other_ha
     assert!(plan(&spec, &s(&["--resume", "codex:c-1"])).is_err(), "another agent's handle is refused");
     assert!(plan(&spec, &s(&["--resume", "claude:c-1:extra"])).is_err(), "a longer handle is refused");
     assert!(plan(&spec, &s(&["--resume", "xclaude:c-1"])).is_err(), "a lookalike prefix is refused");
+}
+
+#[test]
+fn codex_config_overrides_are_not_switches_and_a_fork_never_reopens() {
+    let _w = world();
+    let codex = s(&["resume", "t-1", "-c", "model_reasoning_effort=\"high\""]);
+    assert!(reopen_line("codex", &codex, "t-1").is_some(), "-c is codex's config override, not continue");
+    assert!(reopen_line("claude", &s(&["--session-id", "c-1", "-c"]), "c-1").is_none(), "-c stays a continue switch for claude");
+    assert!(reopen_line("opencode", &s(&["--session", "ses_1", "--fork"]), "ses_1").is_none(), "a saved fork never reopens");
+    assert!(reopen_line("codex", &s(&["resume", "t-1", "--fork"]), "t-1").is_none(), "a fork is refused for codex too");
 }
