@@ -314,3 +314,15 @@ fn a_tern_exit_keeps_the_launch_record_and_only_a_board_stop_removes_it() {
     assert_eq!(launch::name_of_pane(&opened), None, "a stop the board asked for removes the record: no later pane reuses it");
     launch::set_listing(None);
 }
+#[test]
+fn a_working_opencode_pane_learns_its_session_from_its_folder_through_signal() {
+    let w = world();
+    let h = fake();
+    let (_, real) = opencode_started(&h, &w, "tw-oc-5");
+    let listing = json!([{ "id": "ses_learn_1", "created": 9_999_999_999_999i64, "directory": w.root.display().to_string() }]).to_string();
+    launch::set_listing(Some(Ok(listing)));
+    ops::signal("agent_state", &json!({ "pane": real, "old": "idle", "new": "working" }));
+    launch::set_listing(None);
+    assert_eq!(launch::read_spec("tw-oc-5").unwrap().session, "ses_learn_1", "the working state learns the one session its folder shows");
+    assert_eq!(launch::name_of_pane(&real).as_deref(), Some("tw-oc-5"), "the pane record stays for the restart");
+}

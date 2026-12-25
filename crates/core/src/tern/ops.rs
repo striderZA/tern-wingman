@@ -247,9 +247,9 @@ pub fn forget_live() {
     if let Some(panes) = reg.v["panes"].as_object_mut() { for p in panes.values_mut() { if p["agent"].is_object() { p["agent"]["live"] = Value::Null; } } }
     reg.save();
 }
-/// A thing the plugin heard in Tern. The board's pane it concerns (when it is one of the board's): the caller then lets
-/// the flow look at it.
-pub fn signal(name: &str, data: &Value) -> Option<String> {
+/// A thing the plugin heard in Tern, applied under the registry lock. Returns the pane and the OpenCode launch (if any) whose
+/// session is still to be learned: that listing runs after the lock is let go (signal).
+fn signal_locked(name: &str, data: &Value) -> Option<(String, Option<String>)> {
     let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
     let mut reg = Reg::load();
     let id = reg.by_real(&data.t("pane"))?;
@@ -272,15 +272,22 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
         "pane_exited" => reg.drop_pane(&id),
         _ => return None,
     }
-    // OpenCode names its conversation only once it has run: learn it when its turn starts working (the listing of its folder).
-    // A listing that does not give exactly one session is not recorded, and the next working state tries again.
-    if name == "agent_state" && data.s("new") == "working" {
-        if let Some(a) = reg.pane(&id).map(|p| p.at("agent").clone()) {
-            if a.s("kind") == "opencode" && launch::read_spec(a.s("name")).is_some_and(|s| s.session.is_empty()) {
-                if let Ok(listing) = launch::opencode_listing() { let _ = launch::learn_opencode(a.s("name"), &listing); }
-            }
+    // OpenCode names its conversation only once it has run: a working state asks for it after the lock (signal).
+    let learn = (name == "agent_state" && data.s("new") == "working").then(|| reg.pane(&id).map(|p| p.at("agent").clone())).flatten().filter(|a| a.s("kind") == "opencode" && launch::read_spec(a.s("name")).is_some_and(|s| s.session.is_empty())).map(|a| a.s("name").to_string());
+    reg.save();
+    Some((id, learn))
+}
+/// A thing the plugin heard in Tern. The board's pane it concerns (when it is one of the board's): the caller then lets
+/// the flow look at it.
+pub fn signal(name: &str, data: &Value) -> Option<String> {
+    let (id, learn) = signal_locked(name, data)?;
+    if let Some(n) = learn {
+        // Off the lock: every op waits on it, and the listing can take seconds. A listing that is late, or that gives other
+        // than one session, learns nothing; learn_session re-reads the launch and refuses a second bind.
+        if let Ok(listing) = launch::opencode_listing() {
+            let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = launch::learn_opencode(&n, &listing);
         }
     }
-    reg.save();
     Some(id)
 }

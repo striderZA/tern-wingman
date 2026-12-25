@@ -84,10 +84,24 @@ pub fn set_listing(f: Option<Result<String, String>>) { FAKE_LISTING.with(|x| *x
 /// OpenCode reads it.
 pub fn opencode_listing() -> Result<String, String> {
     if let Some(f) = FAKE_LISTING.with(|x| x.borrow().clone()) { return f; }
-    let out = std::process::Command::new(crate::agents::kinds::program("opencode")).args(["session", "list", "--format", "json"]).stdin(std::process::Stdio::null()).output()
+    use std::io::Read;
+    let mut child = std::process::Command::new(crate::agents::kinds::program("opencode")).args(["session", "list", "--format", "json"])
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()
         .map_err(|e| format!("opencode did not start ({e})"))?;
-    if !out.status.success() { return Err(format!("opencode session list failed ({})", out.status)); }
-    String::from_utf8(out.stdout).map_err(|e| e.to_string())
+    let mut out = child.stdout.take().ok_or("opencode's output is not piped")?;
+    let reader = std::thread::spawn(move || { let mut s = String::new(); let _ = out.read_to_string(&mut s); s });
+    // Bounded: a listing that does not end in time is killed and learns nothing (the next working state asks again).
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None if std::time::Instant::now() >= until => { let _ = child.kill(); let _ = child.wait(); return Err("opencode's session list did not finish in 10 s".into()); }
+            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    };
+    let text = reader.join().map_err(|_| "opencode's output was lost".to_string())?;
+    if !status.success() { return Err(format!("opencode session list failed ({status})")); }
+    Ok(text)
 }
 pub fn read_spec(name: &str) -> Option<Spec> {
     if !name_ok(name) { return None; }

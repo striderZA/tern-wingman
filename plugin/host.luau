@@ -394,23 +394,51 @@ local function session_of(line)
 		or string.match(line, "%-%-resume%s+['\"]?(" .. UUID .. ")")
 		or string.match(line, "_(" .. UUID .. ")%.jsonl")
 end
+-- A folder as the board and Tern write it: separators, a trailing one and case (Windows) do not make it another folder.
+local function same_folder(a, b)
+	if type(a) ~= "string" or type(b) ~= "string" then
+		return false
+	end
+	local function norm(p)
+		return string.lower(string.gsub(string.gsub(p, "\\", "/"), "/+$", ""))
+	end
+	return norm(a) == norm(b)
+end
+-- Puts `--session <id>` after OpenCode's program word on a line: the program itself, or the command a shell runs (`-c 'opencode …'`).
+local function with_session(args, session)
+	for i, a in ipairs(args) do
+		local s, e = string.find(a, "opencode ", 1, true)
+		while s do
+			if s == 1 or string.match(string.sub(a, s - 1, s - 1), "[%s;&|(\"']") then
+				args[i] = string.sub(a, 1, e) .. "--session " .. session .. " " .. string.sub(a, e + 1)
+				return true
+			end
+			s, e = string.find(a, "opencode ", e + 1, true)
+		end
+	end
+	return false
+end
 tern.on("spawn", function(spec)
-	if string.match(spec.program, "opencode$") or string.match(spec.program, "opencode%.exe$") then
-		-- OpenCode's line names no session until the board has learned one (on the first working turn), so a restarted pane
-		-- gets the session its launch learned, on the line, and the launch's environment. A launch that learned none is as it was.
-		local launch = launch_of_pane(spec.env.TERN_PANE)
-		if not launch or launch.cwd ~= spec.cwd then
+	-- An OpenCode pane the board opened: its launch is found by the pane. OpenCode names its session only once it has learned
+	-- one, so a restarted pane gets that session on its line. The launch's environment is set as for omp.
+	local launch = launch_of_pane(spec.env.TERN_PANE)
+	if launch and launch.program == "opencode" then
+		if not same_folder(launch.cwd, spec.cwd) then
 			return nil
 		end
 		for k, v in pairs(launch.env or {}) do
 			spec.env[k] = v
 		end
 		if launch.session and launch.session ~= "" and not string.find(table.concat(spec.args, " "), "--session", 1, true) then
-			local args = { "--session", launch.session }
-			for _, a in ipairs(spec.args) do
-				table.insert(args, a)
+			if string.match(spec.program, "opencode$") or string.match(spec.program, "opencode%.exe$") then
+				local args = { "--session", launch.session }
+				for _, a in ipairs(spec.args) do
+					table.insert(args, a)
+				end
+				spec.args = args
+			else
+				with_session(spec.args, launch.session)
 			end
-			spec.args = args
 		end
 		return spec
 	end

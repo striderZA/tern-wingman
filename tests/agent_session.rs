@@ -270,3 +270,11 @@ fn a_pane_record_names_its_launch_until_the_pane_is_gone() {
     launch::unbind_pane("57");
     assert_eq!(launch::name_of_pane("57"), None, "a closed pane is forgotten, so a later pane with its number is not handed the launch");
 }
+
+#[test]
+fn an_opencode_folder_with_other_separators_or_a_trailing_one_is_the_launch_folder() {
+    let _w = world();
+    let listed = r#"[{"id":"ses_sep_1","created":9999999999999,"directory":"C:/Users/u086578/wt/"}]"#;
+    assert_eq!(opencode_session_of(listed, r"C:\Users\u086578\wt", 0, &NOTHELD).unwrap(), "ses_sep_1", "backslashes and a trailing separator name the same folder");
+    assert!(opencode_session_of(listed, r"C:\Users\u086578\other", 0, &NOTHELD).is_err(), "a different folder is not the launch's");
+}
