@@ -14,6 +14,11 @@ id = "board"
 title = "Wingman board"
 icon = "sparkle"
 
+[[blocks]]
+id = "panel"
+title = "Wingman"
+icon = "sparkle"
+
 # The repo sidebar: a window entry (window.luau mounts it in Tern's sidebar), not a pane's.
 [ui.side]
 entry = "sidebar.luau"

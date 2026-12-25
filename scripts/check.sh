@@ -20,4 +20,7 @@ else
   cargo test --workspace
 fi
 
+echo "==> sh scripts/plugin-click-test.sh (skipped when tern is not on PATH)"
+sh scripts/plugin-click-test.sh
+
 echo "check: ok"

@@ -1,0 +1,19 @@
+size 1280 800
+tabs horizontal
+widgets set wingman/panel
+wait 3000
+split right
+wait 1500
+shot before
+click "[data-widget=\"wingman/panel\"]"
+wait 2500
+shot open
+click 300 400
+wait 1000
+shot other
+click "[data-widget=\"wingman/panel\"]"
+wait 2500
+shot again
+click "[data-role=\"wingman-row\"]"
+wait 1500
+shot rowfocus
