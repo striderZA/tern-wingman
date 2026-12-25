@@ -323,7 +323,8 @@ fn the_standing_rules_name_this_build_only() {
     let w = coord_world();
     for co in [Co::top(&w.socket), Co::project(&w.socket, "proj")] {
         let t = rules_of(&co, "tern-wingman").to_lowercase();
-        for gone in ["Tern", "codex", "claude", "opencode", "pi/", "board.theme"] { assert!(!t.contains(gone), "{gone} in the rules"); }
+        for gone in ["Tern", "codex", "claude", "pi/", "board.theme"] { assert!(!t.contains(gone), "{gone} in the rules"); }
+        assert!(t.contains("worker.agent: one of omp, opencode,"), "the rules name exactly the kinds the board can start: {t}");
         assert!(t.contains("tern"), "{t}");
     }
 }
