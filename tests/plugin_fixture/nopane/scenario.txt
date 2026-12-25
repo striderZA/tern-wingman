@@ -1,0 +1,6 @@
+size 1280 800
+tabs vertical
+wait 3000
+click ".wm-task"
+wait 800
+shot nopane

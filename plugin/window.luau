@@ -106,7 +106,7 @@ local function focus_pane(pane)
 	tern.timer(0, function(cx)
 		if not n then
 			cx:toast("info", "Its agent's tab is not open yet")
-		elseif not cx.session:tab_of(n) then
+		elseif not cx.session:resolve(n) then
 			cx:toast("info", "Its agent's tab is closed")
 		else
 			cx.layout:focus(n)

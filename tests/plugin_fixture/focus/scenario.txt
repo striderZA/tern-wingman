@@ -1,0 +1,8 @@
+size 1280 800
+tabs vertical
+split right
+wait 3000
+shot before
+click ".wm-task"
+wait 800
+shot after
