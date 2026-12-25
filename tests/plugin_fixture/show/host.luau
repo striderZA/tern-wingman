@@ -1,10 +1,5 @@
--- The fixture's host half: answers the window half's `sidebar` request with one repo holding one task (the sidebar only has rows to show when the model is sent).
--- The real host half (plugin/host.luau) runs `tern-wingman serve`; this stub runs nothing, so the click path is the only thing tested.
-local DATA = {
-	repos = {
-		{ repo = "fixture", tasks = { { id = "1", title = "No pane yet", wingman = { key = "todo", text = "to do" }, attention = 0 } } },
-	},
-}
+-- The fixture's host half for the panel case: defines the `board` and `panel` blocks the manifest declares, so the window half's
+-- opener can open the panel. The real host half (plugin/host.luau) also runs `tern-wingman serve`; this stub runs nothing.
 tern.block.define("board", {
 	font = "sans",
 	init = function(_cx, _args, _saved) end,
@@ -13,8 +8,19 @@ tern.block.define("board", {
 	end,
 })
 
+tern.block.define("panel", {
+	font = "sans",
+	init = function(_cx, _args, _saved) end,
+	view = function(_state, _cx)
+		return { main = tern.ui.col({ tern.ui.text("Wingman panel fixture") }) }
+	end,
+	title = function(_state)
+		return "Wingman"
+	end,
+})
+
 tern.on("message", function(ev, _cx)
 	if ev.data.op == "sidebar" then
-		return { rev = "fixture-show/1", data = DATA }
+		return { rev = "fixture-show/1", data = { repos = {} } }
 	end
 end)

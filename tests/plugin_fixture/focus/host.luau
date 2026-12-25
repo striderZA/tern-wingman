@@ -17,3 +17,15 @@ tern.on("message", function(ev, _cx)
 		return { rev = "fixture-focus/1", data = DATA }
 	end
 end)
+
+-- The panel block the manifest declares (the opener's target). Not exercised by this case.
+tern.block.define("panel", {
+	font = "sans",
+	init = function(_cx, _args, _saved) end,
+	view = function(_state, _cx)
+		return { main = tern.ui.col({ tern.ui.text("Wingman panel fixture") }) }
+	end,
+	title = function(_state)
+		return "Wingman"
+	end,
+})

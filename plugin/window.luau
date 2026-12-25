@@ -254,19 +254,34 @@ local function ensure_sidebar()
 	})
 end
 
--- Shows the Wingman sidebar. Its mount sits in Tern's side tabs, which Tern shows only with vertical tabs, so this runs the
--- `tabs:vertical` action (a no-op when they are already vertical) and then mounts the sidebar. A failed action toasts why,
--- with the setting that fixes it. Tern exposes no read of whether the side tabs are hidden (Hide side tabs, or ⌘B), so this
--- does not toggle them: a hidden column stays hidden until the user shows it.
-local function show_sidebar(cx)
-	local ok, err = pcall(function()
-		cx.actions:run("tabs:vertical")
-	end)
-	if not ok then
-		cx:toast("error", "Could not show the Wingman sidebar: " .. tostring(err) .. ". Set Tabs to Vertical in Settings › Appearance.")
+-- The workspace and agent panel: a standalone native block (`wingman.panel`, drawn by the host half from the same data as the
+-- sidebar). A repeat open focuses the panel pane that is already in the window, found from the session's panes by the block
+-- kind each pane reports (`PaneInfo.block`), so it survives a restart or a plugin reload (no duplicates). Nothing here depends
+-- on the sidebar being shown, and the tab orientation is never changed.
+local PANEL_KIND = "wingman.panel"
+
+local function find_panel(cx)
+	for _, p in ipairs(cx.session:panes()) do
+		if p.block == PANEL_KIND then
+			return p.pane
+		end
+	end
+	return nil
+end
+
+local function show_panel(cx)
+	local existing = find_panel(cx)
+	if existing then
+		tern.timer(0, function(c)
+			c.layout:focus(existing)
+		end)
+		return true
+	end
+	local pane = cx:new_block(PANEL_KIND, {}, nil, { focus = true })
+	if not pane then
+		cx:toast("error", "Could not open the Wingman panel: the Wingman plugin's panel block is not available. Reload the plugin (Settings › Plugins) and try again.")
 		return false
 	end
-	ensure_sidebar()
 	return true
 end
 
@@ -445,6 +460,13 @@ local function show(p, cx, done)
 end
 
 tern.route.link(function(link, cx)
+	-- A panel row's click (the host half's `wingman://focus?pane=N`): the pane is focused as a sidebar row focuses it, and a pane
+	-- that is not open says so in a toast.
+	local focus_pane_id = string.match(link.url, "^wingman://focus%?pane=(%d+)$")
+	if focus_pane_id then
+		focus_pane(tonumber(focus_pane_id))
+		return { handled = true }
+	end
 	local show_id, show_payload = string.match(link.url, "^wingman://show%?id=(%d+)&p=(.*)$")
 	if show_id then
 		local ok, p = pcall(tern.json.decode, dec(show_payload))
@@ -556,24 +578,24 @@ tern.command({
 	end,
 })
 
--- Shows the Wingman sidebar from anywhere: the palette row, and the Wingman widget in the widget bar (which the user places from
--- Edit widgets), so the sidebar can be reached while it is hidden.
+-- Opens or focuses the Wingman panel from anywhere: the palette row, and the Wingman widget in the widget bar (which the user
+-- places from Edit widgets), so the panel can be reached with the sidebar hidden.
 tern.command({
-	id = "show_sidebar",
-	title = "Show the Wingman sidebar",
-	description = "Sets Tern's tabs to vertical, where the Wingman sidebar is shown, and mounts it.",
+	id = "show_panel",
+	title = "Open the Wingman panel",
+	description = "Opens the Wingman panel (the workspace and agent list) as its own block, or focuses it when it is already open.",
 	icon = "sparkle",
 	run = function(cx)
-		show_sidebar(cx)
+		show_panel(cx)
 	end,
 })
 
-tern.chrome.widget("sidebar", {
-	name = "Wingman sidebar",
-	description = "Shows the Wingman sidebar.",
+tern.chrome.widget("panel", {
+	name = "Wingman panel",
+	description = "Opens the Wingman panel.",
 	icon = "sparkle",
 	render = function(_pane)
-		return { text = "Wingman", title = "Show the Wingman sidebar", command = "plugin.wingman.show_sidebar" }
+		return { text = "Wingman", title = "Open the Wingman panel", command = "plugin.wingman.show_panel" }
 	end,
 })
 

@@ -1,8 +1,11 @@
 size 1280 800
 tabs horizontal
-widgets set wingman/sidebar
+widgets set wingman/panel
 wait 3000
 shot before
-click "[data-widget=\"wingman/sidebar\"]"
+click "[data-widget=\"wingman/panel\"]"
 wait 2500
 shot after
+click "[data-widget=\"wingman/panel\"]"
+wait 2500
+shot again

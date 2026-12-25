@@ -72,14 +72,19 @@ on_after=$(focused_pane "$after")
 [ "$on_before" != "$on_after" ] || fail "focus: the click did not move focus to the task's pane"
 echo "plugin-click-test: focus: ok"
 
-# The Wingman sidebar is hidden with horizontal tabs. Its rows are in the layout even then (rect 0, visible false), so the
-# check reads visibility: a `wm-rows` element that is `visible":true`.
+# The Wingman panel is a native block, opened from the widget with horizontal tabs (the sidebar is not shown). The first click
+# adds one pane; a repeat click focuses that pane, so the layout is unchanged (no duplicate panel). The layout lists every
+# element of the layout, shown or not, so the counts are of the pane sections.
 prepare show
 run show
 show_before=$(shot_of show before)
 show_after=$(shot_of show after)
-grep 'wm-rows"' "$show_before" | grep -q '"visible":true' && fail "show: the Wingman sidebar was visible before the click"
-grep 'wm-rows"' "$show_after" | grep -q '"visible":true' || fail "show: clicking the Wingman widget did not show the Wingman sidebar"
+show_again=$(shot_of show again)
+panes() {
+  grep -o '"path":"[^"]*section[^"]*"' "$1" | sort -u | wc -l
+}
+[ "$(panes "$show_after")" -gt "$(panes "$show_before")" ] || fail "show: clicking the Wingman widget did not open the panel"
+[ "$(panes "$show_again")" -eq "$(panes "$show_after")" ] || fail "show: a repeat click opened a duplicate panel"
 echo "plugin-click-test: show: ok"
 
 echo "plugin-click-test: ok"
