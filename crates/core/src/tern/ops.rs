@@ -207,7 +207,7 @@ fn quit(link: &Link, req: &Value) -> TernRes<Value> {
         let _g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
         let reg = Reg::load();
         let Some(p) = reg.pane(id) else { return Ok(json!({ "ok": true })) };
-        if !p.at("agent").is_object() { return Ok(json!({ "ok": true })); }
+        if !p.at("agent").is_object() { launch::unbind_pane(p.s("real")); return Ok(json!({ "ok": true })); } // the board ended it: its launch record goes with it
         if !second { second = true; let _ = write(link, p.s("real"), "\x03", false); } // omp wants it twice
         if std::time::Instant::now() >= until { return Err(err("agent_not_exited", format!("the agent in {id} did not leave"))); }
     }
@@ -256,16 +256,20 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
     match name {
         "agent_state" => if let Some(p) = reg.pane_mut(&id) {
             if p.at("agent").is_object() {
-                if data.s("new") == "exited" { p["agent"] = Value::Null; launch::unbind_pane(&data.t("pane")); } else {
+                if data.s("new") == "exited" { p["agent"] = Value::Null; } else {
                     let n = p.at("agent").i("seq") + 1;
-                    // OpenCode has no turn-end hook: its turn ends when Tern's state goes from working to idle (the fallback).
-                    if p.at("agent").s("kind") == "opencode" && data.s("old") == "working" && data.s("new") == "idle" { let c = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(c); }
+                    // OpenCode has no turn-end hook: a turn is open from its working state until it goes idle (the fallback). A
+                    // wait for the user inside a turn does not end it, and a state with no old one counts the same.
+                    if p.at("agent").s("kind") == "opencode" {
+                        if data.s("new") == "working" { p["agent"]["turn_open"] = json!(true); }
+                        if data.s("new") == "idle" && p.at("agent").b("turn_open") { let c = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(c); p["agent"]["turn_open"] = json!(false); }
+                    }
                     p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone();
                 }
             }
         },
-        "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; launch::unbind_pane(&data.t("pane")); } else if p.at("agent").s("kind") != "opencode" { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },
-        "pane_exited" => { launch::unbind_pane(&data.t("pane")); reg.drop_pane(&id) }
+        "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; } else if p.at("agent").s("kind") != "opencode" { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },
+        "pane_exited" => reg.drop_pane(&id),
         _ => return None,
     }
     // OpenCode names its conversation only once it has run: learn it when its turn starts working (the listing of its folder).

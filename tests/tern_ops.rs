@@ -270,3 +270,47 @@ fn an_opencode_turn_is_counted_once_when_it_goes_from_working_to_idle_and_its_ex
     assert!(ops::answer(&h.link, "agent.get", &json!({ "target": "tw-oc-1" })).unwrap().at("agent").is_null(), "an exit ends the agent");
     launch::set_listing(None);
 }
+
+fn opencode_started(h: &Host, w: &World, name: &str) -> (String, String) {
+    let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "T" })).unwrap();
+    let pane = ws.at("root_pane").t("pane_id");
+    ops::answer(&h.link, "agent.start", &json!({ "name": name, "kind": "opencode", "pane_id": pane, "args": ["--auto", "-m", "anthropic/claude-opus-5-5"] })).unwrap();
+    (pane, (40 + h.asked.lock().unwrap().iter().filter(|(o, _)| o == "layout.tab").count()).to_string())
+}
+#[test]
+fn an_opencode_turn_that_waits_for_the_user_or_has_no_old_state_still_ends_once() {
+    let w = world();
+    let h = fake();
+    launch::set_listing(Some(Err("no session yet".into())));
+    let (_, real) = opencode_started(&h, &w, "tw-oc-2");
+    let completion = |h: &Host| ops::answer(&h.link, "agent.get", &json!({ "target": "tw-oc-2" })).unwrap().at("agent").i("completion_seq");
+    ops::signal("agent_state", &json!({ "pane": real, "new": "working" }));
+    ops::signal("agent_state", &json!({ "pane": real, "old": "working", "new": "waiting_input" }));
+    assert_eq!(completion(&h), 0, "a wait for the user is not the end of the turn");
+    ops::signal("agent_state", &json!({ "pane": real, "old": "waiting_input", "new": "idle" }));
+    assert_eq!(completion(&h), 1, "working, waiting, then idle is one turn");
+    ops::signal("agent_state", &json!({ "pane": real, "new": "working" }));
+    ops::signal("agent_state", &json!({ "pane": real, "new": "idle" }));
+    assert_eq!(completion(&h), 2, "a turn whose state arrives with no old one still ends once");
+    launch::set_listing(None);
+}
+#[test]
+fn a_tern_exit_keeps_the_launch_record_and_only_a_board_stop_removes_it() {
+    let w = world();
+    let h = fake();
+    launch::set_listing(Some(Err("no session yet".into())));
+    let (_, real) = opencode_started(&h, &w, "tw-oc-3");
+    assert_eq!(launch::name_of_pane(&real).as_deref(), Some("tw-oc-3"), "the tab's launch is recorded for a restart");
+    ops::signal("agent_state", &json!({ "pane": real, "new": "exited" }));
+    assert_eq!(launch::name_of_pane(&real).as_deref(), Some("tw-oc-3"), "Tern reporting an exit (a shutdown too) keeps the record a restart needs");
+    let pane = ops::answer(&h.link, "agent.get", &json!({ "target": "tw-oc-3" })).unwrap().at("agent").clone();
+    assert!(pane.is_null(), "the agent is gone");
+    let (pane4, opened) = opencode_started(&h, &w, "tw-oc-4");
+    let l = h.link.clone();
+    let quit = std::thread::spawn(move || ops::answer(&l, "agent.quit", &json!({ "pane_id": pane4, "wait_ms": 5000 })));
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    ops::signal("agent_state", &json!({ "pane": opened, "new": "exited" }));
+    assert!(quit.join().unwrap().is_ok());
+    assert_eq!(launch::name_of_pane(&opened), None, "a stop the board asked for removes the record: no later pane reuses it");
+    launch::set_listing(None);
+}
