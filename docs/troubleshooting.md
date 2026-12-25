@@ -17,7 +17,7 @@ It checks Tern (version, daemon), the plugin package against the program, omp, t
 | A message to the Coordinator "waits in the queue" | No board is running to deliver it. Open the board block; see the first row. |
 | `doctor`: "No sh is found" (Windows) | Install Git for Windows, or put its `bin` on `PATH`; repo set-up and check commands run through `sh`. |
 | `add --repo PATH` says "No repo or folder" (Windows, Git Bash) | Git Bash's `/c/…` form is not accepted. `cd` into the repo and run `add` without `--repo`, or give the Windows form (`C:\…`, quoted). |
-| A start says "Could not start" and a retry says `already exists` | Fixed: a worktree made before Tern refused the start is now recorded and attached on the next start. On an older build, remove that task's worktree (`git worktree remove --force`) and delete its `tw/…` branch. |
+| A retry says `already exists` for a `tw/…` worktree (an older build) | Remove that task's worktree (`git worktree remove --force <dir>`) and delete its `tw/…` branch, then delegate again. |
 | Tasks start no agent | `board.agents` (default 4) are busy, or the task waits `--after` others. `tern-wingman details <id>`. |
 | An agent asks for approvals nobody sees | `worker.access ask` is set. Set it back to `full`, or answer in the task's tab (`Alt+O`). |
 | A task is stuck on "Finishing" | `Ctrl+L` or `finish <id>` takes it as it is. |

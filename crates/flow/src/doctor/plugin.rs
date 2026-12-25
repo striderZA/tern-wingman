@@ -58,7 +58,7 @@ pub fn check(pkg: Option<&Package>, listed: &Result<Vec<Value>, String>, plugins
     let entry = listed.as_ref().ok().and_then(|l| l.iter().find(|p| p.s("id") == ID));
     let Some(pkg) = pkg else {
         out.push(Found::bad(format!("The {ID} plugin is not in Tern's plugins folder{}", plugins.map(|p| format!(" ({})", tilde(&p.display().to_string()))).unwrap_or_default()),
-            format!("Write it where Tern looks and load it: tern-wingman plugin write \"{}\" && tern plugin reload {ID}", plugins.map(|p| p.join(ID).display().to_string()).unwrap_or_else(|| "<plugins folder>/wingman".into()))));
+            "Run: tern-wingman install (it links this program's plugin in Tern and loads it)"));
         return out;
     };
     let from = if pkg.linked { format!("linked from {}", tilde(&pkg.dir.display().to_string())) } else { format!("installed in {}", tilde(&pkg.dir.display().to_string())) };

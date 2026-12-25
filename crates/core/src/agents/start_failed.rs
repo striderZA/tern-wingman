@@ -70,7 +70,9 @@ pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
     if said.contains("timed out waiting for agent startup") {
         return why(format!("{k} did not come up within a minute"), format!("Look at its terminal: whatever it shows (an update, a question, an error) is in the way. Deal with that, then {again}."));
     }
-    let first = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it could not be started");
+    // git's own reason is its "fatal:" or "error:" line: a progress line before it ("Preparing worktree …") is not why it failed.
+    let reason = said.lines().map(str::trim).find(|l| l.starts_with("fatal:") || l.starts_with("error:"));
+    let first = reason.or_else(|| said.lines().map(str::trim).find(|l| !l.is_empty())).unwrap_or("it could not be started");
     why(first.trim_end_matches('.').chars().take(160).collect(), format!("Fix what Tern reports, then {again}."))
 }
 /// The whole account: what went wrong, what Tern said, the terminal's last lines, and where to look further.
@@ -93,4 +95,16 @@ pub fn say(s: &Start, said: &str, log_file: &Path) -> String {
     let w = explain(s, said, "");
     log(log_file, s.kind, &detail(&w, said, "", "", log_file));
     format!("{}. {} What its terminal showed is in {}.\nWhat Tern said: {}", cap(&w.short), w.next, log_file.display(), said.trim())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reason_git_gives_is_said_not_the_progress_line_before_it() {
+        let s = Start { kind: "", setting: "worker.agent", again: "delegate again" };
+        let w = explain(&s, "Preparing worktree (new branch 'tw/1-x-2').\nfatal: '/w/1-x' already exists", "");
+        assert_eq!(w.short, "fatal: '/w/1-x' already exists");
+    }
 }
