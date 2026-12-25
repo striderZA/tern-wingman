@@ -7,15 +7,15 @@ use tw_flow::json::Value;
 use super::worktrees::git;
 use super::ORIGIN_URL;
 
-/// Changes when the template's shape does, so a template built for an older shape is not copied.
-const VERSION: &str = "v1";
-
 /// The template folder for this kind of repo, built when it is not there yet. It lives in the test target's temporary
-/// folder (`CARGO_TARGET_TMPDIR`), so `cargo clean` removes it and a later run reuses it.
+/// folder (`CARGO_TARGET_TMPDIR`), so `cargo clean` removes it and a later run reuses it. The folder's name holds a hash
+/// of this file and of mod.rs (where the world's git environment and the recipe's callers live) and of the repo settings,
+/// so a template built by an older recipe or for other settings is never copied.
 pub fn of(origin: bool, repo_settings: Option<&Value>) -> PathBuf {
     let settings = repo_settings.map(|v| v.to_string()).unwrap_or_default();
     let kind = if origin { "origin" } else { "plain" };
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("git-templates").join(format!("{VERSION}-{kind}-{:016x}", fnv1a(settings.as_bytes())));
+    let recipe = fnv1a(&[include_bytes!("template.rs").as_slice(), include_bytes!("mod.rs")].concat());
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("git-templates").join(format!("{kind}-{recipe:016x}-{:016x}", fnv1a(settings.as_bytes())));
     if !dir.is_dir() { build(&dir, origin, repo_settings); }
     dir
 }
