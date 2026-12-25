@@ -53,3 +53,23 @@ pub fn reopen_line(name: &str, args: &[String], session: &str) -> Option<Vec<Str
     out.splice(at..at, fill(k.resume, session));
     Some(out)
 }
+
+/// The one OpenCode session a launch made: from OpenCode's own listing (`session list --format json`), the only session in
+/// the launch's folder created at or after the launch's start and not held by another launch. Zero matches and several both
+/// give an error, so nothing is learned until exactly one session is the launch's.
+pub fn opencode_session_of(listing: &str, cwd: &str, started: i64, held: &dyn Fn(&str) -> bool) -> Result<String, String> {
+    let listed: Vec<crate::json::Value> = serde_json::from_str(listing).map_err(|e| format!("opencode's session list is not JSON ({e})"))?;
+    let want = folder(cwd);
+    let found: Vec<String> = listed.iter()
+        .filter(|s| folder(s["directory"].as_str().unwrap_or("")) == want && s["created"].as_i64().is_some_and(|c| c >= started))
+        .filter_map(|s| s["id"].as_str().map(String::from))
+        .filter(|id| !held(id))
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err("no OpenCode session was created in this folder since the launch yet".into()),
+        many => Err(format!("{} OpenCode sessions were created in this folder since the launch: none is the launch's", many.len())),
+    }
+}
+/// A folder compared the way Windows and POSIX write it: separators, a trailing one, and case (Windows folders).
+fn folder(p: &str) -> String { let p = p.replace('\\', "/"); let p = p.trim_end_matches('/'); if cfg!(windows) { p.to_ascii_lowercase() } else { p.to_string() } }

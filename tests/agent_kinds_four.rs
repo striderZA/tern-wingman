@@ -107,7 +107,7 @@ fn a_setting_that_names_one_of_the_four_is_valid_and_the_default_is_still_omp() 
 fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_as_omp() {
     let _w = world();
     let host = plugin::host(|_, _| Ok(json!({})));
-    for k in ["claude", "codex", "pi", "opencode"] {
+    for k in ["claude", "codex", "pi"] {
         let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": k, "pane_id": "1", "args": [] })).unwrap_err();
         assert_eq!(e.code, "adapter_not_ready", "{k}");
         assert!(e.message.starts_with(&format!("Set the role to omp: the board cannot start {k} yet")), "{}", e.message);
@@ -121,11 +121,12 @@ fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_a
 #[test]
 fn start_args_refuses_a_kind_the_board_cannot_start_before_anything_is_opened() {
     let _w = world();
-    for k in ["claude", "codex", "pi", "opencode"] {
+    for k in ["claude", "codex", "pi"] {
         let e = start_args(k, &StartOpts::default()).unwrap_err().msg;
         assert!(e.starts_with(&format!("Set the role to omp: the board cannot start {k} yet")), "{e}");
     }
     assert!(start_args("omp", &StartOpts::default()).is_ok(), "omp still starts");
+    assert!(start_args("opencode", &StartOpts::default()).is_ok(), "opencode starts: its turn end is the Tern fallback");
 }
 
 #[test]

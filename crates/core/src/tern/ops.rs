@@ -166,6 +166,7 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let session = crate::agents::session::named_by(req.s("kind"), &args);
     let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
     launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
+    launch::mark_started(name, launch::now_ms()).map_err(|m| err("bad_launch", m))?;
     let argv = launch::argv(&spec);
     let reused = p.b("real");
     // A tab the window opened with the board's name (layout.tab) is one whose title the board marks. A tab reused on a restart
@@ -180,6 +181,7 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
         opened(&v)?
     };
     reg.bind(id, &real);
+    launch::bind_pane(&real, name).map_err(|m| err("bad_launch", m))?;
     if let Some(p) = reg.pane_mut(id) {
         p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null });
         if let Some(n) = named { p["named"] = json!(n); }
@@ -254,12 +256,26 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
     match name {
         "agent_state" => if let Some(p) = reg.pane_mut(&id) {
             if p.at("agent").is_object() {
-                if data.s("new") == "exited" { p["agent"] = Value::Null; } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone(); }
+                if data.s("new") == "exited" { p["agent"] = Value::Null; launch::unbind_pane(&data.t("pane")); } else {
+                    let n = p.at("agent").i("seq") + 1;
+                    // OpenCode has no turn-end hook: its turn ends when Tern's state goes from working to idle (the fallback).
+                    if p.at("agent").s("kind") == "opencode" && data.s("old") == "working" && data.s("new") == "idle" { let c = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(c); }
+                    p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone();
+                }
             }
         },
-        "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; } else { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },
-        "pane_exited" => reg.drop_pane(&id),
+        "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; launch::unbind_pane(&data.t("pane")); } else if p.at("agent").s("kind") != "opencode" { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },
+        "pane_exited" => { launch::unbind_pane(&data.t("pane")); reg.drop_pane(&id) }
         _ => return None,
+    }
+    // OpenCode names its conversation only once it has run: learn it when its turn starts working (the listing of its folder).
+    // A listing that does not give exactly one session is not recorded, and the next working state tries again.
+    if name == "agent_state" && data.s("new") == "working" {
+        if let Some(a) = reg.pane(&id).map(|p| p.at("agent").clone()) {
+            if a.s("kind") == "opencode" && launch::read_spec(a.s("name")).is_some_and(|s| s.session.is_empty()) {
+                if let Ok(listing) = launch::opencode_listing() { let _ = launch::learn_opencode(a.s("name"), &listing); }
+            }
+        }
     }
     reg.save();
     Some(id)

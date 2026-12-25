@@ -6,7 +6,7 @@ use crate::common;
 use common::*;
 use tw_core::tern::launch::{self, Spec};
 use tw_flow::agents::adapter;
-use tw_flow::agents::session::{named_by, reopen_line, without_session};
+use tw_flow::agents::session::{named_by, opencode_session_of, reopen_line, without_session};
 use tw_flow::agents::start::{flag_args, StartOpts};
 use tw_flow::exec::plan;
 
@@ -218,4 +218,55 @@ fn a_claude_fork_session_never_reopens() {
     let _w = world();
     assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--fork-session"]), "c-1").is_none(), "claude's --fork-session forks a new session");
     assert!(reopen_line("claude", &s(&["--session-id", "c-1", "--model", "x"]), "c-1").is_some(), "other claude switches are kept");
+}
+
+/// OpenCode 1.18.34's own `session list --format json`, as it printed here (the probe run in an isolated XDG home).
+const LISTED: &str = r#"[{"id":"ses_d5263ebdfffe9Hc3C6df9HFV2r","title":"probe","updated":1798209016947,"created":1798209016864,"projectId":"global","directory":"C:\\Users\\u086578\\wt"}]"#;
+const NOTHELD: fn(&str) -> bool = |_| false;
+
+#[test]
+fn an_opencode_listing_gives_the_one_session_its_launch_made_or_none() {
+    let _w = world();
+    let cwd = if cfg!(windows) { r"C:\Users\u086578\wt" } else { "/home/u/wt" };
+    let listed = if cfg!(windows) { LISTED.to_string() } else { LISTED.replace(r"C:\\Users\\u086578\\wt", "/home/u/wt") };
+    assert_eq!(opencode_session_of(&listed, cwd, 1798209016000, &NOTHELD).unwrap(), "ses_d5263ebdfffe9Hc3C6df9HFV2r", "created after the start");
+    assert!(opencode_session_of(&listed, cwd, 1798209017000, &NOTHELD).is_err(), "created before the launch is another conversation");
+    assert!(opencode_session_of(&listed, "/elsewhere", 1798209016000, &NOTHELD).is_err(), "another folder is another conversation");
+    assert!(opencode_session_of(&listed, cwd, 1798209016000, &|id| id.starts_with("ses_d5")).is_err(), "a session another launch holds is not this one");
+    let two = LISTED.replace("]", &format!(",{}]", LISTED.trim_start_matches('[').trim_end_matches(']').replace("ses_d5263ebdfffe9Hc3C6df9HFV2r", "ses_other")));
+    let two = if cfg!(windows) { two } else { two.replace(r"C:\\Users\\u086578\\wt", "/home/u/wt") };
+    assert!(opencode_session_of(&two, cwd, 1798209016000, &NOTHELD).is_err(), "two sessions since the launch: none is known to be the launch's");
+    assert!(opencode_session_of("not json", cwd, 0, &NOTHELD).is_err(), "a listing that is not JSON learns nothing");
+}
+
+#[test]
+fn an_opencode_launch_learns_its_session_once_and_a_restore_names_it_without_a_second_one() {
+    let w = world();
+    let cwd = w.root.display().to_string();
+    let name = "tw-oc-learn";
+    let args = flag_args("opencode", &StartOpts { model: "anthropic/claude-opus-5-5".into(), folder: w.root.clone(), ..Default::default() }).unwrap();
+    launch::write_spec(&Spec { name: name.into(), program: "opencode".into(), args: args.clone(), env: vec![], cwd: cwd.clone(), session: String::new() }).unwrap();
+    launch::mark_started(name, 1798209016000).unwrap();
+    assert_eq!(launch::read_spec(name).unwrap().session, "", "a fresh OpenCode names no session yet");
+    let listing = LISTED.replace(r"C:\\Users\\u086578\\wt", &cwd.replace('\\', r"\\"));
+    assert_eq!(launch::learn_opencode(name, &listing).unwrap(), "ses_d5263ebdfffe9Hc3C6df9HFV2r");
+    let learned = launch::read_spec(name).unwrap();
+    assert_eq!(learned.session, "ses_d5263ebdfffe9Hc3C6df9HFV2r");
+    assert_eq!(learned.args, ["--session", "ses_d5263ebdfffe9Hc3C6df9HFV2r", "--auto", "-m", "anthropic/claude-opus-5-5"], "the reopen names the session once");
+    assert!(launch::learn_opencode(name, &listing).is_err(), "a launch that already names one learns no other");
+    let other = "tw-oc-other";
+    launch::write_spec(&Spec { name: other.into(), program: "opencode".into(), args: args.clone(), env: vec![], cwd: cwd.clone(), session: String::new() }).unwrap();
+    launch::mark_started(other, 1798209016000).unwrap();
+    assert!(launch::learn_opencode(other, &listing).is_err(), "a session another launch holds is never given to a second one");
+    assert_eq!(launch::read_spec(other).unwrap().session, "", "nothing is written on a refusal");
+}
+
+#[test]
+fn a_pane_record_names_its_launch_until_the_pane_is_gone() {
+    let _w = world();
+    launch::bind_pane("57", "tw-oc-pane").unwrap();
+    assert_eq!(launch::name_of_pane("57").as_deref(), Some("tw-oc-pane"));
+    assert!(launch::bind_pane("../57", "tw-oc-pane").is_err(), "a pane number that is not digits is refused");
+    launch::unbind_pane("57");
+    assert_eq!(launch::name_of_pane("57"), None, "a closed pane is forgotten, so a later pane with its number is not handed the launch");
 }

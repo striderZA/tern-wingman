@@ -41,7 +41,53 @@ pub fn learn_session(name: &str, id: &str) -> Result<(), String> {
     let kind = crate::agents::kinds::kind_named(&s.program).map(|k| k.name).ok_or_else(|| format!("{} is not an agent kind", s.program))?;
     s.args = crate::agents::session::reopen_line(kind, &s.args, id).ok_or_else(|| format!("{} cannot be reopened by session id as launched", s.program))?;
     s.session = id.into();
-    write_spec(&s)
+    let started = started_of(name);
+    write_spec(&s)?;
+    if let Some(at) = started { mark_started(name, at)?; }
+    Ok(())
+}
+/// The time (ms since the epoch) now, as a launch's start is recorded.
+pub fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
+/// Records when a launch was started, so the session it makes is told apart from the sessions made before it.
+pub fn mark_started(name: &str, at: i64) -> Result<(), String> {
+    if !name_ok(name) { return Err(format!("`{name}` is not a name the board gives an agent")); }
+    let mut o = read_obj(&spec_file(name)).ok_or_else(|| format!("no launch named `{name}`"))?;
+    o.insert("started".into(), json!(at));
+    write_private(&spec_file(name), Value::Object(o).to_string().as_bytes()).map_err(|e| e.msg)
+}
+/// When a launch was started (ms since the epoch), if it was recorded.
+pub fn started_of(name: &str) -> Option<i64> { read_obj(&spec_file(name))?.get("started")?.as_i64() }
+/// The launch a tab's pane runs, recorded when the tab opens (`pane.<pane>.json`): the plugin finds it on a restart by the
+/// pane, which Tern keeps when it starts the pane again, since an OpenCode line names no session until it has learned one.
+fn pane_file(pane: &str) -> PathBuf { dir().join(format!("pane.{pane}.json")) }
+pub fn bind_pane(pane: &str, name: &str) -> Result<(), String> {
+    if !name_ok(name) || !pane.chars().all(|c| c.is_ascii_digit()) || pane.is_empty() { return Err(format!("`{pane}` is not a pane the board can bind")); }
+    std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
+    write_private(&pane_file(pane), json!({ "name": name }).to_string().as_bytes()).map_err(|e| e.msg)
+}
+/// The launch name a pane was bound to, if any.
+pub fn name_of_pane(pane: &str) -> Option<String> { read_obj(&pane_file(pane))?.get("name")?.as_str().map(String::from) }
+/// Learns an OpenCode launch's session from OpenCode's own listing (`session list --format json`): the one session that
+/// was created in the launch's folder after it started and that no other launch holds (session.rs). Nothing is recorded
+/// when the listing does not give exactly one.
+pub fn learn_opencode(name: &str, listing: &str) -> Result<String, String> {
+    let s = read_spec(name).ok_or_else(|| format!("no launch named `{name}`"))?;
+    let started = started_of(name).ok_or_else(|| format!("`{name}` has no start time"))?;
+    let id = crate::agents::session::opencode_session_of(listing, &s.cwd, started, &|id| session_file(id).exists())?;
+    learn_session(name, &id)?;
+    Ok(id)
+}
+thread_local! { static FAKE_LISTING: std::cell::RefCell<Option<Result<String, String>>> = const { std::cell::RefCell::new(None) }; }
+/// A stand-in for OpenCode's listing (tests): what `session list` answers, so no OpenCode is run.
+pub fn set_listing(f: Option<Result<String, String>>) { FAKE_LISTING.with(|x| *x.borrow_mut() = f); }
+/// Runs OpenCode's listing of its sessions (`session list --format json`) under the board's own environment, as the tab's
+/// OpenCode reads it.
+pub fn opencode_listing() -> Result<String, String> {
+    if let Some(f) = FAKE_LISTING.with(|x| x.borrow().clone()) { return f; }
+    let out = std::process::Command::new(crate::agents::kinds::program("opencode")).args(["session", "list", "--format", "json"]).stdin(std::process::Stdio::null()).output()
+        .map_err(|e| format!("opencode did not start ({e})"))?;
+    if !out.status.success() { return Err(format!("opencode session list failed ({})", out.status)); }
+    String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 pub fn read_spec(name: &str) -> Option<Spec> {
     if !name_ok(name) { return None; }
@@ -61,3 +107,6 @@ pub fn command_line(argv: &[String]) -> String {
     let call = shell == crate::util::Shell::PowerShell && argv.first().is_some_and(|a| !plain(a));
     format!("{}{}", if call { "& " } else { "" }, words.join(" "))
 }
+/// Forgets a pane's launch record once its agent has ended or its pane closed, so a later pane Tern gives the same number
+/// is never handed this launch's session.
+pub fn unbind_pane(pane: &str) { if pane.chars().all(|c| c.is_ascii_digit()) && !pane.is_empty() { let _ = std::fs::remove_file(pane_file(pane)); } }

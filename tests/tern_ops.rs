@@ -248,3 +248,25 @@ fn nothing_is_said_to_run_beside_an_agent_at_rest_and_an_agent_in_a_turn_is_neve
     assert_eq!(children(&h).unwrap_err().code, "unsupported_op");
     assert_eq!(ops::answer(&h.link, "pane.children", &json!({ "pane_id": "7" })).unwrap_err().code, "pane_not_found");
 }
+
+#[test]
+fn an_opencode_turn_is_counted_once_when_it_goes_from_working_to_idle_and_its_exit_ends_the_agent() {
+    let w = world();
+    let h = fake();
+    launch::set_listing(Some(Err("no session yet".into())));
+    let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "T" })).unwrap();
+    let pane = ws.at("root_pane").t("pane_id");
+    ops::answer(&h.link, "agent.start", &json!({ "name": "tw-oc-1", "kind": "opencode", "pane_id": pane, "args": ["--auto", "-m", "anthropic/claude-opus-5-5"] })).unwrap();
+    let real = (40 + h.asked.lock().unwrap().iter().filter(|(o, _)| o == "layout.tab").count()).to_string();
+    let status = |h: &Host| ops::answer(&h.link, "agent.get", &json!({ "target": "tw-oc-1" })).unwrap().at("agent").clone();
+    ops::signal("agent_state", &json!({ "pane": real, "old": "idle", "new": "working" }));
+    ops::signal("agent_state", &json!({ "pane": real, "old": "working", "new": "idle" }));
+    ops::signal("agent_finished", &json!({ "pane": real, "result": "done" }));
+    assert_eq!(status(&h).i("completion_seq"), 1, "one turn, counted once: agent_finished is not a second count for OpenCode");
+    ops::signal("agent_state", &json!({ "pane": real, "old": "idle", "new": "idle" }));
+    ops::signal("agent_state", &json!({ "pane": real, "old": "working", "new": "waiting_input" }));
+    assert_eq!(status(&h).i("completion_seq"), 1, "idle without a working turn and a wait for the user are no completion");
+    ops::signal("agent_finished", &json!({ "pane": real, "result": "exited" }));
+    assert!(ops::answer(&h.link, "agent.get", &json!({ "target": "tw-oc-1" })).unwrap().at("agent").is_null(), "an exit ends the agent");
+    launch::set_listing(None);
+}

@@ -358,20 +358,34 @@ end)
 -- for omp and runs the same line again after a restart (omp opens the session its `--session-id` names). What the task's own environment is, Tern is told as the tab spawns: the board
 -- keeps the launch of each session in <home>/data/launch/<session>.json, and the session is found on the line.
 local home_dir = nil
-local function launch_env(session)
+local function home()
 	if home_dir == nil then
 		local ok, dir = pcall(tern.fs.read, "home.txt", 4096)
 		home_dir = ok and dir or false
 	end
-	if not home_dir then
-		return nil
-	end
-	local ok, text = pcall(tern.fs.read, home_dir .. "/data/launch/" .. session .. ".json", 65536)
+	return home_dir
+end
+local function read_launch(file)
+	local ok, text = pcall(tern.fs.read, file, 65536)
 	if not ok then
 		return nil
 	end
 	local ok2, launch = pcall(tern.json.decode, text)
-	return ok2 and type(launch) == "table" and launch.env or nil
+	return ok2 and type(launch) == "table" and launch or nil
+end
+local function launch_env(session)
+	local dir = home()
+	if not dir then
+		return nil
+	end
+	local launch = read_launch(dir .. "/data/launch/" .. session .. ".json")
+	return launch and launch.env or nil
+end
+-- The launch a pane runs: the record the board wrote when it opened the pane's tab (pane.<n>.json), then the launch it names.
+local function launch_of_pane(pane)
+	local dir = home()
+	local record = dir and pane and read_launch(dir .. "/data/launch/pane." .. tostring(pane) .. ".json")
+	return record and record.name and read_launch(dir .. "/data/launch/" .. record.name .. ".json") or nil
 end
 local UUID = "%x+%-%x+%-%x+%-%x+%-%x+"
 -- The session a line names: `--session-id <uuid>`, `--resume <uuid>` or `--resume '<dir>/<time>_<uuid>.jsonl'`.
@@ -381,6 +395,25 @@ local function session_of(line)
 		or string.match(line, "_(" .. UUID .. ")%.jsonl")
 end
 tern.on("spawn", function(spec)
+	if string.match(spec.program, "opencode$") or string.match(spec.program, "opencode%.exe$") then
+		-- OpenCode's line names no session until the board has learned one (on the first working turn), so a restarted pane
+		-- gets the session its launch learned, on the line, and the launch's environment. A launch that learned none is as it was.
+		local launch = launch_of_pane(spec.env.TERN_PANE)
+		if not launch or launch.cwd ~= spec.cwd then
+			return nil
+		end
+		for k, v in pairs(launch.env or {}) do
+			spec.env[k] = v
+		end
+		if launch.session and launch.session ~= "" and not string.find(table.concat(spec.args, " "), "--session", 1, true) then
+			local args = { "--session", launch.session }
+			for _, a in ipairs(spec.args) do
+				table.insert(args, a)
+			end
+			spec.args = args
+		end
+		return spec
+	end
 	local line = table.concat(spec.args, " ")
 	if not string.find(line, "omp ", 1, true) then
 		return nil
