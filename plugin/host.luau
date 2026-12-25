@@ -22,9 +22,17 @@ local EMPTY = { repos = {} }
 local sidebar_epoch = tostring({})
 local sidebar_seq = 0
 local sidebar = { rev = sidebar_epoch .. "/0", data = EMPTY }
+-- The panel blocks (the native workspace and agent panel, `wingman.panel`) running now: pane -> BlockCx. They draw the same
+-- sidebar data, so a change re-renders them.
+local panels = {}
 local function set_sidebar(data)
 	sidebar_seq = sidebar_seq + 1
 	sidebar = { rev = sidebar_epoch .. "/" .. sidebar_seq, data = data }
+	for pane, cx in panels do
+		pcall(function()
+			cx:render()
+		end)
+	end
 end
 
 local function send(msg)
@@ -305,6 +313,69 @@ tern.block.define("board", {
 	end,
 	save = function(state)
 		return { v = 1, from = state and state.from or "" }
+	end,
+})
+
+-- The workspace and agent panel: a standalone native block (`wingman.panel`) that lists the same repos, tasks and agents as the
+-- sidebar, from the data serve sent. A row's click sends `wingman://focus?pane=<pane>` to the window that clicked, whose route
+-- handler focuses the pane (and toasts when it is not open). Nothing on it depends on the sidebar being shown.
+local function panel_rows()
+	local rows = {}
+	local function row(text, pane)
+		rows[#rows + 1] = tern.ui.button(text, { variant = "quiet", role = "wingman-row", actions = { click = "focus:" .. (pane or "") } })
+	end
+	local repos = sidebar.data.repos or {}
+	if #repos == 0 then
+		rows[#rows + 1] = tern.ui.text("No tasks yet.")
+		return rows
+	end
+	for _, repo in ipairs(repos) do
+		rows[#rows + 1] = tern.ui.text(repo.repo ~= "" and repo.repo or "(no repo)")
+		for _, t in ipairs(repo.tasks or {}) do
+			local wingman = type(t.wingman) == "table" and t.wingman.text or "?"
+			row((t.title or "(untitled)") .. " · Wingman: " .. wingman, t.focus)
+			if type(t.worker) == "table" then
+				row("  worker · omp " .. (t.worker.omp or "none"), t.worker.pane)
+			end
+			if type(t.reviewer) == "table" then
+				row("  reviewer · omp " .. (t.reviewer.omp or "none"), t.reviewer.pane)
+			end
+		end
+	end
+	return rows
+end
+
+tern.block.define("panel", {
+	font = "sans",
+	init = function(cx, _args, _saved)
+		panels[cx.pane] = cx
+		return { pane = cx.pane }
+	end,
+	view = function(_state, _cx)
+		return { main = tern.ui.col(panel_rows()) }
+	end,
+	title = function(_state)
+		return "Wingman"
+	end,
+	event = function(_state, ev, cx)
+		if ev.ev ~= "action" or type(ev.act) ~= "string" then
+			return
+		end
+		local pane = ev.act:match("^focus:(%d*)$")
+		if not pane then
+			return
+		end
+		if pane == "" then
+			cx:toast("info", "Its agent's tab is not open yet")
+		else
+			cx:open("wingman://focus?pane=" .. pane)
+		end
+	end,
+	unmount = function(state, _cx)
+		panels[state.pane] = nil
+	end,
+	save = function(state)
+		return { v = 1 }
 	end,
 })
 

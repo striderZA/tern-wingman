@@ -100,15 +100,18 @@ local function push()
 end
 
 -- Focuses a pane on the next turn of the loop (a command's own focus is handed back to the pane when it closes, after it).
+-- A pane that is not open, or that Tern no longer has, says so in a toast: a click or key on a row never does nothing.
 local function focus_pane(pane)
 	local n = tonumber(pane)
-	if not n then
-		return false
-	end
 	tern.timer(0, function(cx)
-		cx.layout:focus(n)
+		if not n then
+			cx:toast("info", "Its agent's tab is not open yet")
+		elseif not cx.session:resolve(n) then
+			cx:toast("info", "Its agent's tab is closed")
+		else
+			cx.layout:focus(n)
+		end
 	end)
-	return true
 end
 
 -- The tasks that need you, the most urgent first (the board's Wingman state, then a waiting agent: the `attention` number
@@ -169,6 +172,8 @@ local function act(action, id, focus)
 				folded[r.repo] = not folded[r.repo] or nil
 			elseif r.kind == "agent" then
 				focus_pane(r.agent.pane)
+			else
+				focus_pane(r.task.focus)
 			end
 		end
 	elseif action == "next" then
@@ -188,10 +193,8 @@ local function act(action, id, focus)
 		else
 			folded[pick.repo] = nil
 			cursor = "t:" .. pick.task.id
-			if focus and not focus_pane(pick.task.focus) then
-				tern.timer(0, function(cx)
-					cx:toast("info", "Its agent's tab is not open yet")
-				end)
+			if focus then
+				focus_pane(pick.task.focus)
 			end
 		end
 	elseif here then
@@ -213,7 +216,7 @@ local function act(action, id, focus)
 				folded[here.repo] = not folded[here.repo] or nil
 			elseif here.kind == "agent" then
 				focus_pane(here.agent.pane)
-			elseif here.task.focus then
+			else
 				focus_pane(here.task.focus)
 			end
 		end
@@ -249,6 +252,37 @@ local function ensure_sidebar()
 			sidebar_mounted = false
 		end,
 	})
+end
+
+-- The workspace and agent panel: a standalone native block (`wingman.panel`, drawn by the host half from the same data as the
+-- sidebar). A repeat open focuses the panel pane that is already in the window, found from the session's panes by the block
+-- kind each pane reports (`PaneInfo.block`), so it survives a restart or a plugin reload (no duplicates). Nothing here depends
+-- on the sidebar being shown, and the tab orientation is never changed.
+local PANEL_KIND = "wingman.panel"
+
+local function find_panel(cx)
+	for _, p in ipairs(cx.session:panes()) do
+		if p.block == PANEL_KIND then
+			return p.pane
+		end
+	end
+	return nil
+end
+
+local function show_panel(cx)
+	local existing = find_panel(cx)
+	if existing then
+		tern.timer(0, function(c)
+			c.layout:focus(existing)
+		end)
+		return true
+	end
+	local pane = cx:new_block(PANEL_KIND, {}, nil, { focus = true })
+	if not pane then
+		cx:toast("error", "Could not open the Wingman panel: the Wingman plugin's panel block is not available. Reload the plugin (Settings › Plugins) and try again.")
+		return false
+	end
+	return true
 end
 
 local function pull_sidebar(cx)
@@ -426,6 +460,13 @@ local function show(p, cx, done)
 end
 
 tern.route.link(function(link, cx)
+	-- A panel row's click (the host half's `wingman://focus?pane=N`): the pane is focused as a sidebar row focuses it, and a pane
+	-- that is not open says so in a toast.
+	local focus_pane_id = string.match(link.url, "^wingman://focus%?pane=(%d+)$")
+	if focus_pane_id then
+		focus_pane(tonumber(focus_pane_id))
+		return { handled = true }
+	end
 	local show_id, show_payload = string.match(link.url, "^wingman://show%?id=(%d+)&p=(.*)$")
 	if show_id then
 		local ok, p = pcall(tern.json.decode, dec(show_payload))
@@ -534,6 +575,27 @@ tern.command({
 	keys = { "ctrl+alt+n" },
 	run = function(cx)
 		act("attention", nil, true)
+	end,
+})
+
+-- Opens or focuses the Wingman panel from anywhere: the palette row, and the Wingman widget in the widget bar (which the user
+-- places from Edit widgets), so the panel can be reached with the sidebar hidden.
+tern.command({
+	id = "show_panel",
+	title = "Open the Wingman panel",
+	description = "Opens the Wingman panel (the workspace and agent list) as its own block, or focuses it when it is already open.",
+	icon = "sparkle",
+	run = function(cx)
+		show_panel(cx)
+	end,
+})
+
+tern.chrome.widget("panel", {
+	name = "Wingman panel",
+	description = "Opens the Wingman panel.",
+	icon = "sparkle",
+	render = function(_pane)
+		return { text = "Wingman", title = "Open the Wingman panel", command = "plugin.wingman.show_panel" }
 	end,
 })
 
