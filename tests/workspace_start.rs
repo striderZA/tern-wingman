@@ -56,3 +56,24 @@ fn with_no_origin_main_means_your_checkouts_commit() {
     assert_eq!(head(tree), local, "with no remote the task starts from your checkout");
     assert_eq!(read(&tree.join("mine.txt")), "local\n");
 }
+
+#[test]
+fn a_start_that_failed_after_its_worktree_was_made_attaches_that_worktree_when_delegated_again() {
+    let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    w.patch(|st| st["workspaceCreateFails"] = json!(true));
+    w.script(json!({ "worker": [{ "status": "working" }] }));
+    let id = w.add("Retry after a failed start");
+    delegate(&id);
+    let failed = settle(&id);
+    assert_eq!(failed.s("stage"), "failed");
+    let tree = Path::new(failed.s("worktree")).to_path_buf();
+    assert!(tree.exists(), "the worktree made before Tern refused is recorded, so the retry can use it");
+    assert_eq!(failed.s("branch"), "tw/1-retry-after-a-failed-start");
+    w.patch(|st| st["workspaceCreateFails"] = json!(false));
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+    assert_eq!(t.s("branch"), "tw/1-retry-after-a-failed-start", "the same branch, not a -2 one");
+    assert_eq!(t.s("worktree"), tree.display().to_string());
+    assert_eq!(git(&w.root, &["worktree", "list", "--porcelain"]).matches("\nworktree ").count() + 1, 2, "one worktree of the task, none more");
+}

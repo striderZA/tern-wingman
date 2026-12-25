@@ -98,7 +98,10 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
         if exists(t.s("worktree")) {
             attach_worktree(&root, Path::new(t.s("worktree")), t.s("branch"))?;
             res = api.workspace_create(t.s("worktree"), &label, &board_env())?;
-            patch = Obj::new();
+            // A start that failed before it finished (fresh still set): its files and repo facts come as the first start's would.
+            let retry = t.b("fresh");
+            copy = retry;
+            patch = if retry { let (facts, refused) = repo_file(&root, Some(t.s("baseSha"))); obj(json!({ "repoFile": facts, "repoRefused": refused })) } else { Obj::new() };
         } else if can_worktree(&root) && !t.b("startedOnce") { // a task in a repo always works in a worktree of its own
             let from = match base_ref(&root, &t) { Ok(f) => f, Err(e) => return refuse_start(g, &e.msg) };
             // A repo with no commits yet has nothing to branch from: give it an empty first commit (files and index stay).
@@ -118,6 +121,8 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
                 making(&root, &branch, &base, || crate::attempts::place::open_place(&api, &root, &t, &branch, &base))?
             } else {
                 making(&root, &branch, &base, || add_worktree(&root, Path::new(&dir), &branch, &base).map(|_| Value::Null))?;
+                // Recorded before Tern makes the workspace: a start that fails there leaves this worktree, and the next start attaches it.
+                t = g.set(|t| { t.put("worktree", dir.clone()); t.put("branch", branch.clone()); t.put("baseSha", base.clone()); t.put("fresh", true); })?;
                 api.workspace_create(&dir, &label, &board_env())?
             };
             // The repo's own file, read from the commit the worktree starts from: its facts, and what it was refused.
