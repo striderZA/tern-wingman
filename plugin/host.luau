@@ -322,7 +322,7 @@ tern.block.define("board", {
 local function panel_rows()
 	local rows = {}
 	local function row(text, pane)
-		rows[#rows + 1] = tern.ui.button(text, { variant = "quiet", actions = { click = "focus:" .. (pane or "") } })
+		rows[#rows + 1] = tern.ui.button(text, { variant = "quiet", role = "wingman-row", actions = { click = "focus:" .. (pane or "") } })
 	end
 	local repos = sidebar.data.repos or {}
 	if #repos == 0 then
@@ -332,11 +332,12 @@ local function panel_rows()
 	for _, repo in ipairs(repos) do
 		rows[#rows + 1] = tern.ui.text(repo.repo ~= "" and repo.repo or "(no repo)")
 		for _, t in ipairs(repo.tasks or {}) do
-			row(t.title .. " · Wingman: " .. t.wingman.text, t.focus)
-			if t.worker then
+			local wingman = type(t.wingman) == "table" and t.wingman.text or "?"
+			row((t.title or "(untitled)") .. " · Wingman: " .. wingman, t.focus)
+			if type(t.worker) == "table" then
 				row("  worker · omp " .. (t.worker.omp or "none"), t.worker.pane)
 			end
-			if t.reviewer then
+			if type(t.reviewer) == "table" then
 				row("  reviewer · omp " .. (t.reviewer.omp or "none"), t.reviewer.pane)
 			end
 		end
@@ -367,7 +368,7 @@ tern.block.define("panel", {
 		if pane == "" then
 			cx:toast("info", "Its agent's tab is not open yet")
 		else
-			cx:open("wingman://focus?pane=" .. pane, { window = ev.window })
+			cx:open("wingman://focus?pane=" .. pane)
 		end
 	end,
 	unmount = function(state, _cx)

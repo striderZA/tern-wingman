@@ -72,19 +72,35 @@ on_after=$(focused_pane "$after")
 [ "$on_before" != "$on_after" ] || fail "focus: the click did not move focus to the task's pane"
 echo "plugin-click-test: focus: ok"
 
-# The Wingman panel is a native block, opened from the widget with horizontal tabs (the sidebar is not shown). The first click
-# adds one pane; a repeat click focuses that pane, so the layout is unchanged (no duplicate panel). The layout lists every
-# element of the layout, shown or not, so the counts are of the pane sections.
-prepare show
-run show
-show_before=$(shot_of show before)
-show_after=$(shot_of show after)
-show_again=$(shot_of show again)
-panes() {
-  grep -o '"path":"[^"]*section[^"]*"' "$1" | sort -u | wc -l
+# The panel is a native block. Pane roots are the `section.tn-pane` elements directly under the stage; the focused root is the
+# one whose class list holds `on`. Each case runs the same steps in one tab layout: open the panel from the widget, move focus
+# to the left pane with a click, open the panel again from the widget (repeat), then click the panel's row, which focuses pane 2.
+pane_roots() {
+  grep -o '"path":"main#panel>div\.tn-stage>section\.tn-pane[^>"]*"' "$1" | sort -u
 }
-[ "$(panes "$show_after")" -gt "$(panes "$show_before")" ] || fail "show: clicking the Wingman widget did not open the panel"
-[ "$(panes "$show_again")" -eq "$(panes "$show_after")" ] || fail "show: a repeat click opened a duplicate panel"
-echo "plugin-click-test: show: ok"
+# The focused pane's classes, sorted: the same pane can list its classes in another order between shots.
+focused_root() {
+  pane_roots "$1" | grep '\.on\(\.\|"\)' | sed 's/.*tn-float-card//' | tr -d '"' | tr '.' '\n' | sort -u | tr '\n' ' '
+}
+# $1 case: runs its scenario and checks the open, the move away, the repeat open and the row focus.
+check_panel() {
+  prepare "$1"
+  run "$1"
+  before=$(shot_of "$1" before)
+  open=$(shot_of "$1" open)
+  other=$(shot_of "$1" other)
+  again=$(shot_of "$1" again)
+  rowfocus=$(shot_of "$1" rowfocus)
+  [ "$(pane_roots "$open" | wc -l)" -eq "$(( $(pane_roots "$before" | wc -l) + 1 ))" ] || fail "$1: opening the widget did not add exactly one panel pane"
+  [ "$(focused_root "$open")" != "$(focused_root "$other")" ] || fail "$1: the click on the left pane did not move focus away from the panel"
+  [ "$(pane_roots "$again" | wc -l)" -eq "$(pane_roots "$open" | wc -l)" ] || fail "$1: a repeat open added a duplicate panel"
+  [ "$(focused_root "$again")" = "$(focused_root "$open")" ] || fail "$1: a repeat open did not focus the existing panel"
+  [ "$(focused_root "$rowfocus")" != "$(focused_root "$again")" ] || fail "$1: the panel row click did not move focus to its pane"
+  echo "plugin-click-test: $1: ok"
+}
+check_panel show
+check_panel showhidden
+# The hidden case really hides the side tabs (autohide tucks the column off the window edge).
+grep -q 'tabs-auto' "$(shot_of showhidden before)" || fail "showhidden: autohide did not take effect"
 
 echo "plugin-click-test: ok"
