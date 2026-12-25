@@ -1,0 +1,8 @@
+size 1280 800
+tabs horizontal
+widgets set wingman/sidebar
+wait 3000
+shot before
+click "[data-widget=\"wingman/sidebar\"]"
+wait 2500
+shot after

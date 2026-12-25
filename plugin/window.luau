@@ -254,6 +254,22 @@ local function ensure_sidebar()
 	})
 end
 
+-- Shows the Wingman sidebar. Its mount sits in Tern's side tabs, which Tern shows only with vertical tabs, so this runs the
+-- `tabs:vertical` action (a no-op when they are already vertical) and then mounts the sidebar. A failed action toasts why,
+-- with the setting that fixes it. Tern exposes no read of whether the side tabs are hidden (Hide side tabs, or ⌘B), so this
+-- does not toggle them: a hidden column stays hidden until the user shows it.
+local function show_sidebar(cx)
+	local ok, err = pcall(function()
+		cx.actions:run("tabs:vertical")
+	end)
+	if not ok then
+		cx:toast("error", "Could not show the Wingman sidebar: " .. tostring(err) .. ". Set Tabs to Vertical in Settings › Appearance.")
+		return false
+	end
+	ensure_sidebar()
+	return true
+end
+
 local function pull_sidebar(cx)
 	cx.hosts:send(nil, { op = "sidebar", rev = sidebar_rev }):next(function(res, err)
 		if err or type(res) ~= "table" or res.rev == nil or res.rev == sidebar_rev then
@@ -537,6 +553,27 @@ tern.command({
 	keys = { "ctrl+alt+n" },
 	run = function(cx)
 		act("attention", nil, true)
+	end,
+})
+
+-- Shows the Wingman sidebar from anywhere: the palette row, and the Wingman widget in the widget bar (which the user places from
+-- Edit widgets), so the sidebar can be reached while it is hidden.
+tern.command({
+	id = "show_sidebar",
+	title = "Show the Wingman sidebar",
+	description = "Sets Tern's tabs to vertical, where the Wingman sidebar is shown, and mounts it.",
+	icon = "sparkle",
+	run = function(cx)
+		show_sidebar(cx)
+	end,
+})
+
+tern.chrome.widget("sidebar", {
+	name = "Wingman sidebar",
+	description = "Shows the Wingman sidebar.",
+	icon = "sparkle",
+	render = function(_pane)
+		return { text = "Wingman", title = "Show the Wingman sidebar", command = "plugin.wingman.show_sidebar" }
 	end,
 })
 

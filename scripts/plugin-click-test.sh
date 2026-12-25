@@ -72,4 +72,14 @@ on_after=$(focused_pane "$after")
 [ "$on_before" != "$on_after" ] || fail "focus: the click did not move focus to the task's pane"
 echo "plugin-click-test: focus: ok"
 
+# The Wingman sidebar is hidden with horizontal tabs. Its rows are in the layout even then (rect 0, visible false), so the
+# check reads visibility: a `wm-rows` element that is `visible":true`.
+prepare show
+run show
+show_before=$(shot_of show before)
+show_after=$(shot_of show after)
+grep 'wm-rows"' "$show_before" | grep -q '"visible":true' && fail "show: the Wingman sidebar was visible before the click"
+grep 'wm-rows"' "$show_after" | grep -q '"visible":true' || fail "show: clicking the Wingman widget did not show the Wingman sidebar"
+echo "plugin-click-test: show: ok"
+
 echo "plugin-click-test: ok"
