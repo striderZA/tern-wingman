@@ -3,7 +3,9 @@
 # one's output is kept. The steps are those of scripts/check.sh: cargo check --all-targets, the same cargo test binaries
 # (each run in its package's folder with the same environment), and the plugin click test. Only the way the tests run
 # differs. Not CI: scripts/check.sh stays the standard local check.
-# Usage: sh scripts/check-sharded.sh [name-filter]
+# Usage: sh scripts/check-sharded.sh [--quick] [name-filter]
+#   --quick uses Cargo's `quick` profile ([profile.quick] in Cargo.toml) for the local edit loop; without it the dev
+#   profile is built, as scripts/check.sh does. The final gate is `sh scripts/check.sh`.
 #   SHARDS=8 (default) processes at a time. CARGO_TARGET_DIR is namespaced per worktree (scripts/target-dir.sh) and respected.
 #   Results: <target>/sharded-tests/results.tsv (status, milliseconds, test name, test binary) and one log per test in
 #   <target>/sharded-tests/logs/, where <target> is that namespaced folder (or target/ when unset).
@@ -38,6 +40,11 @@ cd "$(dirname "$0")/.."
 
 # The tests run under the guard that refuses the real board and the old home (never_real.rs), as in scripts/check.sh.
 export TERN_WINGMAN_TESTING=1
+quick=0
+if [ "${1:-}" = "--quick" ]; then
+  quick=1
+  shift
+fi
 shards=${SHARDS:-8}
 filter=${1:-}
 out="${CARGO_TARGET_DIR:-target}"
@@ -46,11 +53,18 @@ out="$out/sharded-tests"
 rm -rf "$out"
 mkdir -p "$out/logs" "$out/results"
 
-echo "==> cargo check --workspace --all-targets"
-cargo check --workspace --all-targets
-
-echo "==> cargo test --workspace --no-run (the build of scripts/check.sh)"
-cargo test --workspace --no-run --message-format=json-render-diagnostics > "$out/build.json"
+if [ "$quick" = 1 ]; then
+  echo "==> quick profile (local edit loop; the final gate is sh scripts/check.sh)"
+  echo "==> cargo check --profile quick --workspace --all-targets"
+  cargo check --profile quick --workspace --all-targets
+  echo "==> cargo test --profile quick --workspace --no-run (the build of scripts/check.sh)"
+  cargo test --profile quick --workspace --no-run --message-format=json-render-diagnostics > "$out/build.json"
+else
+  echo "==> cargo check --workspace --all-targets"
+  cargo check --workspace --all-targets
+  echo "==> cargo test --workspace --no-run (the build of scripts/check.sh)"
+  cargo test --workspace --no-run --message-format=json-render-diagnostics > "$out/build.json"
+fi
 
 # Test binaries: the compiler-artifact lines whose profile is a test build. Each gives its package's folder (where cargo
 # runs its tests) and the executable. Paths are JSON strings: backslashes become forward slashes, which git-bash and WSL take.
@@ -104,4 +118,8 @@ fi
 echo "==> sh scripts/plugin-click-test.sh (skipped when tern is not on PATH)"
 sh scripts/plugin-click-test.sh
 
-echo "check-sharded: ok"
+if [ "$quick" = 1 ]; then
+  echo "check-sharded: ok (quick profile; the final gate is sh scripts/check.sh)"
+else
+  echo "check-sharded: ok"
+fi

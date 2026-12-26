@@ -54,9 +54,11 @@ Durable state is files, not a database:
 ```sh
 sh scripts/check.sh                 # the one check: cargo check --all-targets, cargo test --workspace, plugin click test; prints "check: ok"
 sh scripts/check.sh attempts        # same, filtered to test names matching "attempts"
+sh scripts/check.sh --quick [filter]  # local edit loop: same check under Cargo's quick profile; the final gate is check.sh without --quick
 sh scripts/changed-tests.sh <commit> # which test modules a change reaches, or "all"
-sh scripts/check-sharded.sh [filter] # opt-in: same build and tests, one process per test, SHARDS=8 at a time; results in target/sharded-tests
+sh scripts/check-sharded.sh [--quick] [filter] # opt-in: same build and tests, one process per test, SHARDS=8 at a time; results in target/sharded-tests
 cargo test --test main attempts     # one test module (file name), via the single test binary
+cargo test --profile quick --test main attempts # the same module in the quick profile for the edit loop
 UPDATE_SNAPSHOTS=1 cargo test -p tw-board   # regenerate view snapshots
 sh scripts/licenses.sh              # cargo deny + cargo about (THIRD-PARTY-NOTICES)
 sh scripts/package.sh               # release build (--locked), dist/ archive + .sha256
@@ -64,6 +66,8 @@ sh scripts/release-check.sh X.Y.Z [--dist]
 ```
 
 Build with `--locked`. `Cargo.lock` is the lockfile and is version 4. Unset `CARGO_TARGET_DIR` builds in each worktree's own `target/`. A set one is namespaced per worktree by the build scripts (`scripts/target-dir.sh`), so worktrees never share a build folder; cargo run by hand does not do this. Raw test runs need `TERN_WINGMAN_TESTING=1`, which `check.sh` sets. Without it the store guard does not protect the real board.
+
+`--quick` uses the existing `[profile.quick]` in `Cargo.toml` for the local edit loop; the full dev check (`sh scripts/check.sh`) stays the final gate and the release profile is unchanged. How the runners and profiles work: [docs/testing.md](docs/testing.md).
 
 Stale: `npm run check`, `npm test`, `--since` on `check.sh`, and `.githooks/` do not exist. Do not use them.
 
