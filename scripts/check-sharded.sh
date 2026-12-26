@@ -38,7 +38,9 @@ cd "$(dirname "$0")/.."
 export TERN_WINGMAN_TESTING=1
 shards=${SHARDS:-8}
 filter=${1:-}
-out="${CARGO_TARGET_DIR:-target}/sharded-tests"
+out="${CARGO_TARGET_DIR:-target}"
+case "$out" in /*|[A-Za-z]:*) ;; *) out="$PWD/$out" ;; esac
+out="$out/sharded-tests"
 rm -rf "$out"
 mkdir -p "$out/logs" "$out/results"
 
@@ -48,21 +50,32 @@ cargo test --workspace --no-run --message-format=json-render-diagnostics > "$out
 # Test binaries: the compiler-artifact lines whose profile is a test build. Each gives its package's folder (where cargo
 # runs its tests) and the executable. Paths are JSON strings: backslashes become forward slashes, which git-bash and WSL take.
 tasks="$out/tasks.tsv"
+bins="$out/binaries.tsv"
 : > "$tasks"
+: > "$bins"
 grep '"executable":"' "$out/build.json" | while IFS= read -r line; do
   profile=$(printf '%s\n' "$line" | sed 's/.*"profile":{\([^}]*\)}.*/\1/')
   case "$profile" in *'"test":true'*) ;; *) continue ;; esac
   exe=$(printf '%s\n' "$line" | sed 's/.*"executable":"\([^"]*\)".*/\1/' | sed 's/\\\\/\//g')
   manifest=$(printf '%s\n' "$line" | sed 's/.*"manifest_path":"\([^"]*\)".*/\1/' | sed 's/\\\\/\//g')
-  dir=${manifest%/Cargo.toml}
-  # Names as `libtest --list` gives them, one `name: test` a line; a filter keeps the names that contain it, as cargo does.
-  ( cd "$dir" && "$exe" --list --format terse 2>/dev/null ) | sed -n 's/: test$//p' | while IFS= read -r name; do
+  printf '%s\t%s\n' "${manifest%/Cargo.toml}" "$exe"
+done > "$bins"
+# A binary that does not list its tests stops the run: its tests must not vanish from the count. Read from a file, not a
+# pipe, so the exit below is the script's own.
+while IFS=$tab read -r dir exe; do
+  list="$out/list-$(basename "$exe").txt"
+  if ! ( cd "$dir" && "$exe" --list --format terse > "$list" 2>&1 ); then
+    echo "test binary did not list its tests: $exe" >&2; cat "$list" >&2; exit 1
+  fi
+  sed -n 's/: test$//p' "$list" | while IFS= read -r name; do
     case "$name" in *"$filter"*) printf '%s\t%s\t%s\n' "$dir" "$exe" "$name" ;; esac
-  done
-done >> "$tasks"
+  done >> "$tasks"
+  n=$(sed -n 's/: test$//p' "$list" | grep -c -F -- "$filter" || true)
+  echo "==> $(basename "$exe"): $n tests"
+done < "$bins"
 total=$(grep -c . "$tasks" || true)
 [ "$total" -gt 0 ] || { echo "no test matches \"$filter\"" >&2; exit 1; }
-echo "==> $total tests discovered in the test binaries, $shards at a time"
+echo "==> $total tests discovered, $shards at a time"
 
 start=$(date +%s)
 seq 1 "$total" | xargs -P "$shards" -n 1 sh "$self" --one "$tasks" "$out" | sed 's/^/  /' || true
