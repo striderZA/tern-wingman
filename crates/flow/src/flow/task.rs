@@ -19,6 +19,12 @@ fn stat_of(file: &PathBuf) -> Option<(f64, String)> {
 }
 /// The closing note of a task: its file's time and text.
 pub fn note_stat(t: &Obj) -> Option<(f64, String)> { stat_of(&note_file(t)) }
+/// How far a file's time may lag the clock that stamps `armedAt` (ms). Linux stamps file times from a coarse clock that
+/// can trail the real time by a few ms, so a note written just after a turn was armed can carry an earlier time.
+const FILE_CLOCK_LAG_MS: f64 = 10.0;
+/// Whether a closing note with the file time `mtime` (ms) was written after its turn was armed at `armed` (ms). The
+/// note the board already handled is told apart by `handled.note`, so the lag cannot let an old note through.
+pub fn note_after_arm(mtime: f64, armed: f64) -> bool { mtime + FILE_CLOCK_LAG_MS > armed }
 /// A task that was cleaned up leaves no note behind.
 pub fn clear_notes(t: &Obj) {
     let mut files = vec![note_file(t), review_dir(t)];
@@ -43,4 +49,24 @@ pub fn live_of(t: &Obj) -> Value {
     if pane.is_empty() || api.pane_get(pane).is_none() { return json!({ "gone": true }); }
     let status = api.agent_get(pane).ok().flatten().map(|a| a.at("agent_status").clone()).unwrap_or(Value::Null);
     json!({ "gone": false, "status": status })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A note written just after its turn was armed can carry a file time a few ms earlier (a coarse file clock): it still
+    /// counts as this turn's. An old note, a turn ago, does not.
+    #[test]
+    fn a_note_whose_file_time_trails_the_arming_by_a_few_ms_is_this_turns() {
+        let file = std::env::temp_dir().join(format!("tw-note-after-arm-{}.md", std::process::id()));
+        std::fs::write(&file, "Nothing to change.\n").unwrap();
+        let armed = 1_798_296_570_255.0_f64;
+        let f = std::fs::File::options().write(true).open(&file).unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis((armed - 2.0) as u64)).unwrap();
+        drop(f);
+        let (mtime, _) = stat_of(&file).unwrap();
+        std::fs::remove_file(&file).ok();
+        assert!(note_after_arm(mtime, armed), "mtime {mtime} armed {armed}");
+        assert!(!note_after_arm(armed - 60_000.0, armed));
+    }
 }
