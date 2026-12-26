@@ -123,4 +123,19 @@ fn real_programs_smoke_builds_a_marked_non_release_archive_outside_dist_and_rele
     let (ok, out) = r.run(&["scripts/release-check.sh", "0.3.0", "--dist"]);
     assert!(!ok, "release-check must reject a renamed smoke archive: {out}");
     assert!(out.contains("is a local smoke archive, not a release"), "{out}");
+
+    // A marker-free archive under a release name gets no smoke complaint (it still fails for the missing Windows archive).
+    let clean = r.dir.join("clean");
+    std::fs::create_dir_all(&clean).unwrap();
+    for f in ["LICENSE", "THIRD-PARTY-NOTICES", "README.md"] {
+        std::fs::copy(r.dir.join(f), clean.join(f)).unwrap();
+    }
+    std::fs::write(clean.join("tern-wingman"), "program\n").unwrap();
+    let o = Command::new("tar").args(["-czf", renamed.to_str().unwrap(), "-C", clean.to_str().unwrap(), "."]).output().unwrap();
+    assert!(o.status.success());
+    let hex = sha256(&renamed);
+    std::fs::write(dist.join("tern-wingman-0.3.0-linux-x64.tar.gz.sha256"), format!("{hex}  tern-wingman-0.3.0-linux-x64.tar.gz\n")).unwrap();
+    let (ok, out) = r.run(&["scripts/release-check.sh", "0.3.0", "--dist"]);
+    assert!(!ok, "dist lacks the Windows archive and installers: {out}");
+    assert!(!out.contains("local smoke archive"), "a marker-free release archive must not be called smoke: {out}");
 }

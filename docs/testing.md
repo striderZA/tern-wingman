@@ -23,6 +23,9 @@ cargo test --profile quick --test main attempts # quick profile, one test module
 
 The shipping release profile is unchanged: `scripts/package.sh` builds `--release --locked` as before.
 
+`sh scripts/check-sharded.sh --quick [filter]` builds under `quick` too and runs every matching test in a process of its
+own. Without `--quick`, both scripts use the dev profile.
+
 ## Packaging smoke (local only)
 
 `sh scripts/package-smoke.sh` checks the packaging path without a release build. It builds the same program under
@@ -32,9 +35,6 @@ The shipping release profile is unchanged: `scripts/package.sh` builds `--releas
 `release-check.sh --dist` rejects smoke names and archives carrying the marker, so a smoke archive cannot pass as a
 release. It still needs `THIRD-PARTY-NOTICES` (`sh scripts/licenses.sh`, or a placeholder for a smoke). `package.sh`
 remains the only release build.
-
-`sh scripts/check-sharded.sh --quick [filter]` builds under `quick` too and runs every matching test in a process of its
-own. Without `--quick`, both scripts use the dev profile.
 
 ## Test runners and helpers
 

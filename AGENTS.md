@@ -68,7 +68,7 @@ sh scripts/release-check.sh X.Y.Z [--dist]
 
 Build with `--locked`. `Cargo.lock` is the lockfile and is version 4. Unset `CARGO_TARGET_DIR` builds in each worktree's own `target/`. A set one is namespaced per worktree by the build scripts (`scripts/target-dir.sh`), so worktrees never share a build folder; cargo run by hand does not do this. Raw test runs need `TERN_WINGMAN_TESTING=1`, which `check.sh` sets. Without it the store guard does not protect the real board.
 
-`--quick` uses the existing `[profile.quick]` in `Cargo.toml` for the local edit loop; the full dev check (`sh scripts/check.sh`) stays the final gate and the release profile is unchanged. `sh scripts/package-smoke.sh` packs a local-only smoke archive from `[profile.package-smoke]` (release without LTO, 16 codegen units) into `dist-smoke/`, refusing to write `dist/`; rules in [docs/testing.md](docs/testing.md#packaging-smoke-local-only). How the runners and profiles work: [docs/testing.md](docs/testing.md).
+`--quick` uses the existing `[profile.quick]` in `Cargo.toml` for the local edit loop; the full dev check (`sh scripts/check.sh`) stays the final gate and the release profile is unchanged. `sh scripts/package-smoke.sh` packs a local-only smoke archive from `[profile.package-smoke]` (release without LTO, 16 codegen units) and writes only `dist-smoke/`; rules in [docs/testing.md](docs/testing.md#packaging-smoke-local-only). How the runners and profiles work: [docs/testing.md](docs/testing.md).
 
 Stale: `npm run check`, `npm test`, `--since` on `check.sh`, and `.githooks/` do not exist. Do not use them.
 
