@@ -11,6 +11,7 @@ pub mod pipe;
 pub mod plugin;
 pub mod procs;
 pub mod script;
+pub mod template;
 pub mod worktrees;
 pub use origin::{reach, reach_push, ORIGIN_URL};
 
@@ -81,14 +82,14 @@ pub fn world_with(o: Opts) -> World {
     for (k, v) in o.settings.as_object().cloned().unwrap_or_default() { settings[k] = v; }
     std::fs::write(config.join("config.json"), settings.to_string()).unwrap();
     let root = base.join("proj");
-    std::fs::create_dir_all(&root).unwrap();
     if o.repo {
-        git(&root, &["init", "-q", "-b", "main"]);
-        std::fs::write(root.join("a.txt"), "one\n").unwrap();
-        if let Some(rs) = &o.repo_settings { std::fs::write(root.join(".tern-wingman.json"), rs.to_string()).unwrap(); }
-        git(&root, &["add", "-A"]); git(&root, &["commit", "-qm", "init"]);
-        // The origin is a GitHub URL (ORIGIN_URL), reached at the bare repo by insteadOf: gh is asked for o/r, as for the real one.
-        if o.origin { let bare = base.join("origin.git"); git(&base, &["init", "-q", "--bare", "-b", "main", &bare.display().to_string()]); git(&root, &["remote", "add", "origin", ORIGIN_URL]); reach(&root, &bare.display().to_string()); git(&root, &["push", "-q", "-u", "origin", "main"]); }
+        // A copy of the template repo of this kind (template.rs): the commit, branch, upstream and remote a fresh repo
+        // gets, with no git call. The origin is the copy's own bare repo, and the GitHub URL (ORIGIN_URL) reaches it by
+        // insteadOf: gh is asked for o/r, as for the real one.
+        template::copy_into(&template::of(o.origin, o.repo_settings.as_ref()), &base, o.origin);
+        if o.origin { origin::reach_new(&root, &base.join("origin.git").display().to_string()); }
+    } else {
+        std::fs::create_dir_all(&root).unwrap();
     }
     // The fake Tern plugin answers for this thread's operations (tern::cli), from an empty board.
     let peer = Rc::new(peer::FakePeer::default());
