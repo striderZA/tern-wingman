@@ -38,3 +38,14 @@ fn a_closing_note_that_ends_in_a_question_waits_for_you_and_the_reply_carries_on
     assert_eq!(t.s("stage"), "approval");
     assert_eq!(t.s("summary"), "Went with blue.");
 }
+
+#[test]
+fn a_closing_note_whose_file_time_trails_its_turns_arming_by_a_few_ms_is_still_this_turns() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
+    w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1.", "noteFileTimeBeforeArm": true }] }));
+    let id = w.add("Clock");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(t.s("summary"), "Did v1.");
+}
