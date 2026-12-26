@@ -111,10 +111,22 @@ fn two_board_blocks_keep_their_own_state_and_a_closed_one_is_forgotten() {
     assert!(in8, "the task is a row of board 8");
     // Board 8's keys were never board 7's draft; once 7 is closed, nothing of it is sent.
     while p.next(500).is_some() {}
+    // serve handles the wire in order. Views of pane 7 can still be sent by its own ticks until serve has handled the
+    // close, so the check is after the barrier: a view of a barrier board opened after the close is sent only once the
+    // close and the key were handled, and no view of pane 7 may come after it.
     p.send(json!({ "t": "close", "pane": "7" }));
     key_to(&p, "7", "y", Some("y"));
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "10" }));
+    let mut barrier = false;
+    while let Some(v) = p.next(5000) {
+        if v.s("t") == "view" && v.s("pane") == "10" { barrier = true; break; }
+    }
+    assert!(barrier, "the barrier board got its view");
     let mut later = false;
-    while let Some(v) = p.next(600) { if v.s("t") == "view" && v.s("pane") == "7" { later = true; } }
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(800);
+    while let Some(v) = p.next(until.saturating_duration_since(std::time::Instant::now()).as_millis() as u64) {
+        if v.s("t") == "view" && v.s("pane") == "7" { later = true; }
+    }
     assert!(!later, "a closed board's keys are dropped and it gets no more views");
     p.close();
     assert_eq!(h.join().unwrap(), 0);
