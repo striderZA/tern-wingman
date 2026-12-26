@@ -110,12 +110,28 @@ fn two_board_blocks_keep_their_own_state_and_a_closed_one_is_forgotten() {
     }
     assert!(in8, "the task is a row of board 8");
     // Board 8's keys were never board 7's draft; once 7 is closed, nothing of it is sent.
-    while p.next(500).is_some() {}
+    // serve handles the wire in order and answers each message in that order. A view of pane 7 may still come from its own
+    // ticks before serve has handled the close, so the first barrier (pane 10, opened after the close) only marks the point
+    // after which the close is handled. The key to pane 7 and the second barrier (pane 11) come after it: any view of pane 7
+    // before pane 11's view is a leak of the closed board.
     p.send(json!({ "t": "close", "pane": "7" }));
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "10" }));
+    let mut barrier10 = false;
+    while let Some(v) = p.next(5000) {
+        if v.s("t") == "view" && v.s("pane") == "10" { barrier10 = true; break; }
+    }
+    assert!(barrier10, "the first barrier board got its view");
     key_to(&p, "7", "y", Some("y"));
-    let mut later = false;
-    while let Some(v) = p.next(600) { if v.s("t") == "view" && v.s("pane") == "7" { later = true; } }
-    assert!(!later, "a closed board's keys are dropped and it gets no more views");
+    p.send(json!({ "t": "open", "window": "", "cwd": root, "cols": 120, "rows": 30, "pane": "11" }));
+    let mut barrier11 = false;
+    let mut leaked = false;
+    while let Some(v) = p.next(5000) {
+        if v.s("t") != "view" { continue; }
+        if v.s("pane") == "11" { barrier11 = true; break; }
+        if v.s("pane") == "7" { leaked = true; }
+    }
+    assert!(barrier11, "the second barrier board got its view");
+    assert!(!leaked, "a closed board's keys are dropped and it gets no more views");
     p.close();
     assert_eq!(h.join().unwrap(), 0);
 }

@@ -119,6 +119,15 @@ mod tests {
     /// where it says, the folder goes. The "does not say" is forced here, so this runs off a Mac.
     #[test]
     fn a_folder_is_kept_where_the_system_does_not_say_what_runs_in_it() {
+        // The board's folders are looked at (guarded): keep them in a scratch home, never the real one (the never_real
+        // guard). Set here, not left by another test of this process: run alone, this test must pass too.
+        let home = std::env::temp_dir().join(format!("tw-leftovers-test-{}", std::process::id()));
+        // SAFETY: set before any board folder is read in this test, for the test process only (as keys.rs does).
+        unsafe {
+            std::env::set_var("TERN_WINGMAN_HOME", &home);
+            std::env::set_var("TERN_WINGMAN_DATA_DIR", home.join("data"));
+            std::env::set_var("TERN_WINGMAN_CONFIG_DIR", home.join("config"));
+        }
         let d = crate::temp::root().join(format!("tw-unknown-{}", std::process::id())).join("scratch");
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("f"), b"x").unwrap();

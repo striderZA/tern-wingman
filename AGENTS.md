@@ -55,6 +55,7 @@ Durable state is files, not a database:
 sh scripts/check.sh                 # the one check: cargo check --all-targets, cargo test --workspace, plugin click test; prints "check: ok"
 sh scripts/check.sh attempts        # same, filtered to test names matching "attempts"
 sh scripts/changed-tests.sh <commit> # which test modules a change reaches, or "all"
+sh scripts/check-sharded.sh [filter] # opt-in: same build and tests, one process per test, SHARDS=8 at a time; results in target/sharded-tests
 cargo test --test main attempts     # one test module (file name), via the single test binary
 UPDATE_SNAPSHOTS=1 cargo test -p tw-board   # regenerate view snapshots
 sh scripts/licenses.sh              # cargo deny + cargo about (THIRD-PARTY-NOTICES)
