@@ -1,7 +1,7 @@
 #!/bin/sh
-# Picks the test files a change since a commit reaches, for the shorter check of a fix round (`npm run check -- --since
-# <commit>`, scripts/check.sh): one module of tests/main.rs a line, or the one word `all`, with why on stderr, where it
-# cannot tell. `sh scripts/changed-tests.sh <commit>`. What reaches what: docs/testing.md.
+# Picks the test files a change since a commit reaches, for the shorter check of a fix round: one module of tests/main.rs
+# a line, or the one word `all`, with why on stderr, where it cannot tell. `sh scripts/changed-tests.sh <commit>`.
+# What reaches what: docs/testing.md.
 set -e
 all() { echo "Every test runs: $1" >&2; echo all; exit 0; }
 rev="$1"

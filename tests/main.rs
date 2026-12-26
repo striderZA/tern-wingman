@@ -29,6 +29,7 @@ mod remerge;
 mod store_rest;
 mod auto_merge;
 mod check_script_since;
+mod check_script_quick;
 mod target_dir_script;
 mod gate;
 mod gate_more;
