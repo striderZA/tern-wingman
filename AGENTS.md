@@ -106,7 +106,7 @@ Stale comments to ignore: "crate sw-core", "sw-board" (leftovers from herdr-wing
 
 - Runtime: Rust 1.100.0 only. Package manager: Cargo, using `Cargo.lock`.
 - Host: Windows x64 is primary; Linux x64 is the other release target. Scripts run under git-bash on Windows.
-- Version must match in `Cargo.toml` `[workspace.package]` (0.3.0), `plugin/plugin.toml`, `plugin/host.luau` (`local VERSION`), and workspace crates in `Cargo.lock`. `scripts/release-check.sh` enforces this.
+- Version must match in `Cargo.toml` `[workspace.package]` (0.3.1), `plugin/plugin.toml`, `plugin/host.luau` (`local VERSION`), and workspace crates in `Cargo.lock`. `scripts/release-check.sh` enforces this.
 - Windows-only deps (`sysinfo`, `windows-sys`) are gated by `[target.'cfg(windows)'.dependencies]` in `crates/core/Cargo.toml`.
 - `tern-sdk = "0.2.0"` comes from crates.io. Tern must be at least 1.0.1 (`cx.hosts:send`).
 - Install and home: `~/.tern-wingman`. Never read or write `~/.herdr-wingman`. A home inside a `.herdr-wingman` folder is refused.
