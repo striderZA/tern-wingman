@@ -93,6 +93,16 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
                 (None, None) => dir.join(".tern-wingman").join("closing-note.md"),
             };
             write(&file, &step.s("note"));
+            // A coarse file clock can stamp the note a few ms before the arming that preceded it (flow/task.rs
+            // FILE_CLOCK_LAG_MS): with `noteFileTimeBeforeArm` the note's file time is set 2 ms before its turn's armedAt.
+            if step.b("noteFileTimeBeforeArm") {
+                if let Some(id) = regex::Regex::new(r"^Work board task (\S+),").unwrap().captures(&first).map(|c| c[1].to_string()) {
+                    if let Some(t) = tw_flow::store::tasks::get(&id) {
+                        let armed = t.f("armedAt");
+                        std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64((armed - 2.0) / 1000.0)).unwrap();
+                    }
+                }
+            }
         }
         if let (true, Some(m)) = (step.b("plan"), &mine) { write(&m.join("artifacts").join("plan").join("plan.md"), step.s("plan")); }
         if !step.at("comparison").is_null() {

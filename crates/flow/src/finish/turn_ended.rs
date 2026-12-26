@@ -93,7 +93,7 @@ fn finish_steps(id: &str, g: &mut Guard, mut t: Task, ev: Option<Value>, force: 
     let a = api.agent_get(&pane)?;
     let (comp, seq, term) = (a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null), a.as_ref().map(|a| a.at("state_change_seq").clone()).unwrap_or(Value::Null), a.as_ref().map(|a| a.at("terminal_id").clone()).unwrap_or(Value::Null));
     let note = flow::task::note_stat(&t);
-    let fresh_note = note.filter(|n| n.0 > t.f("armedAt") && json!(n.0) != *t.at("handled").at("note") && n.0 != t.at("handled").f("note"));
+    let fresh_note = note.filter(|n| crate::flow::task::note_after_arm(n.0, t.f("armedAt")) && json!(n.0) != *t.at("handled").at("note") && n.0 != t.at("handled").f("note"));
     let reads = kind(&k).map(|x| x.reads_turn).unwrap_or(false);
     let seen = || obj(json!({ "comp": comp, "seq": seq, "term": term }));
     #[allow(unused_assignments)] let mut turn: Option<Turn> = None;

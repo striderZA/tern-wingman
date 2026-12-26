@@ -133,7 +133,7 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
                 // turn, and must not make a turn that was re-armed by mistake look real (reopened) or move when it was armed.
                 if !after_handled(t, a, prev_same) { return Ok(Change::Write); }
                 if !t.b("turnBy") { t.put("turnBy", "typed"); } // Tern has seen the agent work in this turn
-                if !note_stat(t).map(|n| n.0 > t.f("armedAt")).unwrap_or(false) { let w = t.at("workedAt").clone(); t.put("armedAt", w); }
+                if !note_stat(t).map(|n| crate::flow::task::note_after_arm(n.0, t.f("armedAt"))).unwrap_or(false) { let w = t.at("workedAt").clone(); t.put("armedAt", w); }
             }
             return Ok(Change::Write);
         }
@@ -172,7 +172,7 @@ pub fn apply(id: &str, a: &Value, api: &Tern) {
         if status == "unknown" && t.s("stage") == "working" && !runner_alive(t) {
             // Tern cannot classify this agent (normal for Codex): a closing note newer than armedAt is the stop signal.
             let note = note_stat(t);
-            if note.as_ref().map(|n| n.0 > t.f("armedAt") && json!(n.0) != *t.at("handled").at("note")).unwrap_or(false) { then = Then::Finish; }
+            if note.as_ref().map(|n| crate::flow::task::note_after_arm(n.0, t.f("armedAt")) && json!(n.0) != *t.at("handled").at("note")).unwrap_or(false) { then = Then::Finish; }
             // So is its saved conversation ending in an error: a turn the provider cut off writes no closing note.
             else if ended_in_error(t) { then = Then::Finish; }
         }
@@ -231,7 +231,7 @@ fn after_handled(t: &Task, a: &Value, prev: Option<&Value>) -> bool {
 fn missed_turn(t: &Task, comp: &Value) -> bool {
     let h = t.at("handled");
     if !comp.is_null() && h.is_object() && comp != h.at("comp") && number(comp) > h.f("comp") { return true; }
-    if let Some(n) = note_stat(t) { if h.is_object() && n.0 > h.f("note") && n.0 > t.f("armedAt") { return true; } }
+    if let Some(n) = note_stat(t) { if h.is_object() && n.0 > h.f("note") && crate::flow::task::note_after_arm(n.0, t.f("armedAt")) { return true; } }
     if t.s("stage") == "approval" && t.b("reviewedHead") && t.b("worktree") && Path::new(t.s("worktree")).exists() {
         let wt = Path::new(t.s("worktree"));
         if crate::flow::git::head_of(wt) != t.s("reviewedHead") || !crate::flow::git::dirty(wt).is_empty() { return true; }
