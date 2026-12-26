@@ -1,8 +1,8 @@
 #!/bin/sh
 # Opt-in local test run with process isolation: every test runs in a process of its own, SHARDS of them at a time, and each
-# one's output is kept. The tests and the build are the same as scripts/check.sh (cargo test --workspace, same binaries,
-# each run in its package's folder with the same environment); only the way they run differs. Not CI: scripts/check.sh
-# stays the standard local check.
+# one's output is kept. The steps are those of scripts/check.sh: cargo check --all-targets, the same cargo test binaries
+# (each run in its package's folder with the same environment), and the plugin click test. Only the way the tests run
+# differs. Not CI: scripts/check.sh stays the standard local check.
 # Usage: sh scripts/check-sharded.sh [name-filter]
 #   SHARDS=8 (default) processes at a time. CARGO_TARGET_DIR is respected. Results: <target>/sharded-tests/results.tsv
 #   (status, milliseconds, test name, test binary) and one log per test in <target>/sharded-tests/logs/.
@@ -43,6 +43,9 @@ case "$out" in /*|[A-Za-z]:*) ;; *) out="$PWD/$out" ;; esac
 out="$out/sharded-tests"
 rm -rf "$out"
 mkdir -p "$out/logs" "$out/results"
+
+echo "==> cargo check --workspace --all-targets"
+cargo check --workspace --all-targets
 
 echo "==> cargo test --workspace --no-run (the build of scripts/check.sh)"
 cargo test --workspace --no-run --message-format=json-render-diagnostics > "$out/build.json"
@@ -96,4 +99,7 @@ if [ "$fail" -gt 0 ]; then
   done
   exit 1
 fi
+echo "==> sh scripts/plugin-click-test.sh (skipped when tern is not on PATH)"
+sh scripts/plugin-click-test.sh
+
 echo "check-sharded: ok"
