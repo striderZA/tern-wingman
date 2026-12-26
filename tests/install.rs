@@ -53,6 +53,13 @@ fn a_release_is_named_listed_and_checked() {
 }
 
 #[test]
+fn sha256_hashes_a_file_larger_than_one_read_chunk() {
+    let w = world();
+    let f = w.base.join("big.bin"); std::fs::write(&f, vec![b'a'; 1_000_000]).unwrap();
+    assert_eq!(fetch::sha256(&f).unwrap(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+#[test]
 fn a_newer_schema_backs_the_data_up_and_an_older_program_restores_it() {
     let w = world();
     let (data, cfg) = (tw_flow::store::files::data_dir(), tw_flow::store::files::config_dir());
