@@ -35,11 +35,11 @@ pub fn wait_with_timeout(mut child: std::process::Child, timeout_ms: u64) -> Pro
     Ok(Ran { status, stdout, stderr })
 }
 /// Kills a child that ran past its limit, with what it started. On Windows `git` is a launcher that runs the real program
-/// as its child, so killing the launcher alone leaves that child running: a timed-out push went on and landed. `taskkill
-/// /T` ends the whole tree first; the kill of the child itself is the fallback and the wait reaps it.
+/// as its child, so killing the launcher alone leaves that child running: a timed-out push went on and landed. The sys
+/// facade ends the children first while the launcher is still in the process table; the kill of the child is the fallback.
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
-    { let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status(); }
+    { crate::sys::kill_group(child.id() as i32, crate::sys::KILL_SIGNAL); }
     let _ = child.kill();
     let _ = child.wait();
 }
