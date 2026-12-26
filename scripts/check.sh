@@ -6,6 +6,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+. scripts/target-dir.sh
 
 # The tests run under the guard that refuses the real board and the old home (never_real.rs).
 export TERN_WINGMAN_TESTING=1

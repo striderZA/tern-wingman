@@ -4,8 +4,9 @@
 # (each run in its package's folder with the same environment), and the plugin click test. Only the way the tests run
 # differs. Not CI: scripts/check.sh stays the standard local check.
 # Usage: sh scripts/check-sharded.sh [name-filter]
-#   SHARDS=8 (default) processes at a time. CARGO_TARGET_DIR is respected. Results: <target>/sharded-tests/results.tsv
-#   (status, milliseconds, test name, test binary) and one log per test in <target>/sharded-tests/logs/.
+#   SHARDS=8 (default) processes at a time. CARGO_TARGET_DIR is namespaced per worktree (scripts/target-dir.sh) and respected.
+#   Results: <target>/sharded-tests/results.tsv (status, milliseconds, test name, test binary) and one log per test in
+#   <target>/sharded-tests/logs/, where <target> is that namespaced folder (or target/ when unset).
 # Exits non-zero when any test fails or does not report back. Runs on Windows (git-bash) and Linux (WSL).
 set -eu
 
@@ -33,6 +34,7 @@ fi
 
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/.."
+. scripts/target-dir.sh
 
 # The tests run under the guard that refuses the real board and the old home (never_real.rs), as in scripts/check.sh.
 export TERN_WINGMAN_TESTING=1

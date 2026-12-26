@@ -3,9 +3,10 @@
 # rust-toolchain.toml), LICENSE, THIRD-PARTY-NOTICES (run scripts/licenses.sh first) and README.md, as
 # tern-wingman-<version>-<target>.zip (Windows) or .tar.gz (Linux, macOS: macos-arm64, macos-x64), with <archive>.sha256 beside it. The release workflow joins the
 # .sha256 files into the release's SHA256SUMS, which `tern-wingman update` checks. Runs on Windows (git-bash), Linux and macOS.
-# CARGO_TARGET_DIR, if set, is where the program is taken from. Usage: sh scripts/package.sh
+# CARGO_TARGET_DIR, if set, is namespaced per worktree (scripts/target-dir.sh) and the program is taken from there. Usage: sh scripts/package.sh
 set -eu
 cd "$(dirname "$0")/.."
+. scripts/target-dir.sh
 
 version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
 [ -n "$version" ] || { echo "package: no version in Cargo.toml" >&2; exit 1; }
