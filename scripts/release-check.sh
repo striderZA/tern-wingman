@@ -70,6 +70,7 @@ for t in windows-x64:zip linux-x64:tar.gz; do
     printf '%s\n' "$list" | grep -qx "\(\./\)\{0,1\}$f" || bad "$a lacks $f"
   done
   printf '%s\n' "$list" | grep -qx "\(\./\)\{0,1\}tern-wingman\(\.exe\)\{0,1\}" || bad "$a lacks the program"
+  printf '%s\n' "$list" | grep -qx "\(\./\)\{0,1\}SMOKE-NOT-FOR-RELEASE.txt" && bad "$a is a local smoke archive, not a release"
 done
 # The install scripts published beside the archives are the repo's current ones.
 for s in install.sh install.ps1; do

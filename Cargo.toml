@@ -76,3 +76,10 @@ debug = false
 
 [profile.quick.package."*"]
 opt-level = 1
+
+# Local packaging smoke (scripts/package-smoke.sh): the release profile without the release-only LTO and single-unit
+# codegen cost. For local checks only; never shipped and never used by package.sh or the release workflow.
+[profile.package-smoke]
+inherits = "release"
+lto = false
+codegen-units = 16

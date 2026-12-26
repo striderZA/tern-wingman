@@ -65,7 +65,10 @@ must be built on Linux (a Linux machine, VM or WSL); Windows archives on Windows
 Steps 2–7 change nothing remote and can be rehearsed any time with the real version (step 2 then fails on purpose if the tag
 exists or the tree is dirty; the `--dist` check is independent). Set `CARGO_TARGET_DIR` to keep the build out of the repo;
 `package.sh` honours it, but puts the build in `$CARGO_TARGET_DIR/<worktree>-<cksum>/` (`scripts/target-dir.sh`): the exe is
-`<that folder>/release/tern-wingman.exe` and the archive is in `dist/` of the worktree. Do not run steps 8–10 for a rehearsal.
+`<that folder>/release/tern-wingman.exe` and the archive is in `dist/` of the worktree. For a quick local check of the
+packaging path only, `sh scripts/package-smoke.sh` builds the `package-smoke` profile (no LTO, 16 codegen units) into
+`dist-smoke/tern-wingman-smoke-NOT-FOR-RELEASE-…`; that archive is never a release and `release-check.sh --dist` rejects
+it. Do not run steps 8–10 for a rehearsal.
 
 ## Recovering from a partial failure
 
