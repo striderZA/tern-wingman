@@ -4,6 +4,7 @@
 use crate::err::Res;
 use crate::fail;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -37,7 +38,12 @@ pub const SUMS: &str = "SHA256SUMS";
 pub fn sha256(file: &Path) -> Res<String> {
     let mut f = std::fs::File::open(file)?;
     let mut h = Sha256::new();
-    std::io::copy(&mut f, &mut h)?;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+    }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 /// `file`'s digest against `expected` (hex, any case).
