@@ -9,4 +9,5 @@ docs/where-things-live.md
 # The program bin/run.sh downloads for this platform, with its version and its download lock.
 /bin/tern-wingman-*
 /dist/
+/dist-smoke/
 /THIRD-PARTY-NOTICES

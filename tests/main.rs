@@ -31,6 +31,7 @@ mod auto_merge;
 mod check_script_since;
 mod check_script_quick;
 mod target_dir_script;
+mod package_smoke;
 mod gate;
 mod gate_more;
 mod gate_rounds;

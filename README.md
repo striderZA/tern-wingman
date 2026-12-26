@@ -100,6 +100,7 @@ sh scripts/check.sh <filter>     # only tests whose name matches
 sh scripts/check.sh --quick <filter> # local edit loop under Cargo's quick profile; check.sh without --quick is the final gate
 sh scripts/licenses.sh           # licence check and THIRD-PARTY-NOTICES
 sh scripts/package.sh            # the archive and its checksum in dist/
+sh scripts/package-smoke.sh      # local-only smoke archive in dist-smoke/ (never a release)
 ```
 
 The Rust version is pinned in `rust-toolchain.toml`; the release is built `--locked`. The `release` workflow (`.github/workflows/release.yml`) is meant to run the check, licences and packaging on Windows and Linux when a tag `vX.Y.Z` is pushed, but GitHub Actions is currently switched off for the repository, so nothing runs automatically: run `scripts/check.sh` before merging, and run the three scripts above to build a release by hand. The version in `Cargo.toml`, `plugin/plugin.toml` and `plugin/host.luau` must be the same. More: [testing.md](docs/testing.md), [install.md](docs/install.md#building-a-release).
