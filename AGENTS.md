@@ -63,7 +63,7 @@ sh scripts/package.sh               # release build (--locked), dist/ archive + 
 sh scripts/release-check.sh X.Y.Z [--dist]
 ```
 
-Build with `--locked`. `Cargo.lock` is the lockfile and is version 4. Raw test runs need `TERN_WINGMAN_TESTING=1`, which `check.sh` sets. Without it the store guard does not protect the real board.
+Build with `--locked`. `Cargo.lock` is the lockfile and is version 4. Unset `CARGO_TARGET_DIR` builds in each worktree's own `target/`. A set one is namespaced per worktree by the build scripts (`scripts/target-dir.sh`), so worktrees never share a build folder; cargo run by hand does not do this. Raw test runs need `TERN_WINGMAN_TESTING=1`, which `check.sh` sets. Without it the store guard does not protect the real board.
 
 Stale: `npm run check`, `npm test`, `--since` on `check.sh`, and `.githooks/` do not exist. Do not use them.
 

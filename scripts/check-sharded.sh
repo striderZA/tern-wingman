@@ -33,6 +33,7 @@ fi
 
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/.."
+. scripts/target-dir.sh
 
 # The tests run under the guard that refuses the real board and the old home (never_real.rs), as in scripts/check.sh.
 export TERN_WINGMAN_TESTING=1

@@ -6,6 +6,7 @@
 # CARGO_TARGET_DIR, if set, is where the program is taken from. Usage: sh scripts/package.sh
 set -eu
 cd "$(dirname "$0")/.."
+. scripts/target-dir.sh
 
 version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml)
 [ -n "$version" ] || { echo "package: no version in Cargo.toml" >&2; exit 1; }
