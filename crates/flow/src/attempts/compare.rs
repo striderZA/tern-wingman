@@ -114,12 +114,37 @@ fn compare(id: &str, g: &mut Guard, t: &Task) -> Res<Obj> {
     let started_at = now();
     let x = launch_extras(t, "reviewer", &k, 0, "", None)?;
     g.set(|t| { t.obj_mut("link").put("reviewer", json!({ "pane": pane, "tab": tab, "agent": name, "kind": k })); t.put("reviewSession", x.session.clone().map(Value::String).unwrap_or(Value::Null)); })?;
-    let start_with = |hook: Vec<String>| -> Res<()> {
-        let args = start::start_args(&k, &start::StartOpts { model: model.clone(), effort: effort.clone(), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: cwd.clone(), ..Default::default() })?;
-        match api.agent_start(&name, &k, &pane, &args, 60000) { Ok(_) => { crate::submit::settle(&api, &pane, &std::iter::once(crate::agents::kinds::program(&k).to_string()).chain(args).collect::<Vec<_>>().join(" ")); Ok(()) } Err(e) if e.code == "agent_not_ready" => Ok(()),
-            Err(e) => Err(crate::agents::start_failed::say(&crate::agents::start_failed::Start { kind: &k, setting: "reviewer.agent", again: "pick again" }, &e.message, &crate::store::files::dir_of(t.s("id")).join("runner.log")).into()) }
+    let opts_for = |hook: Vec<String>| start::StartOpts { model: model.clone(), effort: effort.clone(), access: who.access.clone(), session: x.session.clone().unwrap_or_default(), extra: hook, folder: cwd.clone(), ..Default::default() };
+    let args_hook = start::start_args(&k, &opts_for(x.hook.clone()))?;
+    let args_plain = if x.hook.is_empty() { args_hook.clone() } else { start::start_args(&k, &opts_for(vec![]))? };
+    let session = x.session.clone().unwrap_or_default();
+    let guarded = crate::delegate::ready::Launch { kind: &k, pane: &pane, session: &session, resume: false, transcript: None };
+    let mut hooked = !x.hook.is_empty();
+    let mut launched_args = args_hook.clone();
+    let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
+        loop {
+            if fresh && hooked { hooked = false; } // the retry also tries without the hook's arguments
+            let pick = if hooked { &args_hook } else { &args_plain };
+            launched_args = pick.clone();
+            match api.agent_start_ex(&name, &k, &pane, &launched_args, 60000, fresh) {
+                Ok(_) => return Ok(crate::delegate::ready::Reply::Up),
+                Err(e) if e.code == "agent_not_ready" => return Ok(crate::delegate::ready::Reply::Blocked),
+                Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
+                Err(e) if hooked && !e.message.contains("canonical mode") => {
+                    hooked = false; // once more without the hook arguments
+                    if fresh { return Err(e.into()); }
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
     };
-    if let Err(e) = start_with(x.hook.clone()) { if x.hook.is_empty() { return Err(e); } start_with(vec![])?; }
+    match crate::delegate::ready::run(&api, &guarded, &mut start) {
+        Ok(crate::delegate::ready::Reply::Up) => {
+            crate::submit::settle(&api, &pane, &std::iter::once(crate::agents::kinds::program(&k).to_string()).chain(launched_args).collect::<Vec<_>>().join(" "));
+        }
+        Ok(crate::delegate::ready::Reply::Blocked) => {}
+        Err(e) => return Err(crate::agents::start_failed::say(&crate::agents::start_failed::Start { kind: &k, setting: "reviewer.agent", again: "pick again" }, &e.msg, &crate::store::files::dir_of(t.s("id")).join("runner.log")).into()),
+    }
     let until = crate::finish::shared::review_until(&ch);
     let every = ms("TERN_WINGMAN_POLL_MS", 3000);
     let (mut sent, mut comp_at_send, mut quiet_since) = (false, Value::Null, 0i64);

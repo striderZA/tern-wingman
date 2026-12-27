@@ -1,0 +1,157 @@
+//! Waiting for an omp launch to really come up (WNG-64 P2, WNG-15/20), bounded and at most one retry. A launch that
+//! quits as it starts, whose pane closes, or that never reports the intended session within the timeout is a no-start:
+//! the board checks that no live replacement is there, retries once in a fresh tab (never typing into the failed pane),
+//! and otherwise abandons the failed pane and fails with a reason. A pane still holding an older or unrelated program is
+//! reported before anything is typed into it. Only omp workers and reviewers use this; the Coordinator does not.
+use crate::clock::{now, pause};
+use crate::err::{Error, Res};
+use crate::json::*;
+use crate::tern::{inspect, Tern};
+use std::path::Path;
+
+/// One start: what was launched, in which board pane, for which omp session (a resume of an existing one or a new id).
+pub struct Launch<'a> {
+    pub kind: &'a str,
+    pub pane: &'a str,
+    pub session: &'a str,
+    pub resume: bool,
+    pub transcript: Option<&'a Path>,
+}
+/// What a start answered: the program is up, or a startup dialog blocks it (the prompt waits in the inbox).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reply { Up, Blocked }
+
+enum NoStart { Quit(Option<i64>), Never(String) }
+enum Wait { Ready, Occupied(String), NoStart(NoStart) }
+enum Replacement { Mine, Foreign(String), Unknown, None }
+
+fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(fallback) }
+
+/// Runs one launched start (`start(false)` asks Tern to launch, `start(true)` the single retry in a fresh tab) and
+/// waits for positive readiness of the intended session within the bounded interval.
+pub fn run(api: &Tern, l: &Launch, start: &mut dyn FnMut(bool) -> Res<Reply>) -> Res<Reply> {
+    check_pane(api, l)?;
+    if matches!(start(false)?, Reply::Blocked) { return Ok(Reply::Blocked); }
+    match wait(api, l) {
+        Wait::Ready => return Ok(Reply::Up),
+        Wait::Occupied(what) => return Err(occupied_error(&what)),
+        Wait::NoStart(_) => {}
+    }
+    match replacement(api, l) {
+        Replacement::Mine => return Ok(Reply::Up),
+        Replacement::Foreign(what) => return Err(occupied_error(&what)),
+        Replacement::Unknown => { let _ = api.agent_abandon(l.pane); return Err(Error::new(unconfirmed())); }
+        Replacement::None => {}
+    }
+    // One retry at most, in a fresh tab: never typed into the failed pane and never while a live replacement exists.
+    match start(true) {
+        Err(e) => { let _ = api.agent_abandon(l.pane); return Err(e); }
+        Ok(Reply::Blocked) => return Ok(Reply::Blocked),
+        Ok(Reply::Up) => {}
+    }
+    match wait(api, l) {
+        Wait::Ready => Ok(Reply::Up),
+        Wait::Occupied(what) => Err(occupied_error(&what)),
+        Wait::NoStart(second) => {
+            match replacement(api, l) {
+                Replacement::Mine => return Ok(Reply::Up),
+                Replacement::Foreign(what) => return Err(occupied_error(&what)),
+                Replacement::Unknown | Replacement::None => {}
+            }
+            let _ = api.agent_abandon(l.pane);
+            Err(no_start_error(api, l, second, 2))
+        }
+    }
+}
+
+/// Refuse a pane that still holds a live agent or an unrelated program before Tern is asked to launch there. The ops
+/// layer checks again right before it would type; this check gives the same answer when the flow talks to a peer.
+fn check_pane(api: &Tern, l: &Launch) -> Res<()> {
+    let Some(p) = api.pane_get(l.pane) else { return Ok(()); };
+    if p.at("exited").is_object() { return Ok(()); } // dead block: ops closes it and opens a fresh tab
+    if let Some(a) = api.agent_get(l.pane).ok().flatten() {
+        let what = [a.s("name"), a.s("agent_status")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        return Err(occupied_error(&if what.is_empty() { "an agent".into() } else { format!("an agent ({what})") }));
+    }
+    match api.pane_inspect(l.pane) {
+        Ok(info) => {
+            if !info.b("listed") || info.b("exited") { return Ok(()); } // stale or dead: ops opens a fresh tab
+            if let Some(what) = inspect::occupied(&info) { return Err(occupied_error(&what)); }
+        }
+        Err(e) if e.code == "no_window" => {}
+        Err(e) => return Err(Error::new(format!("the board could not check its terminal before launching ({e}); nothing was typed. Try again when Tern answers."))),
+    }
+    Ok(())
+}
+
+fn wait(api: &Tern, l: &Launch) -> Wait {
+    let timeout = ms("TERN_WINGMAN_LAUNCH_MS", 60_000).max(0);
+    let step = ms("TERN_WINGMAN_LAUNCH_STEP_MS", 250).max(1);
+    let deadline = now() + timeout;
+    loop {
+        match api.pane_get(l.pane) {
+            None => return Wait::NoStart(NoStart::Quit(None)),
+            Some(p) if p.at("exited").is_object() => return Wait::NoStart(NoStart::Quit(p.at("exited").at("status").as_i64())),
+            _ => {}
+        }
+        let note = match api.pane_inspect(l.pane) {
+            Ok(info) => {
+                if info.b("listed") && info.b("exited") { return Wait::NoStart(NoStart::Quit(None)); }
+                if inspect::ready(&info, l.session, l.resume) { return Wait::Ready; }
+                if l.resume && l.transcript.is_some_and(activated) { return Wait::Ready; }
+                if let Some(what) = inspect::foreign(&info, l.session) { return Wait::Occupied(what); }
+                if !info.b("listed") { "its terminal is no longer listed by Tern".into() } else { String::new() }
+            }
+            Err(e) if e.code == "no_window" => return Wait::Ready, // no window: the board cannot see agent state, keep the old path
+            Err(_) => "Tern's window did not answer for its terminal".into(),
+        };
+        if now() >= deadline { return Wait::NoStart(NoStart::Never(note)); }
+        pause(step.min((deadline - now()).max(1)) as u64);
+    }
+}
+
+/// Was the intended omp session opened after the launch despite no matching live agent row (a late start)? A resumed
+/// session writes `session_activation` after its last message when omp opens it.
+fn replacement(api: &Tern, l: &Launch) -> Replacement {
+    match api.pane_inspect(l.pane) {
+        Ok(info) => {
+            if inspect::live_match(&info, l.session, l.resume) || (l.resume && l.transcript.is_some_and(activated)) { return Replacement::Mine; }
+            if let Some(what) = inspect::foreign(&info, l.session) { return Replacement::Foreign(what); }
+            // No live agent row is the intended one: anything busy here is the launch that failed, not a replacement.
+            Replacement::None
+        }
+        Err(_) => Replacement::Unknown,
+    }
+}
+
+fn activated(file: &Path) -> bool {
+    let Ok(rows) = crate::agents::read_turn::tail_lines(file, 256 * 1024) else { return false };
+    let (mut act, mut msg) = (None, None);
+    for (i, v) in rows.iter().enumerate() {
+        if v.s("type") == "message" { msg = Some(i); }
+        else if v.s("type") == "custom" && v.s("customType") == "session_activation" { act = Some(i); }
+    }
+    matches!((act, msg), (Some(a), Some(m)) if a > m)
+}
+
+fn occupied_error(what: &str) -> Error {
+    Error::new(format!("its terminal is still in use: {what}. The board did not type the launch into it; end what is running there or close its terminal, then retry."))
+}
+
+fn unconfirmed() -> String {
+    "the board could not confirm whether the agent came up after the launch; it did not start a second one. Look at its terminal, then reply or delegate again.".into()
+}
+
+fn no_start_error(api: &Tern, l: &Launch, r: NoStart, attempts: i64) -> Error {
+    let timeout_s = (ms("TERN_WINGMAN_LAUNCH_MS", 60_000) + 999) / 1000;
+    let who = if l.kind.is_empty() { "the agent's program" } else { l.kind };
+    let tries = if attempts == 1 { "1 attempt".to_string() } else { format!("{attempts} attempts") };
+    let mut msg = match r {
+        NoStart::Quit(status) => format!("{who} quit as it started{} after {tries}", status.map(|s| format!(" (exit status {s})")).unwrap_or_default()),
+        NoStart::Never(note) => format!("{who} did not come up within {timeout_s} seconds after {tries}{}", if note.is_empty() { String::new() } else { format!(" ({note})") }),
+    };
+    let screen = crate::store::failures::strip_ansi(&api.pane_read(l.pane, "recent", Some(40)).unwrap_or_default());
+    let tail = crate::finish::shared::last_lines(&screen, 8);
+    if !tail.is_empty() { msg.push_str(&format!("\n\nThe last lines of its terminal:\n{tail}")); }
+    Error::new(msg)
+}

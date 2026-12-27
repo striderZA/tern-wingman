@@ -33,6 +33,8 @@ impl Tern {
     pub fn pane_get(&self, id: &str) -> Option<Value> { self.op("pane.get", json!({ "pane_id": id })).ok().map(|r| r.at("pane").clone()).filter(|v| !v.is_null()) }
     /// Whether Tern's own pane list still holds the board's pane. None: Tern could not be asked (unknown evidence).
     pub fn pane_listed(&self, id: &str) -> Option<bool> { self.op("pane.listed", json!({ "pane_id": id })).ok()?.at("listed").as_bool() }
+    /// What Tern's window says of the pane now: listed, exited, kind, program, busy, at_prompt and the agents on it.
+    pub fn pane_inspect(&self, id: &str) -> TernRes<Value> { self.op("pane.inspect", json!({ "pane_id": id })) }
     pub fn pane_split(&self, id: &str, cwd: &str, direction: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.split", json!({ "pane_id": id, "cwd": cwd, "direction": direction, "env": env_obj(env) })) }
     /// Adds to the environment the pane's program will start with (a tab not open yet takes it into its launch).
     pub fn pane_env(&self, id: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.env", json!({ "pane_id": id, "env": env_obj(env) })) }
@@ -48,6 +50,14 @@ impl Tern {
     pub fn agents(&self) -> TernRes<Vec<Value>> { Ok(self.op("agent.list", json!({}))?.arr("agents").to_vec()) }
     pub fn agent_get(&self, target: &str) -> TernRes<Option<Value>> { Ok(self.op("agent.get", json!({ "target": target }))?.at("agent").clone().into_opt()) }
     pub fn agent_start(&self, name: &str, kind: &str, pane: &str, extra: &[String], timeout_ms: u64) -> TernRes<Value> { self.op("agent.start", json!({ "name": name, "kind": kind, "pane_id": pane, "args": extra, "timeout_ms": timeout_ms })) }
+    /// The same, with `fresh`: close the pane's old block and open a new tab instead of typing into it (a retry after a
+    /// launch that never came up, once no live replacement is there).
+    pub fn agent_start_ex(&self, name: &str, kind: &str, pane: &str, extra: &[String], timeout_ms: u64, fresh: bool) -> TernRes<Value> {
+        self.op("agent.start", json!({ "name": name, "kind": kind, "pane_id": pane, "args": extra, "timeout_ms": timeout_ms, "fresh": fresh }))
+    }
+    /// The board gave up on an agent it tried to start: forget its record and close the failed pane, keeping the board's
+    /// pane and workspace for the next start.
+    pub fn agent_abandon(&self, pane: &str) -> TernRes<Value> { self.op("agent.abandon", json!({ "pane_id": pane })) }
     pub fn agent_keys(&self, target: &str, keys: &[&str]) -> TernRes<Value> { self.op("agent.keys", json!({ "target": target, "keys": keys })) }
     pub fn agent_prompt(&self, target: &str, text: &str) -> TernRes<Value> { self.op("agent.prompt", json!({ "target": target, "text": text })) }
     pub fn agent_focus(&self, target: &str) -> TernRes<Value> { self.op("agent.focus", json!({ "target": target })) }

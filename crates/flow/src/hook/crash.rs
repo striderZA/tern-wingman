@@ -4,7 +4,9 @@
 //! recorded with its time, the settle window elapsed, no pane close, no explicit stop, and a readable conversation
 //! that ends in an unfinished turn with no normal or signal exit marker. Everything else stays manual. The restart
 //! resumes the same session in the same pane and worktree without sending a prompt, once; a second exit fails the
-//! task. It never re-arms the task or resets its counters or limits.
+//! task. It never re-arms the task or resets its counters or limits. The launch is bounded (`delegate::ready`): the
+//! intended session must report ready within the timeout, a no-start retries at most once in a fresh tab after
+//! confirming there is no live replacement, and a pane still holding another program is reported, never typed into.
 use crate::agents::installed::read_turn_of;
 use crate::clock::{iso, now};
 use crate::delegate::{resumable, start_agent};

@@ -60,7 +60,10 @@ pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
         let v = version_of(s.kind);
         return why(format!("{k}{} does not take one of the board's start arguments", if v.is_empty() { String::new() } else { format!(" {v}") }), format!("Update {k} to its latest version, then {again}."));
     }
+    if said.contains("still in use") { return why("its terminal is still in use".into(), format!("End what runs in the task's terminal (or close its terminal), then {again}.")); }
+    if said.contains("could not confirm") { return why("its terminal could not be checked".into(), format!("Check that Tern is running and its window is open, then {again}.")); }
     if said.contains("quit as it started") { return why(format!("{k} quit as it started"), format!("Read what it printed (below) and fix that, then {again}.")); }
+    if said.contains("did not come up within") { return why(format!("{k} did not come up in time"), format!("Look at its terminal: whatever it shows (a dialog, an error, a model or login problem) is in the way. Deal with that, then {again}.")); }
     if not_at_prompt {
         // Tried again while the shell started (shell_ready.rs): it never came up, or a program runs there.
         let (waited, slow) = if said.contains("(tried ") { (format!("The board waited for the shell's prompt and tried {} times. ", SHELL_RETRIES + 1), ", or wait until it shows its prompt") } else { (String::new(), "") };

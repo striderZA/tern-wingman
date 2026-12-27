@@ -13,8 +13,12 @@ use tw_core::tern::{launch, ops};
 
 fn fake() -> Host {
     let n = AtomicU64::new(40);
-    host(move |op, _| match op {
+    host(move |op, p| match op {
         "layout.tab" | "layout.split" => Ok(json!({ "pane": (n.fetch_add(1, Ordering::SeqCst) + 1).to_string() })),
+        "layout.inspect" => {
+            let info = json!({ "listed": true, "kind": "terminal", "program": "pwsh", "busy": false, "at_prompt": true, "exited": false, "agents": [] });
+            Ok(json!({ "pane": p.at("pane"), "text": info.to_string() }))
+        }
         "pane.list" => Ok(json!({ "panes": [] })),
         _ => Ok(json!({})),
     })
@@ -36,6 +40,12 @@ fn fake_live() -> (Host, Arc<Mutex<Vec<String>>>) {
         "layout.listed" => {
             let want = p.t("pane");
             Ok(json!({ "pane": if l.lock().unwrap().contains(&want) { want } else { "0".into() } }))
+        }
+        "layout.inspect" => {
+            let want = p.t("pane");
+            let listed = l.lock().unwrap().contains(&want);
+            let info = json!({ "listed": listed, "kind": "terminal", "program": "pwsh", "busy": false, "at_prompt": listed, "exited": false, "agents": [] });
+            Ok(json!({ "pane": want, "text": info.to_string() }))
         }
         "pane.list" => Ok(json!({ "panes": [] })),
         _ => Ok(json!({})),
@@ -105,7 +115,7 @@ fn an_agent_is_never_started_twice_in_a_pane() {
     // Once Tern says it left, the shell that is left takes the launch typed in, in the same tab.
     ops::signal("agent_state", &json!({ "pane": real, "new": "exited" }));
     ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-2", "kind": "omp", "pane_id": pane, "args": [] })).unwrap();
-    assert_eq!(ops_of(&h), vec!["layout.tab", "pane.write"]);
+    assert_eq!(ops_of(&h), vec!["layout.tab", "layout.inspect", "pane.write"], "the pane was checked before the launch line was typed");
 }
 #[test]
 fn a_pane_exit_keeps_its_status_and_time_until_a_close_clears_the_pane() {
@@ -222,6 +232,7 @@ fn a_tab_the_window_named_stays_named_when_its_agent_restarts_in_it() {
     ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": pane, "args": ["--session-id", "s-1", "--auto-approve"] })).unwrap();
     assert_eq!(named_of(&pane), Some(true), "a restart writes into the same tab, which keeps its mark");
     assert_eq!(h.asked.lock().unwrap().iter().filter(|(o, _)| o == "layout.tab").count(), 1, "one tab was ever opened");
+    assert_eq!(h.asked.lock().unwrap().iter().filter(|(o, _)| o == "pane.write").count(), 1, "the checked shell took the line");
 }
 /// A stub for the Tern command line, in the world's own folder: it logs its arguments and prints a pane.
 fn stub(w: &World) -> std::path::PathBuf {
