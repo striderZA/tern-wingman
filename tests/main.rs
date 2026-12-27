@@ -10,6 +10,7 @@ mod tern_ops;
 mod tern_inspect;
 mod tern_ownership;
 mod launch_guard;
+mod prompt_guard;
 mod tern_wire;
 mod auto_merge_line;
 mod automations_condition;
