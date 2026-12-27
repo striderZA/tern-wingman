@@ -1,7 +1,10 @@
 //! One review: the reviewer started in its own tab, its brief typed in once it is up, then waited for until its
-//! verdict file appears (or its turn ends without one), and what it changed put back.
+//! verdict file appears (or its turn ends without one), and what it changed put back. A reviewer that exits before
+//! its verdict has this attempt's verdict file reconciled first (already written, or arriving within the settle
+//! window); only a confirmed crash then resumes the same reviewer session once (`review_exit`).
 use super::review::{close_reviewer, Cut, Reviewed};
-use super::review_brief::{parse_verdict, review_brief, Brief};
+use super::review_brief::{review_brief, Brief};
+use super::review_exit::{self, Seen};
 use super::review_screen::last_screen;
 use super::shared::{ms, review_until, timed_out};
 use crate::agents::{adapter, installed, start, start_failed};
@@ -10,6 +13,7 @@ use crate::delegate::{launch_extras, rules::task_line_as};
 use crate::err::Res;
 use crate::flow;
 use crate::gate;
+use crate::hook::crash;
 use crate::json::*;
 use crate::runner::{is_aborted, Guard};
 use crate::store::files::artifacts_dir;
@@ -112,6 +116,9 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let until = review_until(ch);
         let every = ms("TERN_WINGMAN_POLL_MS", 3000);
         let (mut sent, mut sent_at, mut quiet_since, mut comp_at_send) = (false, 0i64, 0i64, Value::Null);
+        let mut resumed = false; // the one guarded resume after a confirmed reviewer crash (WNG-64 P3)
+        let mut tries_since = started_at; // events before a crash resume belong to the reviewed try before it
+        let vread = review_exit::Verdict { file: &verdict_file, head: &head, earlier: earlier.as_deref(), used: &used };
         // The reviewer ended its turn with no verdict. Its saved conversation says why.
         let mut no_verdict = |ev: Option<&Value>, or: &str| -> String {
             let mut w = why_stopped(&get(id).unwrap_or(t.clone()), "reviewer", ev);
@@ -127,16 +134,16 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             // The verdict file appearing is the finish signal.
             if verdict_file.exists() {
                 sleep(every.min(300)); // let the write complete
-                match std::fs::read_to_string(&verdict_file).map_err(crate::err::Error::from).and_then(|raw| parse_verdict(&raw, &head, earlier.as_deref(), &used)) {
-                    Ok(Some(rv)) => { review = Some(rv); break; }
-                    Ok(None) => { let _ = std::fs::remove_file(&verdict_file); }
-                    Err(e) => { error = crate::text::squash(&e.msg).chars().take(400).collect(); if error.is_empty() { error = "no valid verdict".into(); } break; }
+                match vread.check() {
+                    Seen::Verdict(rv) => { review = Some(rv); break; }
+                    Seen::Invalid(e) => { error = e; break; }
+                    Seen::None => {}
                 }
             }
             if until.is_some_and(|u| now() > u) { error = timed_out("review", ch); break; }
             let cur = get(id).ok_or("the task is gone")?;
             // The reviewer's own turn-end report for this round, and still no verdict: the review failed, at once.
-            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("at") >= started_at);
+            let rev = pending_events(&cur).into_iter().find(|e| e.s("role") == "reviewer" && e.i("round") == round && !e.b("side") && e.i("at") >= tries_since);
             if let Some(r) = &rev { if r.b("session") && !cur.b("reviewSession") { let s = r.t("session"); let _ = update_wait(id, 10000, |t| { t.put("reviewSession", s.clone()); Ok(Change::Write) }); } }
             if let (Some(r), true) = (&rev, sent) {
                 sleep(every.min(1500));
@@ -144,7 +151,38 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 error = no_verdict(Some(r), ""); ended = true; break;
             }
             let a = api.agent_get(&pane).ok().flatten();
-            if a.is_none() && sent { let gone = api.pane_get(&pane).is_none(); error = no_verdict(None, if gone { "the reviewer's terminal was closed" } else { "the reviewer exited without a verdict" }); ended = true; break; }
+            if a.is_none() && sent {
+                // Reconcile the exit with this attempt's verdict before deciding to restart (WNG-64 P3): a verdict
+                // already written, or arriving within the settle window, is processed once without rerunning review.
+                let mut seen = if verdict_file.exists() { sleep(every.min(300)); vread.check() } else { Seen::None };
+                if matches!(seen, Seen::None) && api.pane_get(&pane).is_some() {
+                    let exit_at = api.pane_get(&pane).and_then(|p| p.at("exited").at("at").as_i64());
+                    let until = exit_at.map(|at| at + crash::settle_ms()).unwrap_or_else(|| now() + crash::settle_ms());
+                    let mut alive = || g.check().map(|_| ());
+                    seen = vread.wait(&api, &pane, until, every.min(250).max(1), &mut alive)?;
+                }
+                match seen {
+                    Seen::Verdict(rv) => { review = Some(rv); break; }
+                    Seen::Invalid(e) => { error = e; break; }
+                    Seen::None => {}
+                }
+                let cur = get(id).ok_or("the task is gone")?;
+                if crash::reviewer_crash_evidence(&cur, &api).is_some() {
+                    if resumed {
+                        // A second confirmed crash fails visibly instead of resuming again or re-running the review.
+                        error = no_verdict(None, "the reviewer exited without a verdict"); ended = false; break;
+                    }
+                    // One guarded resume of the same reviewer session: same round, same target, no brief typed again.
+                    let session = if cur.t("reviewSession").is_empty() { session.clone() } else { cur.t("reviewSession") };
+                    let r = review_exit::Resume { t: &cur, api: &api, kind: &rkind, model: &rmodel, effort: &reffort, access: &who.access, folder: &folder, pane: &pane, name: &name, round, session: &session };
+                    review_exit::resume(&r)?;
+                    resumed = true; tries_since = now(); sent_at = now(); quiet_since = 0;
+                    continue;
+                }
+                let gone = api.pane_get(&pane).is_none();
+                error = no_verdict(None, if gone { "the reviewer's terminal was closed" } else { "the reviewer exited without a verdict" });
+                ended = true; break;
+            }
             if a.is_none() && api.pane_get(&pane).is_none() { error = "the reviewer's terminal was closed".into(); break; }
             // Tern status is used only to notice a reviewer that is blocked: "review needs you".
             let blocked = a.as_ref().map(|a| a.s("agent_status") == "blocked").unwrap_or(false);

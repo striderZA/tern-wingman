@@ -19,7 +19,7 @@ tern-wingman models omp                       the model names omp takes
 | `worker.access` / `reviewer.access` / `coordinator.access` | `full` | `full`: omp `--auto-approve`. `ask`: `--approval-mode always-ask`. `auto` is refused: omp has no auto mode |
 | `worker.effort` etc. | `default` | omp `--thinking` level |
 | `worker.preset` | `none` | `superpowers`: the worker plans and executes with the Superpowers skills |
-| `worker.crashRecovery` | off | Windows only, with a Tern window open: restart an omp worker whose pane exited mid-turn once, closing the dead block and opening a fresh tab in the same worktree while resuming the same session. Off by default; unverified platforms, missing evidence and no window stay manual. Not yet verified live end to end in Tern |
+| `worker.crashRecovery` | off | Windows only, with a Tern window open: restart an omp worker whose pane exited mid-turn once, closing the dead block and opening a fresh tab in the same worktree while resuming the same session. An omp reviewer that exits before its verdict is reconciled with the review's verdict file first (a verdict written or arriving within the settle window is used without rerunning the review), then one confirmed crash resumes the same reviewer session once; a second confirmed crash fails the review. Off by default; unverified platforms, missing evidence and no window stay manual. Not yet verified live end to end in Tern |
 | `review.when` / `review.rounds` | `repos` / `3` | what gets reviewed; automatic fix rounds |
 | `merge.by` | `you` | `itself` merges once review and checks pass |
 | `merge.method` | `squash` | `squash`, `merge` or `rebase` |

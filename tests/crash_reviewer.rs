@@ -1,37 +1,249 @@
-//! Reviewer exits stay on the existing verdict-guarded path (WNG-64 P3): a reviewer that wrote its verdict is not
-//! re-run when its program exits, and one that exited before a verdict is re-run once, then fails with that message.
+//! Reviewer exits with verdict protection (WNG-64 P3): before deciding to restart, the current review attempt's
+//! verdict file is reconciled. A verdict already written, or arriving within the settle window, is processed once
+//! without rerunning the review. Only a confirmed omp crash before the verdict allows one guarded resume of the same
+//! reviewer session (same round, same target, brief not re-typed); a second crash fails with the existing review error.
 use crate::common::*;
 use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use tw_flow::json::*;
+use tw_flow::store::reviews::{review_history, review_round};
+use tw_flow::tern::cli::{Peer, TernRes};
 
+const SET: &str = "worker.crashRecovery";
+struct Platform;
+impl Platform {
+    fn set(on: bool) -> Self { tw_flow::hook::crash::set_platform_verified(Some(on)); Platform }
+}
+impl Drop for Platform { fn drop(&mut self) { tw_flow::hook::crash::set_platform_verified(None); } }
+fn settle_ms(ms: i64) { unsafe { std::env::set_var("TERN_WINGMAN_CRASH_SETTLE_MS", ms.to_string()) } }
+fn work() -> Value { json!({ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }) }
 fn reviewer_starts(w: &World) -> usize { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c)).count() }
+fn prompt_calls(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("agent prompt ")).count() }
+fn resume_starts(w: &World) -> Vec<String> { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c) && c.contains("--resume")).cloned().collect() }
+fn reviewer_world(script: Value, settings: Value) -> World {
+    let w = world_with(Opts { repo: true, settings, ..Default::default() });
+    w.script(json!({ "worker": [work()], "reviewer": script }));
+    w
+}
+fn verdict(meets: bool, text: &str, findings: Value) -> Value { json!({ "meets": meets, "text": text, "findings": findings }) }
+fn write_verdict(id: &str, v: &Value) {
+    let t = task(id);
+    let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
+    let mut v = v.clone();
+    v["commit"] = json!(head);
+    let dir = tw_flow::flow::task::review_dir(&t);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("verdict.json"), v.to_string()).unwrap();
+}
+fn has_resume(req: &Value) -> bool { req.at("args").as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some("--resume"))) }
+
+/// The fake Tern peer with a look before and after each answer, so a test can act while a review runs.
+struct Hooked { inner: Rc<peer::FakePeer>, before: RefCell<Option<Box<dyn FnMut(&str, &Value)>>>, after: RefCell<Option<Box<dyn FnMut(&str, &Value, &TernRes<Value>)>>>, busy: Cell<bool> }
+impl Peer for Hooked {
+    fn answer(&self, op: &str, args: &[String], input: &str) -> TernRes<Value> {
+        let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
+        if !self.busy.get() {
+            self.busy.set(true);
+            if let Some(f) = self.before.borrow_mut().as_mut() { f(op, &req); }
+            self.busy.set(false);
+        }
+        let out = self.inner.answer(op, args, input);
+        if !self.busy.get() {
+            self.busy.set(true);
+            if let Some(f) = self.after.borrow_mut().as_mut() { f(op, &req, &out); }
+            self.busy.set(false);
+        }
+        out
+    }
+    fn kids(&self, pid: i64) -> Vec<i64> { self.inner.kids(pid) }
+    fn alive(&self, pid: i64) -> Option<bool> { self.inner.alive(pid) }
+    fn wired_to(&self, pid: i64, group: &[i64]) -> Option<bool> { self.inner.wired_to(pid, group) }
+    fn wiring(&self, pid: i64, group: &[i64]) -> tw_flow::tern::procs::Wiring { self.inner.wiring(pid, group) }
+    fn command(&self, pid: i64) -> Option<String> { self.inner.command(pid) }
+    fn kill(&self, pid: i64) { self.inner.kill(pid) }
+}
 
 #[test]
-fn a_reviewer_that_exits_after_its_verdict_is_not_rerun_and_one_that_exits_before_is_rerun_once() {
-    let work = json!({ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." });
-    let reviewer_world = |reviewer: Value| {
-        let w = world_with(Opts { repo: true, settings: json!({ "worker.crashRecovery": true }), ..Default::default() });
-        w.script(json!({ "worker": [work.clone()], "reviewer": reviewer }));
-        w
-    };
-    // It wrote its verdict, then its program exited: the verdict is read, the review is not run again.
+fn a_reviewer_that_exited_after_writing_its_verdict_is_not_rerun() {
+    // The verdict is written in the gap after the loop has seen the reviewer gone and before it decides to restart:
+    // the top-of-loop check cannot see it, so only the exit reconciliation keeps the review from being rerun.
+    let w = reviewer_world(json!([
+        { "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 },
+        { "verdict": { "meets": true, "findings": [], "text": "Looks right." } }
+    ]), json!({ SET: true }));
+    let _p = Platform::set(true);
+    settle_ms(30);
+    let id = w.add("Verdict then exit");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
     {
-        let w = reviewer_world(json!([{ "verdict": { "meets": true, "findings": [], "text": "Looks right." }, "exit": true }]));
-        let id = w.add("Verdict then exit");
+        let (id2, fake, fired) = (id.clone(), w.peer.clone(), Cell::new(false));
+        *h.after.borrow_mut() = Some(Box::new(move |op: &str, _req: &Value, out: &TernRes<Value>| {
+            if op != "agent.get" || fired.get() { return; }
+            let gone = out.as_ref().map(|v| v.at("agent").is_null()).unwrap_or(false);
+            let t = task(&id2);
+            let pane = t.at("link").at("reviewer").t("pane");
+            let briefed = fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} ")));
+            if !gone || !briefed || t.s("stage") != "reviewing" { return; }
+            fired.set(true);
+            write_verdict(&id2, &verdict(true, "Looks right.", json!([])));
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
+    delegate(&id);
+    let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
+    let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), 1, "the written verdict is used; no restart");
+    assert!(resume_starts(&w).is_empty());
+    assert_eq!(prompt_calls(&w), 2, "the brief is not typed again");
+    assert_eq!((review_round(&t), t.t("reviewedHead")), (1, head.clone()));
+    assert_eq!(t.at("review").at("head"), &json!(head));
+    assert_eq!((t.at("review").b("pass"), t.at("review").s("gate")), (true, "major"));
+    assert_eq!(review_history(&t).len(), 1);
+}
+
+#[test]
+fn a_verdict_arriving_within_the_settle_window_is_processed_once_without_rerunning_the_review() {
+    // Even with crash recovery on, the arriving verdict is reconciled before any decision to resume.
+    let w = reviewer_world(json!([{ "status": "working", "then": { "exit": 2 }, "after": 1 }]), json!({ SET: true }));
+    let _p = Platform::set(true);
+    settle_ms(1500);
+    let id = w.add("Verdict during settle");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
+    let handles: Rc<RefCell<Vec<std::thread::JoinHandle<()>>>> = Rc::default();
+    {
+        let (id2, fake, fired, hs) = (id.clone(), w.peer.clone(), Rc::new(Cell::new(false)), handles.clone());
+        *h.after.borrow_mut() = Some(Box::new(move |op: &str, _req: &Value, out: &TernRes<Value>| {
+            if op != "agent.get" || fired.get() { return; }
+            let gone = out.as_ref().map(|v| v.at("agent").is_null()).unwrap_or(false);
+            let t = task(&id2);
+            let pane = t.at("link").at("reviewer").t("pane");
+            let briefed = fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} ")));
+            if !gone || !briefed || t.s("stage") != "reviewing" { return; }
+            fired.set(true);
+            let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
+            let dir = tw_flow::flow::task::review_dir(&t);
+            let mut v = verdict(true, "Looks right.", json!([]));
+            v["commit"] = json!(head);
+            hs.borrow_mut().push(std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(dir.join("verdict.json"), v.to_string());
+            }));
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
+    delegate(&id);
+    let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
+    for h in handles.borrow_mut().drain(..) { let _ = h.join(); }
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), 1, "the arrived verdict is processed once; no restart");
+    assert_eq!((review_round(&t), t.at("review").b("pass")), (1, true));
+}
+
+#[test]
+fn a_confirmed_crash_before_the_verdict_resumes_the_same_reviewer_session_once() {
+    let w = reviewer_world(json!([{ "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 }]), json!({ SET: true }));
+    let _p = Platform::set(true);
+    settle_ms(30);
+    let id = w.add("Crash then resume");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
+    {
+        let (id2, wrote) = (id.clone(), Rc::new(Cell::new(false)));
+        *h.after.borrow_mut() = Some(Box::new(move |op: &str, req: &Value, out: &TernRes<Value>| {
+            if op != "agent.start" || !has_resume(req) || out.is_err() || wrote.replace(true) { return; }
+            write_verdict(&id2, &verdict(true, "One small thing.", json!([{ "severity": "minor", "subject": "A name", "where": "f.txt", "proof": "read it" }])));
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
+    delegate(&id);
+    let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
+    let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
+    let session = t.t("reviewSession");
+    let resumes = resume_starts(&w);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), 2, "the first launch and one guarded resume");
+    assert_eq!(resumes.len(), 1, "{resumes:?}");
+    assert!(resumes[0].contains(&format!("--resume {session}")), "{resumes:?}");
+    assert!(!resumes[0].contains("--session-id"), "{resumes:?}");
+    assert_eq!(prompt_calls(&w), 2, "the worker's prompt and the one brief; the brief is not typed again");
+    assert_eq!((review_round(&t), t.t("reviewedHead")), (1, head.clone()));
+    assert_eq!(t.at("review").at("head"), &json!(head));
+    assert_eq!((t.at("review").b("pass"), t.at("review").s("gate")), (true, "major"), "gate semantics preserved: minor does not block");
+    assert_eq!(t.at("review").arr("findings").len(), 1);
+    assert_eq!(review_history(&t).len(), 1);
+}
+
+#[test]
+fn a_second_crash_after_the_one_resume_fails_with_the_existing_review_error() {
+    let w = reviewer_world(json!([{ "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 }]), json!({ SET: true }));
+    let _p = Platform::set(true);
+    settle_ms(30);
+    let id = w.add("Crash twice");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
+    {
+        let (id2, fake, resumed, crashed) = (id.clone(), w.peer.clone(), Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        *h.before.borrow_mut() = Some(Box::new(move |op: &str, req: &Value| {
+            if op == "agent.start" && has_resume(req) { resumed.set(true); return; }
+            if op != "agent.get" || !resumed.get() || crashed.get() { return; }
+            let pane = task(&id2).at("link").at("reviewer").t("pane");
+            if req.s("target") != pane { return; }
+            let idx = { let st = fake.st.borrow(); st.arr("panes").iter().position(|p| p.s("pane_id") == pane && p.at("agent").is_object()) };
+            if let Some(i) = idx {
+                let mut st = fake.st.borrow_mut();
+                st["panes"][i]["agent"] = Value::Null;
+                st["panes"][i]["exited"] = json!({ "status": 1, "at": tw_flow::clock::now() });
+                crashed.set(true);
+            }
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
+    delegate(&id);
+    let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), 2, "the first launch and one resume, then failed");
+    assert_eq!(resume_starts(&w).len(), 1);
+    assert_eq!(prompt_calls(&w), 2);
+    assert!(t.at("failure").s("detail").contains("the reviewer exited without a verdict"), "{}", t.at("failure"));
+    assert_eq!(review_round(&t), 1);
+    assert_eq!(review_history(&t).len(), 1);
+    assert!(review_history(&t)[0].t("error").contains("the reviewer exited without a verdict"), "{:?}", review_history(&t));
+}
+
+#[test]
+fn a_reviewer_that_exits_before_a_verdict_without_crash_evidence_is_rereviewed_once_then_fails() {
+    let dies = json!({ "status": "working", "then": { "exit": true }, "after": 2 });
+    let w = reviewer_world(json!([dies.clone(), dies]), json!({ SET: true }));
+    settle_ms(20);
+    let id = w.add("Exit before verdict");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
+    assert_eq!(reviewer_starts(&w), 2, "one more review by itself, then failed");
+    assert!(t.at("failure").s("detail").contains("the reviewer exited without a verdict"), "{}", t.at("failure"));
+}
+
+#[test]
+fn a_crash_shaped_exit_without_the_gate_keeps_the_old_rereview_path_and_never_resumes() {
+    let crash = json!({ "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 });
+    let pass = json!({ "verdict": { "meets": true, "findings": [], "text": "Looks right." } });
+    // Setting off, then setting on but an unverified platform: neither may resume the reviewer.
+    for (settings, platform) in [(json!({}), true), (json!({ SET: true }), false)] {
+        let _p = Platform::set(platform);
+        let w = reviewer_world(json!([crash.clone(), pass.clone()]), settings);
+        settle_ms(30);
+        let id = w.add("No gate");
         delegate(&id);
         let t = settle(&id);
         assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
-        assert_eq!(reviewer_starts(&w), 1);
-    }
-    // Killed before a verdict, twice: one more review by itself, then the existing failure.
-    {
-        let dies = json!({ "status": "working", "then": { "exit": true }, "after": 2 });
-        let w = reviewer_world(json!([dies.clone(), dies]));
-        let id = w.add("Exit before verdict");
-        delegate(&id);
-        let t = settle(&id);
-        assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
-        assert_eq!(reviewer_starts(&w), 2, "one more review, then failed");
-        assert!(t.at("failure").s("detail").contains("the reviewer exited without a verdict"), "{}", t.at("failure"));
+        assert_eq!(reviewer_starts(&w), 2, "old re-review path, once");
+        assert!(resume_starts(&w).is_empty(), "no guarded resume without the gate: {:?}", calls(&w));
+        assert_eq!(review_round(&t), 1);
+        assert_eq!(prompt_calls(&w), 3, "the brief is typed again by the fresh re-review");
     }
 }
