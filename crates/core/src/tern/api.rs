@@ -39,6 +39,8 @@ impl Tern {
     /// Adds to the environment the pane's program will start with (a tab not open yet takes it into its launch).
     pub fn pane_env(&self, id: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.env", json!({ "pane_id": id, "env": env_obj(env) })) }
     pub fn pane_close(&self, id: &str) -> Option<Value> { self.op("pane.close", json!({ "pane_id": id })).ok() }
+    /// Forgets a board pane that Tern positively no longer lists (its tab was closed): nothing can be resumed in it.
+    pub fn pane_forget(&self, id: &str) -> TernRes<Value> { self.op("pane.forget", json!({ "pane_id": id })) }
     pub fn pane_text(&self, id: &str, text: &str) -> TernRes<Value> { self.op("pane.send_text", json!({ "pane_id": id, "text": text })) }
     pub fn pane_read(&self, id: &str, source: &str, lines: Option<i64>) -> TernRes<String> { Ok(self.op("pane.read", json!({ "pane_id": id, "source": source, "lines": lines }))?.t("text")) }
     pub fn process_info(&self, id: &str) -> Option<Value> { self.op("pane.process", json!({ "pane_id": id })).ok() }

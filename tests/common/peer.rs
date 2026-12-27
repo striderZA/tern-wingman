@@ -141,8 +141,13 @@ impl Peer for FakePeer {
                 Ok(json!({ "pane": pane_out(&p) }))
             }
             "pane.close" => {
-                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
+                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))); };
                 arr(&mut st, "panes").remove(i);
+                Ok(json!({ "ok": true }))
+            }
+            // The board forgets a pane Tern no longer lists; an unknown pane is a no-op.
+            "pane.forget" => {
+                if let Some(i) = FakePeer::pane_index(&st, &pid) { arr(&mut st, "panes").remove(i); }
                 Ok(json!({ "ok": true }))
             }
             "pane.send_text" | "pane.run" => {

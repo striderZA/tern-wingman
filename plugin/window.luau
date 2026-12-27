@@ -331,7 +331,8 @@ tern.on("agent_finished", function(ev, cx)
 	tell(cx, { op = "signal", name = "agent_finished", data = { pane = tostring(ev.pane), result = ev.result } })
 end)
 
--- A pane the user closed (`tern close`, `tern kill session`) is gone: the board may not restart anything in it.
+-- A pane this window closes is gone: the board may not restart anything in it. A pane another client closes (CLI `tern
+-- close`, `tern kill session`) is not announced here; the board's reconciliation with `layout.listed` catches it.
 tern.on("pane_closed", function(ev, cx)
 	tell(cx, { op = "signal", name = "pane_closed", data = { pane = tostring(ev.pane) } })
 end)
@@ -374,8 +375,8 @@ local function lay_out(op, p, cx)
 		return tonumber(p.pane)
 	elseif op == "layout.listed" then
 		-- A pane whose program exited is still a block in its tab until it is closed. `tab_of` and `panes` are the
-		-- window's own session view; 0 means it is not listed. (Whether an exited block is seen this way in a live
-		-- Tern is not yet verified end to end; with no window the board gets an error and stays manual.)
+		-- window's own session view (all the window's sessions); 0 means it is gone. Verified live on Tern
+		-- 1.0.5 (WNG-75): exited blocks listed, a CLI-closed pane absent; with no window the board gets an error and stays manual.
 		local want = tonumber(p.pane)
 		if not want then
 			return 0

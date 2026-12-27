@@ -174,8 +174,10 @@ fn the_settle_window_holds_the_restart_before_a_close_can_follow() {
     settle(&id);
     assert_eq!(worker_starts(&w), 1, "a close after the exit never restarts");
     assert_eq!(task(&id).i("crashRetries"), 0);
-    assert_eq!(task(&id).s("stage"), "working");
-    assert!(task(&id).at("last").b("gone"), "the pane was closed");
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "failed", "a close is an actionable failure, not a working task holding a slot");
+    assert_eq!(t.at("failure").s("title"), "The agent's terminal was closed");
+    assert!(w.pane_of(&t).is_null(), "the board forgot the closed pane");
 }
 #[test]
 fn a_close_after_an_exit_never_restarts() {
@@ -187,12 +189,13 @@ fn a_close_after_an_exit_never_restarts() {
     after_settle(&w, &id);
     settle(&id);
     assert_eq!(worker_starts(&w), 1);
-    assert_eq!(task(&id).s("stage"), "working");
-    assert!(task(&id).at("last").b("gone"), "the pane was closed");
+    assert_eq!(task(&id).s("stage"), "failed");
+    assert_eq!(task(&id).i("crashRetries"), 0);
+    assert!(w.pane_of(&task(&id)).is_null(), "the board forgot the closed pane");
 }
 
 #[test]
-fn a_pane_tern_no_longer_lists_never_restarts() {
+fn a_pane_tern_no_longer_lists_is_closed_and_never_restarts() {
     let (w, _p) = verified_world(true);
     let (id, pane) = working(&w, "Unlisted");
     w.patch(|s| {
@@ -202,7 +205,87 @@ fn a_pane_tern_no_longer_lists_never_restarts() {
     after_settle(&w, &id);
     settle(&id);
     assert_eq!(worker_starts(&w), 1);
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "failed");
+    assert_eq!(t.i("crashRetries"), 0);
+    assert!(w.pane_of(&t).is_null(), "the board forgot the closed pane");
+}
+
+#[test]
+fn a_confirmed_close_fails_the_task_clears_its_pane_and_frees_the_slot_without_restart() {
+    let w = world_with(Opts { repo: true, settings: json!({ "board.agents": 1 }), ..Default::default() });
+    w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }, { "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
+    let (id, pane) = working(&w, "Closed pane");
+    let id2 = w.add("Waits for the slot");
+    delegate(&id2);
+    assert_eq!(settle(&id2).s("stage"), "queued");
+    // The window stops listing the pane while the board's stash still points at it: a CLI close or a killed session.
+    w.patch(|s| {
+        if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["unlisted"] = json!(true); }
+    });
+    reconcile_now(&w, &id);
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "failed");
+    assert_eq!(t.s("msg"), "The agent's terminal was closed");
+    assert_eq!(t.at("failure").s("stage"), "agent");
+    assert!(t.at("failure").s("next").contains("delegate"), "{}", t.at("failure"));
+    assert_eq!(t.i("crashRetries"), 0);
+    assert_eq!(worker_starts(&w), 1, "no restart on a close");
+    assert!(w.pane_of(&t).is_null(), "the board forgot the closed pane");
+    tw_flow::actions::start::start_queued(&w.socket);
+    settle(&id2);
+    assert_eq!(worker_starts(&w), 2, "the freed slot started the queued task");
+    assert_ne!(task(&id2).s("stage"), "queued");
+}
+
+#[test]
+fn a_close_is_confirmed_only_when_tern_answers_and_unknown_evidence_changes_nothing() {
+    let w = gate_world(false);
+    let (id, pane) = working(&w, "Unknown close");
+    w.patch(|s| {
+        if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["unlisted"] = json!(true); }
+        s["paneListedFails"] = json!(true);
+    });
+    reconcile_now(&w, &id);
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "working");
+    assert_eq!(worker_starts(&w), 1);
+    assert!(w.pane_of(&t).is_object(), "the pane mapping is kept while Tern cannot answer");
+    // Tern itself unreachable: nothing is cleared or failed either.
+    w.patch(|s| { s["sessionListFails"] = json!(true); });
+    reconcile_now(&w, &id);
+    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
     assert_eq!(task(&id).s("stage"), "working");
+    assert!(w.pane_of(&task(&id)).is_object());
+    // Once Tern and its window answer that the pane is gone, the close is confirmed: failed, mapping cleared, no restart.
+    w.patch(|s| { s["paneListedFails"] = json!(false); s["sessionListFails"] = json!(false); });
+    reconcile_now(&w, &id);
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "failed");
+    assert_eq!(t.at("failure").s("title"), "The agent's terminal was closed");
+    assert_eq!(t.i("crashRetries"), 0);
+    assert_eq!(worker_starts(&w), 1);
+    assert!(w.pane_of(&t).is_null());
+}
+
+#[test]
+fn a_closed_task_is_started_again_by_a_reply_in_a_new_pane() {
+    let w = gate_world(false);
+    w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }, { "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
+    let (id, pane) = working(&w, "Closed then replied");
+    w.patch(|s| {
+        if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["unlisted"] = json!(true); }
+    });
+    reconcile_now(&w, &id);
+    assert_eq!(task(&id).s("stage"), "failed");
+    let said = tw_flow::actions::talk::reply(&id, "carry on", "you").unwrap();
+    assert!(said.msg.contains("starting it again"), "{}", said.msg);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "working", "task={t:?} calls={:?}", calls(&w));
+    assert_eq!(worker_starts(&w), 2, "the reply started one new agent");
+    let new_pane = t.at("link").t("pane");
+    assert_ne!(new_pane, pane);
+    assert!(w.pane_of(&t).is_object());
 }
 
 #[test]

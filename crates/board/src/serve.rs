@@ -56,6 +56,7 @@ pub fn run(input: impl Read + Send + 'static, output: impl Write + Send + 'stati
     let line = match wire::answer_hello(&hello, &o.binary) { Ok(line) => line, Err(why) => { let _ = link.send_line(&wire::refuse(&why)); return 2 } };
     let Ok(_lock) = tw_core::store::files::hold_lock("serve", 0) else { let _ = link.send_line(&wire::refuse("another tern-wingman serve has this home")); return 3 };
     cli::install(link.clone());
+    ops::mark_serve_start();
     ops::apply_relinks(); // a pane Tern restored before serve was up
     if o.relay { let _ = relay::serve(link.clone()); }
     // The hello is sent last: once the plugin has it, serve is ready (the lock is held, ops and the relay answer).

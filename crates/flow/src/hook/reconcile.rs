@@ -6,7 +6,8 @@ use crate::clock::now;
 use crate::flow::task::is_agent_task;
 use crate::tern::Tern;
 use crate::json::*;
-use crate::store::{repos::cwd_of, tasks::{update_wait, Change, Task}};
+use crate::runner::runner_alive;
+use crate::store::{failures::failure_patch, repos::cwd_of, tasks::{update_wait, Change, Task}};
 use crate::submit::check_sent;
 use std::path::Path;
 
@@ -21,6 +22,15 @@ pub fn reconcile(t: &Task, api: &Tern) {
     let id = t.s("id");
     // A runner lost before its step was done: tried again once, then failed; also before the task's agent is there.
     if super::lost::retry_lost(t) { return; }
+    let pane_id = t.at("link").s("pane");
+    // A pane Tern's window positively no longer lists was closed (its tab closed, or its Tern session ended). It is not
+    // a crash and is never restarted by the board: forget the board's pane and fail the task, freeing its slot so the
+    // human can reply or delegate again. An unreachable Tern or window answers nothing (None) and stays manual.
+    if !pane_id.is_empty() && t.s("stage") == "working" && !runner_alive(t) && api.pane_listed(&pane_id) == Some(false) && api.alive() {
+        check_sent(id, None, api); // text typed but never taken is reported as not started, and kept
+        if api.pane_forget(&pane_id).is_ok() { fail_closed(id); }
+        return;
+    }
     // its id handed to another, a coordinator's above all (whatever the task has on record): gone
     
     let mut pane = api.pane_get(t.at("link").s("pane")).filter(|p| true);
@@ -45,6 +55,20 @@ pub fn reconcile(t: &Task, api: &Tern) {
     if !same_dir(a.s("cwd"), &cwd) && !same_dir(a.s("foreground_cwd"), &cwd) { return; }
     check_sent(id, Some(&a), api); // text typed in a while ago and not taken yet gets its enter again
     apply(id, &a, api); // covers hooks missed while Tern restarted
+}
+/// A pane Tern positively no longer lists, closed while the task worked: an actionable failure, never a restart. The
+/// conversation stays on record; a reply or a new delegation starts the agent again in a new pane.
+fn fail_closed(id: &str) {
+    let title = "The agent's terminal was closed";
+    let detail = "The agent's pane was closed, or its Tern session ended, while the task was working. The board did not restart it.";
+    let f = obj(json!({ "stage": "agent", "title": title, "detail": detail, "next": "Reply to the agent or delegate again to start it again.", "agentCanFix": false, "auth": false }));
+    upd(id, |t| {
+        if t.s("stage") != "working" || t.b("archivedAt") || runner_alive(t) { return false; }
+        t.put("stage", "failed"); t.put("msg", title);
+        let l = t.obj_mut("last"); l.put("gone", true); l.put("status", Value::Null); l.put("at", now());
+        for (k, v) in failure_patch(&f) { t.insert(k, v); }
+        true
+    });
 }
 /// When the stored pane id no longer matches, the task is relinked: first by terminal_id, then by agent name, then
 /// to the single agent pane whose folder is the task's worktree, while that is there (once it was cleaned up, the

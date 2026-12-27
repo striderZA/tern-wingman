@@ -57,7 +57,7 @@ pub fn world_with(o: Opts) -> World {
     // Without the verbatim prefix Windows adds (\\?\), which git refuses as a path.
     let base = tw_flow::sys::plain_path(tw_flow::sys::canonicalize(&base).unwrap());
     let b = |p: &str| base.join(p).display().to_string();
-    for k in ["HERDR_ENV", "HERDR_SESSION", "TMUX", "NO_COLOR", "XDG_DATA_HOME", "TERN_WINGMAN_DATA_DIR", "TERN_WINGMAN_CONFIG_DIR", "TERN_WINGMAN_REPORTS_DIR", "TERN_WINGMAN_PROGRESS", "TERN_WINGMAN_SANDBOX", "TERN_WINGMAN_BOXED", "TERN_WINGMAN_RETRY_MS", "TERN_WINGMAN_ENDED_MS", "TERN_WINGMAN_QUIET_MS", "TERN_WINGMAN_READY_MS", "TERN_WINGMAN_SUBMIT_MS", "TERN_WINGMAN_TICK_MS", "TERN_WINGMAN_SIZE", "TERN_WINGMAN_LAUNCH_MS", "TERN_WINGMAN_LAUNCH_STEP_MS", "TERN_WINGMAN_CRASH_SETTLE_MS"] { unsafe { std::env::remove_var(k) } }
+    for k in ["HERDR_ENV", "HERDR_SESSION", "TMUX", "NO_COLOR", "XDG_DATA_HOME", "TERN_WINGMAN_DATA_DIR", "TERN_WINGMAN_CONFIG_DIR", "TERN_WINGMAN_REPORTS_DIR", "TERN_WINGMAN_PROGRESS", "TERN_WINGMAN_SANDBOX", "TERN_WINGMAN_BOXED", "TERN_WINGMAN_RETRY_MS", "TERN_WINGMAN_ENDED_MS", "TERN_WINGMAN_QUIET_MS", "TERN_WINGMAN_READY_MS", "TERN_WINGMAN_SUBMIT_MS", "TERN_WINGMAN_TICK_MS", "TERN_WINGMAN_SIZE", "TERN_WINGMAN_LAUNCH_MS", "TERN_WINGMAN_LAUNCH_STEP_MS", "TERN_WINGMAN_CRASH_SETTLE_MS", "TERN_WINGMAN_PANE_GRACE_MS"] { unsafe { std::env::remove_var(k) } }
     std::fs::create_dir_all(base.join("tmp")).unwrap();
     // Agent-home variables the user may have set: unset, so omp finds its own folder under the test home.
     // The provider checks (models/listed.rs own_provider) read these: a developer's own values must not decide a test.
@@ -67,7 +67,7 @@ pub fn world_with(o: Opts) -> World {
         ("PI_CODING_AGENT_DIR", b("pi")),
     ] { set(k, &v); }
     for (k, v) in [("TERN_WINGMAN_TESTING", "1"), ("TERN_WINGMAN_INLINE", "1"), ("TERN_WINGMAN_SETTLE_MS", "0"), ("TERN_WINGMAN_PR_LAG_MS", "0"), ("TERN_WINGMAN_FETCH_PAUSE_MS", "0"), ("TERN_WINGMAN_READY_STEP_MS", "0"), ("TERN_WINGMAN_POLL_MS", "20"),
-        ("TERN_WINGMAN_NO_KEEPER", "1"), ("TERN_WINGMAN_NO_SWEEP", "1"), ("TERN_WINGMAN_FREE", "1000000000000"), ("TERN_WINGMAN_NO_HOOK", "1"), ("TERN_WINGMAN_NO_MODEL_LIST", "1"), ("TERN_WINGMAN_READ_MS", "0"),
+        ("TERN_WINGMAN_NO_KEEPER", "1"), ("TERN_WINGMAN_NO_SWEEP", "1"), ("TERN_WINGMAN_FREE", "1000000000000"), ("TERN_WINGMAN_NO_HOOK", "1"), ("TERN_WINGMAN_NO_MODEL_LIST", "1"), ("TERN_WINGMAN_READ_MS", "0"), ("TERN_WINGMAN_PANE_GRACE_MS", "0"),
         ("GIT_AUTHOR_NAME", "tester"), ("GIT_AUTHOR_EMAIL", "t@test"), ("GIT_COMMITTER_NAME", "tester"), ("GIT_COMMITTER_EMAIL", "t@test"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")] { set(k, v); }
     // Windows finds the user's folders through these, not HOME: the test's own, as HOME is.
     #[cfg(windows)]
