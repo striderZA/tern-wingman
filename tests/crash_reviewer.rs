@@ -114,13 +114,15 @@ fn a_verdict_arriving_within_the_settle_window_is_processed_once_without_rerunni
     let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
     let handles: Rc<RefCell<Vec<std::thread::JoinHandle<()>>>> = Rc::default();
     {
-        let (id2, fired, hs) = (id.clone(), Rc::new(Cell::new(false)), handles.clone());
+        let (id2, fake, fired, hs) = (id.clone(), w.peer.clone(), Rc::new(Cell::new(false)), handles.clone());
         *h.after.borrow_mut() = Some(Box::new(move |op: &str, _req: &Value, out: &TernRes<Value>| {
             if op != "agent.get" || fired.get() { return; }
             let gone = out.as_ref().map(|v| v.at("agent").is_null()).unwrap_or(false);
-            if !gone || task(&id2).s("stage") != "reviewing" { return; }
-            fired.set(true);
             let t = task(&id2);
+            let pane = t.at("link").at("reviewer").t("pane");
+            let briefed = fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} ")));
+            if !gone || !briefed || t.s("stage") != "reviewing" { return; }
+            fired.set(true);
             let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
             let dir = tw_flow::flow::task::review_dir(&t);
             let mut v = verdict(true, "Looks right.", json!([]));
