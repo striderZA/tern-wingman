@@ -4,7 +4,7 @@
 //! is the same agent coming back, not a new one. The session file must be the one the launch named, and the board's pane
 //! is bound to the restored pane (`pane.relink`), so nothing starts a second agent for the task.
 use crate::json::*;
-use crate::tern::launch::{read_spec, Spec};
+use crate::tern::launch::{check_omp_launch, read_spec, Spec};
 
 /// What to run, decided from the launch and the flags Tern appended.
 #[derive(Debug, PartialEq)]
@@ -12,8 +12,10 @@ pub struct Plan { pub program: String, pub args: Vec<String>, pub relink: bool }
 
 const RESTORE: [&str; 3] = ["--resume", "--restore", "--fork"];
 /// The program's arguments: the launch's own on a first run; on a restore the launch's without its session flags, then
-/// Tern's. A restore of another session (or a fork) is refused.
+/// Tern's. A restore of another session (or a fork) is refused, and a print-mode or prompt-carrying launch is never
+/// relaunched, on a first run or a restore (WNG-64 P4).
 pub fn plan(spec: &Spec, extra: &[String]) -> Result<Plan, String> {
+    check_omp_launch(&spec.program, &spec.args)?;
     let Some(at) = extra.iter().position(|a| RESTORE.contains(&a.as_str())) else {
         return Ok(Plan { program: spec.program.clone(), args: spec.args.iter().cloned().chain(extra.iter().cloned()).collect(), relink: false });
     };

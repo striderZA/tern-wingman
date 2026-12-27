@@ -1,6 +1,7 @@
 //! What the window sees of one pane (`pane.inspect`, answered from `layout.inspect`): whether Tern still lists it, what
 //! runs there, whether its shell is at a prompt, and the agents Tern reports on it. The launch guard uses it to refuse
 //! typing into a pane that still hosts a program and to decide when a launched omp session is really up.
+use super::launch::omp_command_is_prompt;
 use crate::json::*;
 
 /// Shell program names a terminal pane may show while it waits for input.
@@ -20,10 +21,16 @@ fn describe(a: &Value) -> String {
     let what = [a.s("command"), a.s("state")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     if what.is_empty() { "an agent".into() } else { format!("an agent ({what})") }
 }
-
+/// A print-mode (or prompt-carrying) omp command line Tern reports for an agent row: never an interactive board agent.
+fn print_mode_row(row: &Value) -> bool { omp_command_is_prompt(&row.s("command")) }
+fn print_mode_describe(row: &Value) -> String {
+    let cmd = row.s("command");
+    if cmd.is_empty() { "an agent with a prompt or print mode".into() } else { format!("an agent with a prompt or print mode ({cmd})") }
+}
 /// What in the pane makes it unsafe to type a launch line into it: a live agent, a running command, a block that is not
 /// a terminal, or a program that is not a shell. None: nothing the inspection says makes it occupied.
 pub fn occupied(info: &Value) -> Option<String> {
+    if let Some(a) = live_agents(info).into_iter().find(|a| print_mode_row(a)) { return Some(print_mode_describe(a)); }
     if let Some(a) = live_agents(info).into_iter().next() { return Some(describe(a)); }
     if info.b("busy") { return Some("a command is running".into()); }
     let kind = info.s("kind");
@@ -69,7 +76,7 @@ fn row_matches(row: &Value, session: &str, resume: bool) -> bool {
 
 fn row_ready(row: &Value, session: &str, resume: bool) -> bool {
     let state = row.s("state");
-    if state.is_empty() || state == "exited" { return false; }
+    if state.is_empty() || state == "exited" || print_mode_row(row) { return false; }
     // A resumed session is ready only when omp itself reports that session file: the tab's launch command names the
     // session before omp is up, and a program that hangs or quits on startup never reports it.
     if resume { return file_names(row, session); }
@@ -91,7 +98,7 @@ pub fn live_match(info: &Value, session: &str, resume: bool) -> bool {
     if !info.b("listed") || info.b("exited") { return false; }
     info.at("agents").as_array().map(|a| a.iter().any(|row| {
         let state = row.s("state");
-        !state.is_empty() && state != "exited" && row_matches(row, session, resume)
+        !state.is_empty() && state != "exited" && !print_mode_row(row) && row_matches(row, session, resume)
     })).unwrap_or(false)
 }
 
@@ -99,6 +106,7 @@ pub fn live_match(info: &Value, session: &str, resume: bool) -> bool {
 /// there instead of the intended session. None when there is none, or when the row names no session yet.
 pub fn foreign(info: &Value, session: &str) -> Option<String> {
     for row in live_agents(info) {
+        if print_mode_row(row) { return Some(print_mode_describe(row)); }
         if !other_session(row, session) { continue; }
         return Some(describe(row));
     }
@@ -146,6 +154,25 @@ mod tests {
         assert!(!ready(&exited, s, false));
     }
 
+    #[test]
+    fn a_print_mode_agent_row_is_never_ready_a_replacement_or_the_agent_we_launched() {
+        let s = "new-1";
+        for cmd in ["omp -p 'List all .ts files'", "omp --print 'do it'", "omp --goal 'Investigate'", "omp 'List all .ts files'"] {
+            let i = info(json!([row(cmd, "", "working")]));
+            assert!(!ready(&i, s, false), "{cmd}");
+            assert!(!ready(&i, s, true), "{cmd}");
+            assert!(!live_match(&i, s, false), "{cmd}");
+            assert!(!live_match(&i, s, true), "{cmd}");
+            let f = foreign(&i, s).unwrap_or_default();
+            assert!(f.contains("print mode") && f.contains(cmd), "{cmd}: {f}");
+            let o = occupied(&i).unwrap_or_default();
+            assert!(o.contains("print mode") && o.contains(cmd), "{cmd}: {o}");
+        }
+        // A resumed interactive row with Tern's restore flag is still the intended agent.
+        let ok = info(json!([row("omp --restore 'C:/s/2026_new-1.jsonl' --auto-approve", "C:/s/2026_new-1.jsonl", "idle")]));
+        assert!(ready(&ok, s, true));
+        assert!(foreign(&ok, s).is_none());
+    }
     #[test]
     fn an_occupied_pane_names_the_agent_command_or_program_in_use() {
         let a = json!([row("omp --resume old", "C:/s/2026_old.jsonl", "working")]);

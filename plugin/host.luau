@@ -429,7 +429,7 @@ end)
 -- for omp and runs the same line again after a restart (omp opens the session its `--session-id` names). What the task's own environment is, Tern is told as the tab spawns: the board
 -- keeps the launch of each session in <home>/data/launch/<session>.json, and the session is found on the line.
 local home_dir = nil
-local function launch_env(session)
+local function launch_of(session)
 	if home_dir == nil then
 		local ok, dir = pcall(tern.fs.read, "home.txt", 4096)
 		home_dir = ok and dir or false
@@ -442,7 +442,229 @@ local function launch_env(session)
 		return nil
 	end
 	local ok2, launch = pcall(tern.json.decode, text)
-	return ok2 and type(launch) == "table" and launch.env or nil
+	return ok2 and type(launch) == "table" and launch or nil
+end
+local function launch_env(session)
+	local launch = launch_of(session)
+	return launch and launch.env or nil
+end
+-- omp options that take a value: their value is not a prompt and is kept with them.
+local OMP_VALUE = {
+	["--model"] = true, ["--smol"] = true, ["--slow"] = true, ["--plan"] = true, ["--preset"] = true,
+	["--prewalk-into"] = true, ["--plan-yolo-into"] = true, ["--provider"] = true, ["--api-key"] = true,
+	["--provider-session-id"] = true, ["--prompt-cache-key"] = true, ["--system-prompt"] = true,
+	["--system-prompt-template"] = true, ["--append-system-prompt"] = true, ["--agent-name"] = true,
+	["--profile"] = true, ["--alias"] = true, ["--cwd"] = true, ["--mode"] = true, ["--config"] = true,
+	["--add-dir"] = true, ["--resume"] = true, ["--session"] = true, ["--restore"] = true, ["--fork"] = true,
+	["--session-dir"] = true, ["--session-id"] = true, ["--models"] = true, ["--tools"] = true,
+	["--thinking"] = true, ["--service-tier"] = true, ["--hook"] = true, ["-e"] = true, ["--extension"] = true,
+	["--trusted-extension"] = true, ["--plugin-dir"] = true, ["--skills"] = true, ["--skill"] = true,
+	["--only-mcp"] = true, ["--export"] = true, ["--spinner-interval"] = true, ["--max-fps"] = true,
+	["--motion"] = true, ["--prepaint"] = true, ["--max-time"] = true, ["--output-schema"] = true,
+	["--output-schema-mode"] = true, ["--warn-cost"] = true, ["--max-cost"] = true, ["--approval-mode"] = true,
+}
+-- A restored board pane is rebuilt from its launch, interactive and with no prompt or print mode. Session flags are
+-- left out because Tern appends `--resume`/`--restore` after the command (WNG-64 P4).
+local function launch_args(args)
+	local out = {}
+	if type(args) ~= "table" then
+		return out
+	end
+	local i = 1
+	while i <= #args do
+		local a = tostring(args[i])
+		local name = string.match(a, "^([^=]+)=") or a
+		local inline = string.find(a, "=", 1, true) ~= nil
+		if a == "--" then
+			break
+		elseif a == "-p" or (string.sub(a, 1, 2) == "-p" and string.sub(a, 1, 2) ~= "--") or name == "--print" then
+			i = i + 1
+		elseif name == "--goal" then
+			if inline then i = i + 1 else i = i + 2 end
+		elseif name == "--resume" or name == "--session-id" or name == "--restore" or name == "--fork" or name == "--session" or name == "-r" then
+			if inline then i = i + 1 else i = i + 2 end
+		elseif OMP_VALUE[name] then
+			table.insert(out, a)
+			if not inline and args[i + 1] ~= nil then
+				table.insert(out, tostring(args[i + 1]))
+			end
+			if inline then i = i + 1 else i = i + 2 end
+		elseif string.sub(a, 1, 1) == "-" and #a > 1 then
+			table.insert(out, a)
+			i = i + 1
+		else
+			i = i + 1 -- a positional prompt is never restored
+		end
+	end
+	return out
+end
+local function is_pwsh(shell)
+	local s = string.lower(tostring(shell or ""))
+	return string.find(s, "pwsh", 1, true) ~= nil or string.find(s, "powershell", 1, true) ~= nil
+end
+local function plain_word(w, pwsh)
+	if w == "" then
+		return false
+	end
+	for i = 1, #w do
+		local c = string.sub(w, i, i)
+		if not (string.match(c, "[%w_@%%+=:,./-]") or (pwsh and c == "\\")) then
+			return false
+		end
+	end
+	return true
+end
+local function quote_word(w, pwsh)
+	if plain_word(w, pwsh) then
+		return w
+	end
+	if pwsh then
+		return "'" .. string.gsub(w, "'", "''") .. "'"
+	end
+	return "'" .. string.gsub(w, "'", "'\\''") .. "'"
+end
+local function launch_command(launch, shell)
+	local pwsh = is_pwsh(shell)
+	local program = tostring(launch.program or "omp")
+	local words = { quote_word(program, pwsh) }
+	for _, a in ipairs(launch_args(launch.args)) do
+		table.insert(words, quote_word(tostring(a), pwsh))
+	end
+	local line = table.concat(words, " ")
+	if pwsh and not plain_word(program, pwsh) then
+		line = "& " .. line
+	end
+	return line
+end
+-- Splits a command line into words for the prompt check/rewrite: quotes group and are unquoted here; a backslash
+-- escapes on POSIX shells and is a literal path character on PowerShell.
+local function split_command(line, pwsh)
+	local out = {}
+	local cur = ""
+	local has = false
+	local quote = nil
+	local i = 1
+	local n = #line
+	while i <= n do
+		local c = string.sub(line, i, i)
+		if quote == "'" then
+			if c == "'" then
+				if pwsh and string.sub(line, i + 1, i + 1) == "'" then
+					cur = cur .. "'"
+					has = true
+					i = i + 1
+				else
+					quote = nil
+				end
+			else
+				cur = cur .. c
+				has = true
+			end
+		elseif quote == '"' then
+			if c == '"' then
+				quote = nil
+			elseif (pwsh and c == "`") or (not pwsh and c == "\\") then
+				local nx = string.sub(line, i + 1, i + 1)
+				if nx ~= "" then
+					cur = cur .. nx
+					has = true
+					i = i + 1
+				end
+			else
+				cur = cur .. c
+				has = true
+			end
+		elseif c == "'" or c == '"' then
+			quote = c
+			has = true
+		elseif not pwsh and c == "\\" then
+			local nx = string.sub(line, i + 1, i + 1)
+			if nx ~= "" then
+				cur = cur .. nx
+				has = true
+				i = i + 1
+			end
+		elseif string.match(c, "%s") then
+			if has then
+				table.insert(out, cur)
+				cur = ""
+				has = false
+			end
+		else
+			cur = cur .. c
+			has = true
+		end
+		i = i + 1
+	end
+	if has then
+		table.insert(out, cur)
+	end
+	return out
+end
+local function is_omp_word(w)
+	local name = string.match(w, "[^/\\]+$") or w
+	return string.lower(string.gsub(name, "%.exe$", "")) == "omp"
+end
+-- Drops print mode and positional prompts from an omp command line, keeping every other flag (the session, Tern's
+-- own system prompt, the board's hook). The board's launch never carries a prompt; a restored pane from before P4 does.
+local function strip_prompt_command(line, pwsh)
+	local words = split_command(line, pwsh)
+	local at = nil
+	for i, w in ipairs(words) do
+		if is_omp_word(w) then
+			at = i
+			break
+		end
+	end
+	if not at then
+		return line
+	end
+	local out = {}
+	for i = 1, at do
+		table.insert(out, words[i])
+	end
+	local changed = false
+	local i = at + 1
+	while i <= #words do
+		local a = words[i]
+		local name = string.match(a, "^([^=]+)=") or a
+		local inline = string.find(a, "=", 1, true) ~= nil
+		if a == "--" then
+			changed = true
+			break
+		elseif a == "-p" or (string.sub(a, 1, 2) == "-p" and string.sub(a, 1, 2) ~= "--") or name == "--print" then
+			changed = true
+			i = i + 1
+		elseif name == "--goal" then
+			changed = true
+			if inline then i = i + 1 else i = i + 2 end
+		elseif OMP_VALUE[name] then
+			table.insert(out, a)
+			if not inline and words[i + 1] ~= nil then
+				table.insert(out, words[i + 1])
+				i = i + 1
+			end
+			i = i + 1
+		elseif string.sub(a, 1, 1) == "-" and #a > 1 then
+			table.insert(out, a)
+			i = i + 1
+		else
+			changed = true
+			i = i + 1 -- a positional prompt is never restored
+		end
+	end
+	if not changed then
+		return line
+	end
+	local parts = {}
+	for _, w in ipairs(out) do
+		if w == "&" then
+			table.insert(parts, w)
+		else
+			table.insert(parts, quote_word(w, pwsh))
+		end
+	end
+	return table.concat(parts, " ")
 end
 local UUID = "%x+%-%x+%-%x+%-%x+%-%x+"
 -- The session a line names: `--session-id <uuid>`, `--resume <uuid>` or `--resume '<dir>/<time>_<uuid>.jsonl'`.
@@ -453,53 +675,54 @@ local function session_of(line)
 end
 tern.on("spawn", function(spec)
 	local line = table.concat(spec.args, " ")
-	if not string.find(line, "omp ", 1, true) then
+	if not string.find(line, "omp ", 1, true) and line ~= "omp" then
 		return nil
 	end
 	local session = session_of(line)
-	local env = session and launch_env(session)
-	if not env then
+	local launch = session and launch_of(session)
+	if not launch then
 		return nil
 	end
-	for k, v in env do
-		spec.env[k] = v
+	local changed = false
+	if type(spec.args) == "table" then
+		local pwsh = is_pwsh(spec.program)
+		for i, a in ipairs(spec.args) do
+			local text = tostring(a)
+			if string.find(text, "omp ", 1, true) or text == "omp" then
+				local safe = strip_prompt_command(text, pwsh)
+				if safe ~= text then
+					spec.args[i] = safe
+					changed = true
+					tern.log.warn("wingman: stripped a prompt from a restored launch", text, "->", safe)
+				end
+			end
+		end
+	end
+	if type(launch.env) == "table" then
+		for k, v in launch.env do
+			spec.env[k] = v
+		end
+	elseif not changed then
+		return nil
 	end
 	return spec
 end)
 
 -- When Tern holds an omp session handle for a restored pane it runs the pane's own command and adds `--resume <file>`
 -- (daemon/server/persist.rs); omp refuses `--session-id` together with it, so the board's own panes (the ones it keeps a launch
--- for) lose `--session-id` and a doubled `--resume` is cut to the last. With no handle Tern replays the line as it was and
--- this filter is not called (seen in every restart of the proof). Any other omp pane of the user's Tern comes back as it was.
+-- for) are rebuilt from the launch with its session flags left out and Tern's flag appended. A pane Tern restores without a
+-- handle (a plain command block, such as a legacy print-mode run) replays its saved line; the spawn filter above strips a
+-- prompt or print mode from that line before it runs (WNG-64 P4). Any other omp pane of the user's Tern comes back as it was.
 tern.on("reopen", function(ev)
-	local session = ev.agent == "omp" and session_of(ev.command)
-	if not (session and launch_env(session)) then
+	if ev.agent ~= "omp" then
 		return nil
 	end
-	local line = string.gsub(ev.command, "%s%-%-session%-id%s+%S+", "")
-	local first, count, pos = nil, 0, 1
-	while true do
-		local a, b = string.find(line, "%s%-%-resume%s+", pos)
-		if not a then
-			break
-		end
-		local quote = string.sub(line, b + 1, b + 1)
-		local e
-		if quote == "'" or quote == '"' then
-			e = select(2, string.find(line, quote .. "[^" .. quote .. "]*" .. quote, b + 1))
-		else
-			e = select(2, string.find(line, "%S+", b + 1))
-		end
-		e = e or b
-		count = count + 1
-		if count == 1 then
-			first = { a, e }
-		end
-		pos = e + 1
+	local session = session_of(ev.command) or session_of(ev.session or "") or string.match(ev.session or "", "^(" .. UUID .. ")$")
+	local launch = session and launch_of(session)
+	if not (launch and type(launch.program) == "string" and launch.program ~= "") then
+		return nil
 	end
-	if count > 1 then
-		line = string.sub(line, 1, first[1] - 1) .. string.sub(line, first[2] + 1)
-	end
+	local line = launch_command(launch, ev.shell)
 	tern.log.warn("wingman: reopen", ev.command, "->", line)
 	return line
 end)
