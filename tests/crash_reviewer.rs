@@ -203,3 +203,23 @@ fn a_reviewer_that_exits_before_a_verdict_without_crash_evidence_is_rereviewed_o
     assert_eq!(reviewer_starts(&w), 2, "one more review by itself, then failed");
     assert!(t.at("failure").s("detail").contains("the reviewer exited without a verdict"), "{}", t.at("failure"));
 }
+
+#[test]
+fn a_crash_shaped_exit_without_the_gate_keeps_the_old_rereview_path_and_never_resumes() {
+    let crash = json!({ "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 });
+    let pass = json!({ "verdict": { "meets": true, "findings": [], "text": "Looks right." } });
+    // Setting off, then setting on but an unverified platform: neither may resume the reviewer.
+    for (settings, platform) in [(json!({}), true), (json!({ SET: true }), false)] {
+        let _p = Platform::set(platform);
+        let w = reviewer_world(json!([crash.clone(), pass.clone()]), settings);
+        settle_ms(30);
+        let id = w.add("No gate");
+        delegate(&id);
+        let t = settle(&id);
+        assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+        assert_eq!(reviewer_starts(&w), 2, "old re-review path, once");
+        assert!(resume_starts(&w).is_empty(), "no guarded resume without the gate: {:?}", calls(&w));
+        assert_eq!(review_round(&t), 1);
+        assert_eq!(prompt_calls(&w), 3, "the brief is typed again by the fresh re-review");
+    }
+}
