@@ -132,7 +132,9 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
     if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
-    if step.b("exit") { st["panes"][pn]["agent"] = Value::Null; return; }
+    // `exit: 2` also records the pane exit (status and time), as Tern reports a killed program; `exit: true` leaves it unset.
+    if let Some(status) = step.at("exit").as_i64() { st["panes"][pn]["exited"] = json!({ "status": status, "at": tw_flow::clock::now() }); }
+    if step.b("exit") || step.at("exit").is_i64() { st["panes"][pn]["agent"] = Value::Null; return; }
     if step.b("closed") { st["panes"].as_array_mut().unwrap().remove(pn); return; }
     let status = if step.b("status") { step.t("status") } else { "done".into() };
     if status != "working" { bump(st, pn, &status); }

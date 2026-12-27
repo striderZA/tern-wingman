@@ -1,10 +1,12 @@
-//! Automatic recovery of an omp worker whose program crashed mid-turn. Off unless `worker.crashRecovery` is on and
-//! the platform is one where omp's exit behavior was measured (Windows, WNG-65). Only evidence that agrees is a
-//! crash: Tern reachable and still listing the pane, the task working with no live runner, a nonzero pane exit
-//! recorded with its time, the settle window elapsed, no pane close, no explicit stop, and a readable conversation
-//! that ends in an unfinished turn with no normal or signal exit marker. Everything else stays manual. The restart
+//! Automatic recovery of an omp worker whose program crashed mid-turn, and the evidence check for an omp reviewer
+//! that crashed before its verdict. Off unless `worker.crashRecovery` is on and the platform is one where omp's exit
+//! behavior was measured (Windows, WNG-65). Only evidence that agrees is a crash: Tern reachable and still listing
+//! the pane, a nonzero pane exit recorded with its time, the settle window elapsed, no pane close, no explicit stop,
+//! no live agent, and a readable conversation that ends in an unfinished turn with no normal or signal exit marker.
+//! A worker must also be working with no live runner and an open turn. Everything else stays manual. The restart
 //! resumes the same session in the same pane and worktree without sending a prompt, once; a second exit fails the
-//! task. It never re-arms the task or resets its counters or limits. The launch is bounded (`delegate::ready`): the
+//! task. A reviewer is resumed only after its review attempt's verdict file has been reconciled (`finish/review_exit`).
+//! It never re-arms the task or resets its counters or limits. The launch is bounded (`delegate::ready`): the
 //! intended session must report ready within the timeout, a no-start retries at most once in a fresh tab after
 //! confirming there is no live replacement, and a pane still holding another program is reported, never typed into.
 use crate::agents::installed::read_turn_of;
@@ -32,6 +34,8 @@ pub const JOB: &str = "crash";
 
 /// The omp exit status and when the pane recorded it.
 pub struct Exit { pub status: i64, pub at: i64 }
+/// How long after a pane exit the gate waits before classifying it (tests set `TERN_WINGMAN_CRASH_SETTLE_MS`).
+pub fn settle_ms() -> i64 { std::env::var("TERN_WINGMAN_CRASH_SETTLE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(SETTLE_MS).max(0) }
 
 thread_local! { static VERIFIED: Cell<Option<bool>> = const { Cell::new(None) }; }
 /// Tests only: stand in a verified or unverified platform on this thread (None: the real one).
@@ -47,21 +51,36 @@ pub fn crash_evidence(t: &Task, api: &Tern) -> Option<Exit> {
     if t.i("stoppedAt") > 0 && t.i("stoppedAt") >= t.i("armedAt") { return None; }
     let pane_id = t.at("link").t("pane");
     if pane_id.is_empty() { return None; }
-    let pane = api.pane_get(&pane_id)?;
+    // Text waiting for the agent (a reply after an exit) is the restart job's to deliver, never a crash restart's to drop.
+    if t.b("sent") || t.b("unsent") || !pending_text(&t.s("id")).is_empty() { return None; }
+    let session = t.t("session");
+    if session.is_empty() || !resumable(t) { return None; } // the same conversation must be reopenable
+    crash_pane(api, &pane_id, &session, &cwd_of(t), t.so("transcript").map(Path::new), t.i("armedAt"))
+}
+/// A reviewer's omp program that exited before writing its verdict, with the same evidence the worker gate requires:
+/// the review stage is open, the pane's exit is nonzero and has outlived the settle window, the pane is still listed
+/// with no live agent, and the reviewer's conversation ends in an unfinished turn with no exit marker.
+pub fn reviewer_crash_evidence(t: &Task, api: &Tern) -> Option<Exit> {
+    if !enabled(t) || t.b("archivedAt") || !matches!(t.s("stage"), "reviewing" | "reviewneeds") { return None; }
+    let rev = t.at("link").at("reviewer");
+    if rev.s("kind") != "omp" || rev.s("pane").is_empty() { return None; }
+    let session = t.t("reviewSession");
+    crash_pane(api, rev.s("pane"), &session, &cwd_of(t), None, 0)
+}
+/// Shared pane and transcript evidence: nonzero exit with its time, settle window passed, Tern up, pane still listed
+/// and free of a live agent, the exit after `since`, and an unfinished conversation (no normal or signal exit marker).
+fn crash_pane(api: &Tern, pane_id: &str, session: &str, cwd: &Path, file: Option<&Path>, since: i64) -> Option<Exit> {
+    let pane = api.pane_get(pane_id)?;
     let exited = pane.at("exited");
     let status = exited.at("status").as_i64()?;
     let at = exited.at("at").as_i64()?;
-    if status == 0 { return None; } // a clean exit is never a crash
-    // The exit belongs to the turn that is open now, not one a reply has since re-armed; text waiting for the agent
-    // (a reply after an exit) is the restart job's to deliver, never a crash restart's to drop.
-    if at < t.i("armedAt") || t.b("sent") || t.b("unsent") || !pending_text(&t.s("id")).is_empty() { return None; }
-    if now() - at < SETTLE_MS { return None; } // a close can still follow: wait it out
+    if status == 0 || at < since { return None; } // a clean exit is never a crash; nor one from before this turn
+    if now() - at < settle_ms() { return None; } // a close can still follow: wait it out
     if !api.alive() { return None; } // Tern must answer
-    if api.pane_listed(&pane_id) != Some(true) { return None; } // the pane is still listed, not closed
-    if !matches!(api.agent_get(&pane_id), Ok(None)) { return None; } // no live agent is started over
-    let session = t.t("session");
-    if session.is_empty() || !resumable(t) { return None; } // the same conversation must be reopenable
-    let turn = read_turn_of("omp", t.so("transcript").map(Path::new), &session, &cwd_of(t), false)?;
+    if api.pane_listed(pane_id) != Some(true) { return None; } // the pane is still listed, not closed
+    if !matches!(api.agent_get(pane_id), Ok(None)) { return None; } // no live agent is started over
+    if session.is_empty() { return None; }
+    let turn = read_turn_of("omp", file, session, cwd, false)?;
     if !turn.exit.is_empty() || turn.finished || !turn.error.is_empty() { return None; }
     if !(turn.pending || turn.interrupted) { return None; } // only an unfinished turn is an interrupted one
     Some(Exit { status, at })
