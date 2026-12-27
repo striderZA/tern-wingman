@@ -28,6 +28,11 @@ fn fake_live() -> (Host, Arc<Mutex<Vec<String>>>) {
     let l = live.clone();
     let h = host(move |op, p| match op {
         "layout.tab" | "layout.split" => { let pane = (n.fetch_add(1, Ordering::SeqCst) + 1).to_string(); l.lock().unwrap().push(pane.clone()); Ok(json!({ "pane": pane })) },
+        "layout.close" => {
+            let want = p.t("pane");
+            l.lock().unwrap().retain(|pane| pane != &want);
+            Ok(json!({ "pane": want }))
+        }
         "layout.listed" => {
             let want = p.t("pane");
             Ok(json!({ "pane": if l.lock().unwrap().contains(&want) { want } else { "0".into() } }))
@@ -115,14 +120,24 @@ fn a_pane_exit_keeps_its_status_and_time_until_a_close_clears_the_pane() {
     assert!(p.at("agent").is_null(), "no agent remains on the exited pane");
     assert_eq!(ops::answer(&h.link, "agent.get", &json!({ "target": "tw-a-1" })).unwrap().at("agent"), &Value::Null);
     assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true, "Tern still lists the pane");
-    // A new agent started in the pane clears the exit it had.
+    let listed = ops::answer(&h.link, "pane.list", &json!({})).unwrap();
+    assert!(listed.arr("panes").is_empty(), "an exited pane is not an open pane the flow lists: {listed}");
+    // Starting an agent again in an exited pane never types into the dead block: it closes that block and opens a
+    // fresh tab for the same board pane, resuming the same session.
+    let asked = h.asked.lock().unwrap().len();
     ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-2", "kind": "omp", "pane_id": pane, "args": ["--resume", "s-1"] })).unwrap();
+    let tail: Vec<(String, Value)> = h.asked.lock().unwrap()[asked..].to_vec();
+    assert!(tail.iter().any(|(o, p)| o == "layout.close" && p.t("pane") == real), "{tail:?}");
+    assert_eq!(tail.iter().filter(|(o, _)| o == "layout.tab").count(), 1, "a fresh tab takes the restart: {tail:?}");
+    assert!(!tail.iter().any(|(o, _)| o == "pane.write"), "nothing is typed into the exited pane: {tail:?}");
+    let real2 = live.lock().unwrap().last().cloned().unwrap();
+    assert_ne!(real2, real);
     let p = ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap().at("pane").clone();
     assert!(p.at("exited").is_null() && p.s("agent") == "omp", "{p}");
     // A pane Tern no longer lists is not reported listed; closing it removes the board's record.
     live.lock().unwrap().clear();
     assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), false, "a pane the window no longer lists is gone");
-    assert_eq!(ops::signal("pane_closed", &json!({ "pane": real })), Some(pane.clone()));
+    assert_eq!(ops::signal("pane_closed", &json!({ "pane": real2 })), Some(pane.clone()));
     assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap_err().code, "pane_not_found");
     // An agent_finished of a closed block is a closed pane too.
     let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "U" })).unwrap();

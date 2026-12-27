@@ -17,6 +17,7 @@ use crate::store::repos::cwd_of;
 use crate::store::settings::lookup::setting;
 use crate::store::tasks::{update_wait, Change, Task};
 use crate::tern::Tern;
+use std::cell::Cell;
 use std::path::Path;
 
 /// The setting that allows automatic recovery. Off by default.
@@ -30,12 +31,12 @@ pub const JOB: &str = "crash";
 /// The omp exit status and when the pane recorded it.
 pub struct Exit { pub status: i64, pub at: i64 }
 
+thread_local! { static VERIFIED: Cell<Option<bool>> = const { Cell::new(None) }; }
+/// Tests only: stand in a verified or unverified platform on this thread (None: the real one).
+pub fn set_platform_verified(v: Option<bool>) { VERIFIED.with(|c| c.set(v)); }
+fn platform_verified() -> bool { VERIFIED.with(|c| c.get()).unwrap_or(cfg!(windows)) }
 /// Recovery is enabled only where omp's exit behavior was measured (Windows), and only when the setting says so.
-/// Tests stand in a verified platform with `TERN_WINGMAN_TESTING=1`, the same guard the store uses.
-pub fn enabled(t: &Task) -> bool {
-    let testing = std::env::var("TERN_WINGMAN_TESTING").as_deref() == Ok("1");
-    (cfg!(windows) || testing) && setting(SETTING, Some(t)) == json!(true)
-}
+pub fn enabled(t: &Task) -> bool { platform_verified() && setting(SETTING, Some(t)) == json!(true) }
 
 /// The pane exit the gate may classify as a crash, or None when any piece of evidence is missing or disagrees.
 pub fn crash_evidence(t: &Task, api: &Tern) -> Option<Exit> {

@@ -373,8 +373,16 @@ local function lay_out(op, p, cx)
 		cx.layout:close(tonumber(p.pane))
 		return tonumber(p.pane)
 	elseif op == "layout.listed" then
-		-- Whether the pane is still in the window's session: an exited program's block stays listed until it is closed.
+		-- A pane whose program exited is still a block in its tab until it is closed. `tab_of` and `panes` are the
+		-- window's own session view; 0 means it is not listed. (Whether an exited block is seen this way in a live
+		-- Tern is not yet verified end to end; with no window the board gets an error and stays manual.)
 		local want = tonumber(p.pane)
+		if not want then
+			return 0
+		end
+		if cx.session:tab_of(want) ~= nil then
+			return want
+		end
 		for _, info in cx.session:panes() do
 			if info.pane == want then
 				return want

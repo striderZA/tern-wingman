@@ -177,7 +177,11 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
     launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
     let argv = launch::argv(&spec);
-    let reused = p.b("real");
+    // A pane whose program exited has no shell left to take the launch line: close the dead block and start a fresh
+    // tab in the same workspace for the same board pane. A live pane (the agent left its shell) is reused.
+    let exited = p.at("exited").is_object();
+    if exited { let _ = layout(link, "layout.close", json!({ "pane": p.t("real") })); }
+    let reused = p.b("real") && !exited;
     // A tab the window opened with the board's name (layout.tab) is one whose title the board marks. A tab reused on a restart
     // keeps what it was (its mark stays, and a shell is not named), so `named` is set only when the tab is opened here.
     let mut named = None;
