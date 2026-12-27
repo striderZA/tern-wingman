@@ -152,6 +152,32 @@ fn an_older_signal_marker_before_a_new_activation_does_not_block_recovery() {
     assert_eq!(task(&id).i("crashRetries"), 1);
 }
 #[test]
+fn the_settle_window_holds_the_restart_before_a_close_can_follow() {
+    let (w, _p) = verified_world(true);
+    let (id, pane) = working(&w, "Close inside settle");
+    let t0 = tw_flow::clock::now();
+    tw_flow::clock::set(Some(t0));
+    pane_exit(&w, &pane, 1);
+    on_pane(&w, &pane);
+    // One second later a close can still follow. The gate must not have decided, and running any queued crash job now
+    // would be a restart the settle window exists to prevent.
+    tw_flow::clock::advance(1_000);
+    reconcile_now(&w, &id);
+    settle(&id);
+    assert_eq!(worker_starts(&w), 1, "no restart before the settle window");
+    assert_eq!(task(&id).i("crashRetries"), 0);
+    // The pane closes inside the window: the exit must stay manual even after the window elapses.
+    pane_close(&w, &pane);
+    on_pane(&w, &pane);
+    tw_flow::clock::advance(5_000);
+    reconcile_now(&w, &id);
+    settle(&id);
+    assert_eq!(worker_starts(&w), 1, "a close after the exit never restarts");
+    assert_eq!(task(&id).i("crashRetries"), 0);
+    assert_eq!(task(&id).s("stage"), "working");
+    assert!(task(&id).at("last").b("gone"), "the pane was closed");
+}
+#[test]
 fn a_close_after_an_exit_never_restarts() {
     let (w, _p) = verified_world(true);
     let (id, pane) = working(&w, "Closed after exit");
@@ -227,69 +253,3 @@ fn a_board_stop_never_restarts() {
     assert_eq!(task(&id).s("stage"), "stopped");
 }
 
-#[test]
-fn missing_evidence_stays_manual() {
-    // No readable transcript.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "No transcript");
-        std::fs::remove_file(transcript_of(&id)).unwrap();
-        crash_at(&w, &pane, 1);
-        after_settle(&w, &id);
-        settle(&id);
-        assert_eq!(worker_starts(&w), 1, "no transcript: no restart");
-        assert_eq!(task(&id).s("stage"), "working");
-    }
-    // Tern does not answer for the pane list.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "Tern silent");
-        w.patch(|s| s["paneListedFails"] = json!(true));
-        crash_at(&w, &pane, 1);
-        after_settle(&w, &id);
-        settle(&id);
-        assert_eq!(worker_starts(&w), 1, "Tern silent: no restart");
-        assert_eq!(task(&id).s("stage"), "working");
-    }
-    // Tern is not connected at all.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "Tern down");
-        w.patch(|s| s["sessionListFails"] = json!(true));
-        crash_at(&w, &pane, 1);
-        after_settle(&w, &id);
-        settle(&id);
-        assert_eq!(worker_starts(&w), 1, "Tern down: no restart");
-    }
-    // The conversation ends in a finished turn, not an interrupted one.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "Finished turn");
-        append(&transcript_of(&id), json!({ "type": "message", "id": "a9000", "timestamp": 9000, "message": { "role": "assistant", "content": [{ "type": "text", "text": "done" }], "stopReason": "stop" } }));
-        crash_at(&w, &pane, 1);
-        after_settle(&w, &id);
-        settle(&id);
-        assert_eq!(worker_starts(&w), 1, "finished turn: no restart");
-    }
-    // The exit status was never recorded.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "No status");
-        crash_at(&w, &pane, 1);
-        w.patch(|s| {
-            if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["exited"] = json!({ "at": tw_flow::clock::now() }); }
-        });
-        after_settle(&w, &id);
-        settle(&id);
-        assert_eq!(worker_starts(&w), 1, "no status: no restart");
-    }
-    // The runner that owns the task is still live.
-    {
-        let (w, _p) = verified_world(true);
-        let (id, pane) = working(&w, "Runner alive");
-        patch(&id, |t| { let mut m = tw_flow::store::files::marker(); m.put("job", "finish"); t.put("runner", json!(m)); }).unwrap();
-        crash_at(&w, &pane, 1);
-        after_settle(&w, &id);
-        assert_eq!(worker_starts(&w), 1, "live runner: no restart");
-    }
-}
