@@ -66,16 +66,38 @@ impl Peer for Hooked {
 
 #[test]
 fn a_reviewer_that_exited_after_writing_its_verdict_is_not_rerun() {
-    let w = reviewer_world(json!([{ "verdict": { "meets": true, "findings": [], "text": "Looks right." }, "exit": 2 }]), json!({ SET: true }));
+    // The verdict is written in the gap after the loop has seen the reviewer gone and before it decides to restart:
+    // the top-of-loop check cannot see it, so only the exit reconciliation keeps the review from being rerun.
+    let w = reviewer_world(json!([
+        { "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 },
+        { "verdict": { "meets": true, "findings": [], "text": "Looks right." } }
+    ]), json!({ SET: true }));
     let _p = Platform::set(true);
     settle_ms(30);
     let id = w.add("Verdict then exit");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
+    {
+        let (id2, fake, fired) = (id.clone(), w.peer.clone(), Cell::new(false));
+        *h.after.borrow_mut() = Some(Box::new(move |op: &str, _req: &Value, out: &TernRes<Value>| {
+            if op != "agent.get" || fired.get() { return; }
+            let gone = out.as_ref().map(|v| v.at("agent").is_null()).unwrap_or(false);
+            let t = task(&id2);
+            let pane = t.at("link").at("reviewer").t("pane");
+            let briefed = fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} ")));
+            if !gone || !briefed || t.s("stage") != "reviewing" { return; }
+            fired.set(true);
+            write_verdict(&id2, &verdict(true, "Looks right.", json!([])));
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
     delegate(&id);
     let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
     let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert_eq!(reviewer_starts(&w), 1, "the written verdict is used; no restart");
     assert!(resume_starts(&w).is_empty());
+    assert_eq!(prompt_calls(&w), 2, "the brief is not typed again");
     assert_eq!((review_round(&t), t.t("reviewedHead")), (1, head.clone()));
     assert_eq!(t.at("review").at("head"), &json!(head));
     assert_eq!((t.at("review").b("pass"), t.at("review").s("gate")), (true, "major"));

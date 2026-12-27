@@ -35,18 +35,19 @@ impl Verdict<'_> {
     }
     /// Look until `until` or the pane disappears: a verdict already written (or arriving while a write completes)
     /// wins; an invalid file is retried until the window ends, then reported.
-    pub fn wait(&self, api: &Tern, pane: &str, until: i64, step: i64) -> Seen {
+    pub fn wait(&self, api: &Tern, pane: &str, until: i64, step: i64, alive: &mut dyn FnMut() -> Res<()>) -> Res<Seen> {
         let mut bad = None;
         let mut paused = false;
         loop {
+            alive()?; // a stop or abort is noticed while the verdict window is waited out
             if !paused && self.file.exists() { sleep(step.min(300)); paused = true; } // let the write complete
             match self.check() {
-                Seen::Verdict(rv) => return Seen::Verdict(rv),
+                Seen::Verdict(rv) => return Ok(Seen::Verdict(rv)),
                 Seen::Invalid(e) => bad = Some(e),
                 Seen::None => {}
             }
             let t = now();
-            if t >= until || api.pane_get(pane).is_none() { return bad.map(Seen::Invalid).unwrap_or(Seen::None); }
+            if t >= until || api.pane_get(pane).is_none() { return Ok(bad.map(Seen::Invalid).unwrap_or(Seen::None)); }
             sleep(step.min((until - t).max(1)));
         }
     }

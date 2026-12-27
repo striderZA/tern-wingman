@@ -148,7 +148,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             if let (Some(r), true) = (&rev, sent) {
                 sleep(every.min(1500));
                 if verdict_file.exists() { continue; }
-                error = no_verdict(Some(r), ""); ended = !resumed; break;
+                error = no_verdict(Some(r), ""); ended = true; break;
             }
             let a = api.agent_get(&pane).ok().flatten();
             if a.is_none() && sent {
@@ -158,7 +158,8 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 if matches!(seen, Seen::None) && api.pane_get(&pane).is_some() {
                     let exit_at = api.pane_get(&pane).and_then(|p| p.at("exited").at("at").as_i64());
                     let until = exit_at.map(|at| at + crash::settle_ms()).unwrap_or_else(|| now() + crash::settle_ms());
-                    seen = vread.wait(&api, &pane, until, every.min(250).max(1));
+                    let mut alive = || g.check().map(|_| ());
+                    seen = vread.wait(&api, &pane, until, every.min(250).max(1), &mut alive)?;
                 }
                 match seen {
                     Seen::Verdict(rv) => { review = Some(rv); break; }
@@ -168,6 +169,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 let cur = get(id).ok_or("the task is gone")?;
                 if crash::reviewer_crash_evidence(&cur, &api).is_some() {
                     if resumed {
+                        // A second confirmed crash fails visibly instead of resuming again or re-running the review.
                         error = no_verdict(None, "the reviewer exited without a verdict"); ended = false; break;
                     }
                     // One guarded resume of the same reviewer session: same round, same target, no brief typed again.
@@ -179,7 +181,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 }
                 let gone = api.pane_get(&pane).is_none();
                 error = no_verdict(None, if gone { "the reviewer's terminal was closed" } else { "the reviewer exited without a verdict" });
-                ended = !resumed; break;
+                ended = true; break;
             }
             if a.is_none() && api.pane_get(&pane).is_none() { error = "the reviewer's terminal was closed".into(); break; }
             // Tern status is used only to notice a reviewer that is blocked: "review needs you".
@@ -200,7 +202,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 // A program whose conversation the board does not read: Tern saw it finish a turn since the brief, and
                 // still no verdict 15 seconds later.
                 if quiet_since == 0 { quiet_since = now(); }
-                if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = !resumed; break; }
+                if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = true; break; }
             } else if sent && !reads && !at_rest { quiet_since = 0;
             } else if sent && a.is_some() && reads && now() - sent_at > ms("TERN_WINGMAN_ENDED_MS", 5000) {
                 // No hook: "idle" alone never fails a review. Only its saved conversation ending in a finished message or
@@ -211,7 +213,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 match turn {
                     Some(x) if x.pos > sent_at && (x.finished || !x.error.is_empty()) => {
                         if quiet_since == 0 { quiet_since = now(); }
-                        if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = !resumed; break; }
+                        if now() - quiet_since > ms("TERN_WINGMAN_QUIET_MS", 15000) && !verdict_file.exists() { error = no_verdict(None, ""); ended = true; break; }
                     }
                     _ => quiet_since = 0,
                 }
