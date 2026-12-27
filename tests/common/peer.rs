@@ -18,7 +18,7 @@ impl Default for FakePeer { fn default() -> Self { FakePeer { st: RefCell::new(j
 fn arr<'a>(v: &'a mut Value, k: &str) -> &'a mut Vec<Value> { if !v.at(k).is_array() { v[k] = json!([]); } v[k].as_array_mut().unwrap() }
 fn ws_out(w: &Value) -> Value { let mut o = json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }); if w.at("worktree").is_object() { o["worktree"] = w.at("worktree").clone(); } o }
 fn tab_out(t: &Value) -> Value { json!({ "tab_id": t.at("tab_id"), "workspace_id": t.at("workspace_id"), "label": t.at("label") }) }
-fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind") }) }
+fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind"), "exited": p.at("exited").clone() }) }
 fn agent_out(p: &Value) -> Value {
     let a = p.at("agent");
     let mut o = json!({ "agent": a.at("kind"), "agent_status": a.at("status"), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "state_change_seq": a.at("seq") });
@@ -82,7 +82,7 @@ impl Peer for FakePeer {
         let tid = req.s("tab_id").to_string();
         let pid = req.s("pane_id").to_string();
         match op {
-            "session.list" => Ok(json!({ "sessions": ["default"] })),
+            "session.list" => if st.b("sessionListFails") { Err(err("not_connected", "Tern does not answer")) } else { Ok(json!({ "sessions": ["default"] })) },
             "workspace.list" => Ok(json!({ "workspaces": st.arr("workspaces").iter().map(ws_out).collect::<Vec<_>>() })),
             "workspace.get" => match st.arr("workspaces").iter().find(|w| w.s("workspace_id") == wid).map(ws_out) {
                 Some(w) => Ok(json!({ "workspace": w })),
@@ -119,7 +119,7 @@ impl Peer for FakePeer {
             // in them; `infoFails` on one pane: it cannot answer for that pane's processes.
             "pane.list" => {
                 if st.b("paneListFails") { return Err(err("timeout", "timed out")); }
-                let ps: Vec<Value> = st.arr("panes").iter().filter(|p| req.at("workspace_id").is_null() || p.s("workspace_id") == wid).map(pane_out).collect();
+                let ps: Vec<Value> = st.arr("panes").iter().filter(|p| p.at("exited").is_null() && (req.at("workspace_id").is_null() || p.s("workspace_id") == wid)).map(pane_out).collect();
                 Ok(json!({ "panes": ps }))
             }
             "pane.get" => {
@@ -128,6 +128,12 @@ impl Peer for FakePeer {
                     Some(i) => Ok(json!({ "pane": pane_out(&st.arr("panes")[i]) })),
                     None => Err(err("pane_not_found", format!("pane {pid} not found"))),
                 }
+            }
+            // Whether Tern's own pane list still holds the pane (`unlisted`: Tern stopped listing it, as on a close).
+            "pane.listed" => {
+                if st.b("paneListedFails") { return Err(err("timeout", "timed out")); }
+                let listed = match FakePeer::pane_index(&st, &pid) { Some(i) => !st.arr("panes")[i].b("unlisted"), None => false };
+                Ok(json!({ "listed": listed }))
             }
             "pane.split" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
@@ -186,6 +192,7 @@ impl Peer for FakePeer {
                 let np = st.i("nextP"); st["nextP"] = json!(np + 1);
                 // `slowStart`: the program takes that many prompts' looks before it is up (its box keeps what it is typed).
                 st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone(), "boot": st.i("slowStart") });
+                st["panes"][i]["exited"] = Value::Null;
                 // `dialogs`: a kind's startup dialog waits for an answer: the start is refused and the agent is blocked, as
                 // v1.0.0's fake had it, until a key is pressed in it (agent.keys: enter answers a blocked agent).
                 let kind = req.s("kind").to_string();

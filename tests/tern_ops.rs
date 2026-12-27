@@ -6,6 +6,7 @@ use crate::common::*;
 use plugin::{host, Host};
 use serde_json::json;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use tw_core::json::*;
 use tw_core::tern::cli::err;
 use tw_core::tern::{launch, ops};
@@ -19,6 +20,28 @@ fn fake() -> Host {
     })
 }
 fn ops_of(h: &Host) -> Vec<String> { h.asked.lock().unwrap().iter().map(|(o, _)| o.clone()).collect() }
+/// A fake window session and host half: `live` is the panes the window still lists (an exited block stays listed),
+/// while the host's own `pane.list` has no exited program in it (so it cannot answer whether the pane is listed).
+fn fake_live() -> (Host, Arc<Mutex<Vec<String>>>) {
+    let n = AtomicU64::new(40);
+    let live: Arc<Mutex<Vec<String>>> = Arc::default();
+    let l = live.clone();
+    let h = host(move |op, p| match op {
+        "layout.tab" | "layout.split" => { let pane = (n.fetch_add(1, Ordering::SeqCst) + 1).to_string(); l.lock().unwrap().push(pane.clone()); Ok(json!({ "pane": pane })) },
+        "layout.close" => {
+            let want = p.t("pane");
+            l.lock().unwrap().retain(|pane| pane != &want);
+            Ok(json!({ "pane": want }))
+        }
+        "layout.listed" => {
+            let want = p.t("pane");
+            Ok(json!({ "pane": if l.lock().unwrap().contains(&want) { want } else { "0".into() } }))
+        }
+        "pane.list" => Ok(json!({ "panes": [] })),
+        _ => Ok(json!({})),
+    });
+    (h, live)
+}
 /// A workspace with one pane not open yet, and its agent started: (pane id, real pane).
 fn started(h: &Host, w: &World, name: &str) -> (String, String) {
     let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "T", "env": { "A": "1" } })).unwrap();
@@ -83,6 +106,58 @@ fn an_agent_is_never_started_twice_in_a_pane() {
     ops::signal("agent_state", &json!({ "pane": real, "new": "exited" }));
     ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-2", "kind": "omp", "pane_id": pane, "args": [] })).unwrap();
     assert_eq!(ops_of(&h), vec!["layout.tab", "pane.write"]);
+}
+#[test]
+fn a_pane_exit_keeps_its_status_and_time_until_a_close_clears_the_pane() {
+    let w = world();
+    let (h, live) = fake_live();
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    tw_flow::clock::set(Some(1_700_000_000_000));
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true, "an exited block is still listed in the window's session");
+    assert_eq!(ops::signal("pane_exited", &json!({ "pane": real, "status": 1 })), Some(pane.clone()));
+    let p = ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap().at("pane").clone();
+    assert_eq!((p.at("exited").i("status"), p.at("exited").i("at")), (1, 1_700_000_000_000), "{p}");
+    assert!(p.at("agent").is_null(), "no agent remains on the exited pane");
+    assert_eq!(ops::answer(&h.link, "agent.get", &json!({ "target": "tw-a-1" })).unwrap().at("agent"), &Value::Null);
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true, "Tern still lists the pane");
+    let listed = ops::answer(&h.link, "pane.list", &json!({})).unwrap();
+    assert!(listed.arr("panes").is_empty(), "an exited pane is not an open pane the flow lists: {listed}");
+    // Starting an agent again in an exited pane never types into the dead block: it closes that block and opens a
+    // fresh tab for the same board pane, resuming the same session.
+    let asked = h.asked.lock().unwrap().len();
+    ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-2", "kind": "omp", "pane_id": pane, "args": ["--resume", "s-1"] })).unwrap();
+    let tail: Vec<(String, Value)> = h.asked.lock().unwrap()[asked..].to_vec();
+    assert!(tail.iter().any(|(o, p)| o == "layout.close" && p.t("pane") == real), "{tail:?}");
+    assert_eq!(tail.iter().filter(|(o, _)| o == "layout.tab").count(), 1, "a fresh tab takes the restart: {tail:?}");
+    assert!(!tail.iter().any(|(o, _)| o == "pane.write"), "nothing is typed into the exited pane: {tail:?}");
+    let real2 = live.lock().unwrap().last().cloned().unwrap();
+    assert_ne!(real2, real);
+    let p = ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap().at("pane").clone();
+    assert!(p.at("exited").is_null() && p.s("agent") == "omp", "{p}");
+    // A pane Tern no longer lists is not reported listed; closing it removes the board's record.
+    live.lock().unwrap().clear();
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), false, "a pane the window no longer lists is gone");
+    assert_eq!(ops::signal("pane_closed", &json!({ "pane": real2 })), Some(pane.clone()));
+    assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap_err().code, "pane_not_found");
+    // An agent_finished of a closed block is a closed pane too.
+    let ws = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "U" })).unwrap();
+    let other = ws.at("root_pane").t("pane_id");
+    ops::answer(&h.link, "agent.start", &json!({ "name": "tw-e-1", "kind": "omp", "pane_id": other, "args": ["--session-id", "s-2"] })).unwrap();
+    let real2 = live.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(ops::signal("agent_finished", &json!({ "pane": real2, "result": "closed" })), Some(other.clone()));
+    assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": other })).unwrap_err().code, "pane_not_found");
+}
+#[test]
+fn pane_listed_is_unknown_when_tern_does_not_answer() {
+    let w = world();
+    let n = AtomicU64::new(40);
+    let h = host(move |op, _| match op {
+        "layout.tab" => Ok(json!({ "pane": (n.fetch_add(1, Ordering::SeqCst) + 1).to_string() })),
+        "layout.listed" => Err(err("timeout", "timed out")),
+        _ => Ok(json!({})),
+    });
+    let (pane, _) = started(&h, &w, "tw-a-1");
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap_err().code, "timeout");
 }
 #[test]
 fn prompts_and_keys_reach_only_the_agents_pane_and_states_are_what_tern_reported() {

@@ -85,6 +85,9 @@ pub struct Usage { #[serde(rename = "in")] pub inp: f64, pub out: f64, pub conte
 #[serde(default)]
 pub struct Turn {
     pub id: String, pub pos: i64, pub began: i64, pub said: String, pub stop: String, pub error: String,
+    /// omp's own exit marker for the current run (`session_exit`: "normal" for a deliberate quit, "signal" for a
+    /// hangup); empty when absent. A later `session_activation` (a resumed process) clears an earlier run's marker.
+    pub exit: String,
     pub finished: bool, pub pending: bool, pub interrupted: bool, pub usage: Option<Usage>, pub model: String,
     pub auth: bool, pub passing: bool, pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub file: Option<PathBuf>,
@@ -107,8 +110,19 @@ fn texts(content: &Value) -> String {
 pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     let rows = tail_lines(file, bytes).ok()?;
     let mut last: Option<(bool, &Value)> = None; // (said by the agent, entry)
-    let (mut usage, mut model, mut latest, mut began) = (None::<(f64, f64)>, String::new(), String::new(), 0);
+    let (mut usage, mut model, mut latest, mut began, mut exit) = (None::<(f64, f64)>, String::new(), String::new(), 0, String::new());
     for e in &rows {
+        // The program's own record that it ended: a deliberate quit (`normal`) or a hangup (`signal`). An exit that
+        // writes no marker (a hard kill) leaves this empty. A resumed process starts a new run, so an earlier run's
+        // marker is not this run's.
+        if e.s("type") == "custom" && e.s("customType") == "session_activation" {
+            exit.clear();
+            continue;
+        }
+        if e.s("type") == "custom" && e.s("customType") == "session_exit" {
+            exit = if !e.s("kind").is_empty() { e.t("kind") } else if !e.s("reason").is_empty() { e.t("reason") } else { "session_exit".into() };
+            continue;
+        }
         let m = e.at("message");
         if e.s("type") != "message" || !m.is_object() { continue; }
         match m.s("role") {
@@ -125,7 +139,7 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     }
     let (said_by_agent, e) = last?;
     let u = usage.filter(|(i, o)| *i > 0.0 || *o > 0.0).map(|(i, o)| Usage { inp: i, out: o, context: i + o, window: None });
-    let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), ..Default::default() };
+    let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), exit, ..Default::default() };
     if !said_by_agent { return Some(Turn { pending: true, said: latest, ..base }); }
     let m = e.at("message");
     let text = texts(m.at("content")).trim().to_string();

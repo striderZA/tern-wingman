@@ -39,7 +39,7 @@ fn attempts_now(t: &Task) -> Vec<String> {
     attempt_agents(&setting("attempts.by", Some(t)), &setting_text("worker.agent", Some(t)))
 }
 /// What the board knew of one program in one pane, which is not the next one's.
-const FORGET: [&str; 14] = ["session", "transcript", "handled", "last", "terms", "startedAgentAt", "usage", "model", "said", "sent", "unsent", "workedAt", "exitedAt", "owedTurn"];
+const FORGET: [&str; 15] = ["session", "transcript", "handled", "last", "terms", "startedAgentAt", "usage", "model", "said", "sent", "unsent", "workedAt", "exitedAt", "owedTurn", "crashRetries"];
 /// `by`: who said yes (you, reviewer, or nobody: the setting was taken off). A yes of yours is written down already.
 pub fn start_build(id: &str, g: &mut Guard) -> Res<()> { start_build_by(id, g, "") }
 pub fn start_build_by(id: &str, g: &mut Guard, by: &str) -> Res<()> {

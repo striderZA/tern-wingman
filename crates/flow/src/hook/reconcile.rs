@@ -31,6 +31,9 @@ pub fn reconcile(t: &Task, api: &Tern) {
         return upd(id, |t| { if t.at("last").b("gone") { return false; } let l = t.obj_mut("last"); l.put("gone", true); l.put("status", Value::Null); l.put("at", now()); true });
     };
     let Some(a) = agent else {
+        // The pane is still there with no agent: an exit. The crash gate either starts its one restart, fails a
+        // second exit, or leaves the task as it is for the human.
+        if super::crash::consider(t, api) { return; }
         return upd(id, |t| {
             if t.at("last").has("status") == false && t.at("last").is_object() && !t.at("last").b("gone") && t.b("exitedAt") { return false; }
             let l = t.obj_mut("last"); l.put("status", Value::Null); l.put("gone", false); l.put("at", now());

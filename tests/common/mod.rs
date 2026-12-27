@@ -160,6 +160,19 @@ pub fn pi_folder(cwd: &Path) -> String { let p = cwd.display().to_string(); form
 /// The pane's agent, as the fake Tern plugin has it now.
 pub fn agent_of(w: &World, pane: &str) -> Value { w.state().arr("panes").iter().find(|p| p.s("pane_id") == pane).map(|p| p.at("agent").clone()).unwrap_or(Value::Null) }
 pub fn prompts(w: &World, pane: &str) -> Vec<String> { agent_of(w, pane).arr("prompts").iter().map(text).collect() }
+/// The agent's program in the pane exits with `status`, as Tern reports it: the pane stays listed with its exit
+/// recorded and no agent on it.
+pub fn pane_exit(w: &World, pane: &str, status: i64) {
+    let at = tw_flow::clock::now();
+    w.patch(|s| {
+        if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) {
+            p["agent"] = Value::Null;
+            p["exited"] = json!({ "status": status, "at": at });
+        }
+    });
+}
+/// The pane closes and leaves Tern (`tern close`).
+pub fn pane_close(w: &World, pane: &str) { w.patch(|s| { if let Some(a) = s["panes"].as_array_mut() { a.retain(|p| p.s("pane_id") != pane); } }); }
 /// The agent in this pane moves to `status`, then the hook looks at it.
 pub fn set_status(w: &World, pane: &str, status: &str) {
     w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"]["status"] = json!(status); p["agent"]["seq"] = json!(seq); } } });
