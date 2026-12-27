@@ -73,28 +73,19 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
     let transcript = if resume.is_some() { crate::agents::adapter::transcript(&kind, &session, &cwd) } else { None };
     let args_with = args(x.hooked)?;
     let args_plain = if x.hooked { args(false)? } else { args_with.clone() };
-    let mut hooked = x.hooked;
+    let mut args_state = crate::delegate::ready::Args { with_hook: &args_with, plain: &args_plain, hooked: x.hooked };
     let mut used: Vec<String> = vec![]; // the arguments it was started on
     let guarded = crate::delegate::ready::Launch { kind: &kind, pane: &pane, session: &session, resume: resume.is_some(), transcript: transcript.as_deref() };
-    let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
-        loop {
-            if fresh && hooked { hooked = false; } // the retry also tries without the hook's arguments
-            let pick = if hooked { &args_with } else { &args_plain };
-            used = pick.clone();
-            match api.agent_start_ex(&name, &kind, &pane, &used, 60000, fresh) {
-                Ok(_) => return Ok(crate::delegate::ready::Reply::Up),
-                Err(e) if e.code == "agent_not_ready" => return Ok(crate::delegate::ready::Reply::Blocked), // a dialog is in the way: the text waits in the inbox
-                Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
-                Err(e) if hooked && !e.message.contains("canonical mode") => {
-                    hooked = false; // once more without the hook arguments, from a clean shell prompt
-                    if fresh { return Err(e.into()); } // the one launch retry is spent: no more tries
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
+    let started = {
+        let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
+            let (reply, picked) = crate::delegate::ready::start_once(&api, &name, &kind, &pane, &mut args_state, fresh)?;
+            used = picked;
+            Ok(reply)
+        };
+        crate::delegate::ready::run(&api, &guarded, &mut start)?
     };
-    let started = crate::delegate::ready::run(&api, &guarded, &mut start)?;
     let blocked = matches!(started, crate::delegate::ready::Reply::Blocked);
+    let hooked = args_state.hooked;
     // Tern calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).
     if !prompt.is_empty() && !blocked { let launch = std::iter::once(crate::agents::kinds::program(&kind).to_string()).chain(used).collect::<Vec<_>>().join(" "); crate::submit::settle(&api, &pane, &launch); }
     // The send time arms the pipeline: nothing older than this counts as the turn's end.

@@ -42,6 +42,10 @@ fn after_settle(w: &World, id: &str) {
     reconcile_now(w, id);
 }
 fn recovery_starts(w: &World) -> Vec<String> { calls(w).into_iter().filter(|c| c.starts_with("agent start") && c.contains("--resume")).collect() }
+fn transcript_of(id: &str) -> std::path::PathBuf {
+    let t = task(id);
+    tw_flow::agents::adapter::transcript("omp", &t.t("session"), &tw_flow::store::repos::cwd_of(&t)).expect("the session file exists")
+}
 
 #[test]
 fn a_recovery_launch_that_never_produces_an_agent_retries_once_in_a_fresh_tab_then_fails_with_a_reason() {
@@ -157,6 +161,31 @@ fn a_resumed_launch_whose_row_never_reports_the_session_retries_once_then_fails(
     let detail = t.at("failure").t("detail");
     assert!(detail.contains("did not come up within") && detail.contains("2 attempts"), "{detail}");
     assert_eq!(prompt_calls(&w), 1);
+}
+
+#[test]
+fn a_preexisting_activation_does_not_count_as_this_launchs_readiness() {
+    let _p = Platform::set(true);
+    let w = gate_world();
+    launch_waits(30, 10);
+    let (id, pane) = working(&w, "Old activation");
+    // An earlier restore/launch already wrote an activation after the last message; this launch produces no live
+    // intended session, so the old line must not make it look ready.
+    let file = transcript_of(&id);
+    let mut out = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+    std::io::Write::write_all(&mut out, format!("{}\n", json!({ "type": "custom", "customType": "session_activation" })).as_bytes()).unwrap();
+    drop(out);
+    w.patch(|s| s["noSessionFile"] = json!(true));
+    crash_at(&w, &pane, 1);
+    after_settle(&w, &id);
+    let t = settle(&id);
+    assert_eq!(worker_starts(&w), 3, "one recovery launch and its one retry");
+    let recovery = recovery_starts(&w);
+    assert_eq!(recovery.len(), 2, "{recovery:?}");
+    assert!(recovery[1].ends_with(" fresh"), "{recovery:?}");
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
+    let detail = t.at("failure").t("detail");
+    assert!(detail.contains("did not come up within") && detail.contains("2 attempts"), "{detail}");
 }
 
 #[test]

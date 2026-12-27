@@ -85,26 +85,17 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let args_plain = if x.hook.is_empty() { args_hook.clone() } else { start::start_args(&rkind, &opts(vec![]))? };
         let session = x.session.clone().unwrap_or_default();
         let guarded = crate::delegate::ready::Launch { kind: &rkind, pane: &pane, session: &session, resume: false, transcript: None };
-        let mut hooked = !x.hook.is_empty();
+        let mut args_state = crate::delegate::ready::Args { with_hook: &args_hook, plain: &args_plain, hooked: !x.hook.is_empty() };
         let mut launched_args = args_hook.clone();
-        let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
-            loop {
-                if fresh && hooked { hooked = false; } // the retry also tries without the hook's arguments
-                let pick = if hooked { &args_hook } else { &args_plain };
-                launched_args = pick.clone();
-                match api.agent_start_ex(&name, &rkind, &pane, &launched_args, 60000, fresh) {
-                    Ok(_) => return Ok(crate::delegate::ready::Reply::Up),
-                    Err(e) if e.code == "agent_not_ready" => return Ok(crate::delegate::ready::Reply::Blocked),
-                    Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
-                    Err(e) if hooked && !e.message.contains("canonical mode") => {
-                        hooked = false; // once more without the hook arguments
-                        if fresh { return Err(e.into()); }
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
+        let started = {
+            let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
+                let (reply, picked) = crate::delegate::ready::start_once(&api, &name, &rkind, &pane, &mut args_state, fresh)?;
+                launched_args = picked;
+                Ok(reply)
+            };
+            crate::delegate::ready::run(&api, &guarded, &mut start)
         };
-        match crate::delegate::ready::run(&api, &guarded, &mut start) {
+        match started {
             Ok(crate::delegate::ready::Reply::Up) => {
                 crate::submit::settle(&api, &pane, &std::iter::once(crate::agents::kinds::program(&rkind).to_string()).chain(launched_args).collect::<Vec<_>>().join(" "));
             }

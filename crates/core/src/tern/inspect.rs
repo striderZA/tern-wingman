@@ -69,7 +69,7 @@ fn row_matches(row: &Value, session: &str, resume: bool) -> bool {
 
 fn row_ready(row: &Value, session: &str, resume: bool) -> bool {
     let state = row.s("state");
-    if state.is_empty() || state == "exited" || state == "working" { return false; }
+    if state.is_empty() || state == "exited" { return false; }
     // A resumed session is ready only when omp itself reports that session file: the tab's launch command names the
     // session before omp is up, and a program that hangs or quits on startup never reports it.
     if resume { return file_names(row, session); }
@@ -103,4 +103,56 @@ pub fn foreign(info: &Value, session: &str) -> Option<String> {
         return Some(describe(row));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(rows: Value) -> Value { json!({ "listed": true, "exited": false, "kind": "agent", "program": "omp", "busy": false, "at_prompt": false, "agents": rows }) }
+    fn row(command: &str, file: &str, state: &str) -> Value { json!({ "pane": "1", "command": command, "omp_session_file": file, "state": state }) }
+
+    #[test]
+    fn a_resume_is_ready_only_when_omp_reports_the_session_file_or_the_transcript_shows_a_new_activation() {
+        let s = "abc-123";
+        // The launch command names the session before omp is up: not readiness, and not a live replacement either.
+        let cmd_only = info(json!([row("omp --resume abc-123", "", "idle")]));
+        assert!(!ready(&cmd_only, s, true));
+        assert!(!live_match(&cmd_only, s, true));
+        assert!(foreign(&cmd_only, s).is_none());
+        // omp reports the session file it reopened.
+        let file_only = info(json!([row("omp", "C:/sessions/2026_abc-123.jsonl", "idle")]));
+        assert!(ready(&file_only, s, true));
+        assert!(live_match(&file_only, s, true));
+        // A different session's file or command is foreign.
+        let other = info(json!([row("omp --resume other", "C:/sessions/2026_other.jsonl", "idle")]));
+        assert!(!ready(&other, s, true));
+        assert!(foreign(&other, s).is_some());
+    }
+
+    #[test]
+    fn a_fresh_launch_is_ready_when_a_live_row_does_not_name_another_session() {
+        let s = "new-1";
+        for r in [row("omp --session-id new-1", "", "idle"), row("omp", "", "working"), row("", "", "idle")] {
+            let i = info(json!([r]));
+            assert!(ready(&i, s, false), "{i}");
+            assert!(live_match(&i, s, false));
+            assert!(foreign(&i, s).is_none());
+        }
+        let other = info(json!([row("omp --session-id old-2", "", "idle")]));
+        assert!(!ready(&other, s, false));
+        assert!(foreign(&other, s).is_some());
+        let exited = info(json!([row("omp --session-id new-1", "", "exited")]));
+        assert!(!ready(&exited, s, false));
+    }
+
+    #[test]
+    fn an_occupied_pane_names_the_agent_command_or_program_in_use() {
+        let a = json!([row("omp --resume old", "C:/s/2026_old.jsonl", "working")]);
+        assert!(occupied(&info(a)).unwrap().contains("omp --resume old"));
+        assert!(occupied(&json!({ "listed": true, "busy": true })).unwrap().contains("command"));
+        assert!(occupied(&json!({ "listed": true, "program": "vim" })).unwrap().contains("vim"));
+        assert!(occupied(&json!({ "listed": true, "kind": "browser" })).unwrap().contains("browser"));
+        assert!(occupied(&json!({ "listed": true, "kind": "terminal", "program": "pwsh", "busy": false })).is_none());
+    }
 }

@@ -7,6 +7,7 @@ use crate::clock::{now, pause};
 use crate::err::{Error, Res};
 use crate::json::*;
 use crate::tern::{inspect, Tern};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// One start: what was launched, in which board pane, for which omp session (a resume of an existing one or a new id).
@@ -20,6 +21,9 @@ pub struct Launch<'a> {
 /// What a start answered: the program is up, or a startup dialog blocks it (the prompt waits in the inbox).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reply { Up, Blocked }
+/// The launch arguments with and without the board's hook arguments, and whether the hook is currently used. The one
+/// retry (`fresh`) drops the hook arguments; an ordinary start falls back to them once when Tern refuses the hook.
+pub struct Args<'a> { pub with_hook: &'a [String], pub plain: &'a [String], pub hooked: bool }
 
 enum NoStart { Quit(Option<i64>), Never(String) }
 enum Wait { Ready, Occupied(String), NoStart(NoStart) }
@@ -27,33 +31,53 @@ enum Replacement { Mine, Foreign(String), Unknown, None }
 
 fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(fallback) }
 
+/// One `agent.start` call, shared by the worker, reviewer and picker launches. `agent_not_ready` is a startup dialog
+/// (blocked, not failed); a busy, unchecked or already-running pane is reported at once; a hook refusal is tried once
+/// without the hook arguments; and the retry (`fresh`) is spent once, without the hook arguments, never typing into
+/// the failed pane.
+pub fn start_once(api: &Tern, name: &str, kind: &str, pane: &str, a: &mut Args, fresh: bool) -> Res<(Reply, Vec<String>)> {
+    loop {
+        if fresh && a.hooked { a.hooked = false; }
+        let pick = if a.hooked { a.with_hook } else { a.plain };
+        match api.agent_start_ex(name, kind, pane, pick, 60000, fresh) {
+            Ok(_) => return Ok((Reply::Up, pick.to_vec())),
+            Err(e) if e.code == "agent_not_ready" => return Ok((Reply::Blocked, pick.to_vec())),
+            Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
+            Err(e) if a.hooked && !e.message.contains("canonical mode") => a.hooked = false,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
 /// Runs one launched start (`start(false)` asks Tern to launch, `start(true)` the single retry in a fresh tab) and
 /// waits for positive readiness of the intended session within the bounded interval.
 pub fn run(api: &Tern, l: &Launch, start: &mut dyn FnMut(bool) -> Res<Reply>) -> Res<Reply> {
     check_pane(api, l)?;
+    let mark = mark_of(l.transcript);
     if matches!(start(false)?, Reply::Blocked) { return Ok(Reply::Blocked); }
-    match wait(api, l) {
+    match wait(api, l, mark) {
         Wait::Ready => return Ok(Reply::Up),
         Wait::Occupied(what) => return Err(occupied_error(&what)),
         Wait::NoStart(_) => {}
     }
-    match replacement(api, l) {
+    match replacement(api, l, mark) {
         Replacement::Mine => return Ok(Reply::Up),
         Replacement::Foreign(what) => return Err(occupied_error(&what)),
         Replacement::Unknown => { let _ = api.agent_abandon(l.pane); return Err(Error::new(unconfirmed())); }
         Replacement::None => {}
     }
     // One retry at most, in a fresh tab: never typed into the failed pane and never while a live replacement exists.
+    let mark = mark_of(l.transcript);
     match start(true) {
         Err(e) => { let _ = api.agent_abandon(l.pane); return Err(e); }
         Ok(Reply::Blocked) => return Ok(Reply::Blocked),
         Ok(Reply::Up) => {}
     }
-    match wait(api, l) {
+    match wait(api, l, mark) {
         Wait::Ready => Ok(Reply::Up),
         Wait::Occupied(what) => Err(occupied_error(&what)),
         Wait::NoStart(second) => {
-            match replacement(api, l) {
+            match replacement(api, l, mark) {
                 Replacement::Mine => return Ok(Reply::Up),
                 Replacement::Foreign(what) => return Err(occupied_error(&what)),
                 Replacement::Unknown | Replacement::None => {}
@@ -84,7 +108,7 @@ fn check_pane(api: &Tern, l: &Launch) -> Res<()> {
     Ok(())
 }
 
-fn wait(api: &Tern, l: &Launch) -> Wait {
+fn wait(api: &Tern, l: &Launch, mark: Option<u64>) -> Wait {
     let timeout = ms("TERN_WINGMAN_LAUNCH_MS", 60_000).max(0);
     let step = ms("TERN_WINGMAN_LAUNCH_STEP_MS", 250).max(1);
     let deadline = now() + timeout;
@@ -98,7 +122,7 @@ fn wait(api: &Tern, l: &Launch) -> Wait {
             Ok(info) => {
                 if info.b("listed") && info.b("exited") { return Wait::NoStart(NoStart::Quit(None)); }
                 if inspect::ready(&info, l.session, l.resume) { return Wait::Ready; }
-                if l.resume && l.transcript.is_some_and(activated) { return Wait::Ready; }
+                if l.resume && l.transcript.is_some_and(|f| activated_since(f, mark)) { return Wait::Ready; }
                 if let Some(what) = inspect::foreign(&info, l.session) { return Wait::Occupied(what); }
                 if !info.b("listed") { "its terminal is no longer listed by Tern".into() } else { String::new() }
             }
@@ -110,12 +134,12 @@ fn wait(api: &Tern, l: &Launch) -> Wait {
     }
 }
 
-/// Was the intended omp session opened after the launch despite no matching live agent row (a late start)? A resumed
-/// session writes `session_activation` after its last message when omp opens it.
-fn replacement(api: &Tern, l: &Launch) -> Replacement {
+/// Was the intended omp session opened by this launch despite no matching live agent row (a late start)? A resumed
+/// session writes `session_activation` when omp opens it; only a line written after this launch's mark counts.
+fn replacement(api: &Tern, l: &Launch, mark: Option<u64>) -> Replacement {
     match api.pane_inspect(l.pane) {
         Ok(info) => {
-            if inspect::live_match(&info, l.session, l.resume) || (l.resume && l.transcript.is_some_and(activated)) { return Replacement::Mine; }
+            if inspect::live_match(&info, l.session, l.resume) || (l.resume && l.transcript.is_some_and(|f| activated_since(f, mark))) { return Replacement::Mine; }
             if let Some(what) = inspect::foreign(&info, l.session) { return Replacement::Foreign(what); }
             // No live agent row is the intended one: anything busy here is the launch that failed, not a replacement.
             Replacement::None
@@ -124,14 +148,17 @@ fn replacement(api: &Tern, l: &Launch) -> Replacement {
     }
 }
 
-fn activated(file: &Path) -> bool {
-    let Ok(rows) = crate::agents::read_turn::tail_lines(file, 256 * 1024) else { return false };
-    let (mut act, mut msg) = (None, None);
-    for (i, v) in rows.iter().enumerate() {
-        if v.s("type") == "message" { msg = Some(i); }
-        else if v.s("type") == "custom" && v.s("customType") == "session_activation" { act = Some(i); }
-    }
-    matches!((act, msg), (Some(a), Some(m)) if a > m)
+fn mark_of(file: Option<&Path>) -> Option<u64> { file.and_then(|f| std::fs::metadata(f).ok().map(|m| m.len())) }
+
+/// Does the transcript hold a `session_activation` written after `mark` (the file length before this launch)?
+fn activated_since(file: &Path, mark: Option<u64>) -> bool {
+    let start = mark.unwrap_or(0);
+    let Ok(mut f) = std::fs::File::open(file) else { return false };
+    let Ok(len) = f.metadata().map(|m| m.len()) else { return false };
+    if len <= start || f.seek(SeekFrom::Start(start)).is_err() { return false; }
+    let mut added = String::new();
+    if f.read_to_string(&mut added).is_err() { return false; }
+    added.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).any(|v| v.s("type") == "custom" && v.s("customType") == "session_activation")
 }
 
 fn occupied_error(what: &str) -> Error {
