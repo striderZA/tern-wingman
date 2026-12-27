@@ -7,7 +7,7 @@ use tw_flow::json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 use tw_core::json::*;
-use super::{procs, script};
+use super::{probe, procs, script};
 use tw_core::tern::cli::{err, Peer, TernRes};
 use tw_core::tern::procs::Wiring;
 
@@ -19,14 +19,13 @@ fn arr<'a>(v: &'a mut Value, k: &str) -> &'a mut Vec<Value> { if !v.at(k).is_arr
 fn ws_out(w: &Value) -> Value { let mut o = json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }); if w.at("worktree").is_object() { o["worktree"] = w.at("worktree").clone(); } o }
 fn tab_out(t: &Value) -> Value { json!({ "tab_id": t.at("tab_id"), "workspace_id": t.at("workspace_id"), "label": t.at("label") }) }
 fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind"), "exited": p.at("exited").clone() }) }
-fn agent_out(p: &Value) -> Value {
+pub(super) fn agent_out(p: &Value) -> Value {
     let a = p.at("agent");
     let mut o = json!({ "agent": a.at("kind"), "agent_status": a.at("status"), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "state_change_seq": a.at("seq") });
     // As the plugin gives it: no completion seq while a turn is going, only once it has ended.
     if !a.at("completion").is_null() && a.s("status") != "working" { o["completion_seq"] = a.at("completion").clone(); }
     o
 }
-
 impl FakePeer {
     /// A workspace with its one tab and its root pane, as the plugin makes them.
     pub fn make_workspace(st: &mut Value, cwd: &str, label: &str, worktree: Value) -> (Value, Value, Value) {
@@ -71,7 +70,7 @@ impl Peer for FakePeer {
             // A launch's model and its session flag (`--session-id`, `--resume`) are on its line too, as it was started with.
             "agent.start" => {
                 let flags: String = req.at("args").as_array().map(|a| a.windows(2).filter(|w| ["--model", "--resume", "--session-id"].contains(&w[0].as_str().unwrap_or(""))).map(|w| format!(" {} {}", w[0].as_str().unwrap_or(""), w[1].as_str().unwrap_or(""))).collect()).unwrap_or_default();
-                format!("agent start {} --kind {} --pane {}{flags}", req.s("name"), req.s("kind"), req.s("pane_id"))
+                format!("agent start {} --kind {} --pane {}{flags}{}", req.s("name"), req.s("kind"), req.s("pane_id"), if req.b("fresh") { " fresh" } else { "" })
             }
             "agent.prompt" => format!("agent prompt {} {}", req.s("target"), req.s("text")),
             "agent.keys" => format!("agent send-keys {} {}", req.s("target"), req.at("keys").as_array().map(|k| k.iter().map(text).collect::<Vec<_>>().join(" ")).unwrap_or_default()),
@@ -154,7 +153,10 @@ impl Peer for FakePeer {
             }
             "pane.read" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
-                // A test may set the screen an agent's pane shows (its agent's screen).
+                // As the ops layer does: an abandoned (closed) pane has no terminal left to read.
+                if st.arr("panes")[i].b("abandoned") { return Err(err("pane_not_ready", format!("pane {pid} is not open yet"))); }
+                // A test may set the screen the pane shows (or its agent's screen).
+                if let Some(screen) = st.arr("panes")[i].at("screen").as_str() { return Ok(json!({ "text": screen })); }
                 if let Some(screen) = st.arr("panes")[i].at("agent").at("screen").as_str() { return Ok(json!({ "text": screen })); }
                 // A program still booting draws the command that started it (one look less of boot each time, as v1's fake).
                 if st.arr("panes")[i].at("agent").i("boot") > 0 {
@@ -186,24 +188,22 @@ impl Peer for FakePeer {
                 let found = st.arr("panes").iter().find(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)).map(agent_out);
                 Ok(json!({ "agent": found.unwrap_or(Value::Null) }))
             }
-            "agent.start" => {
-                if st.b("refuse_start") { return Err(err("agent_start_failed", "the program could not be started in this pane")); }
-                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
-                let np = st.i("nextP"); st["nextP"] = json!(np + 1);
-                // `slowStart`: the program takes that many prompts' looks before it is up (its box keeps what it is typed).
-                st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": req.s("name"), "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone(), "boot": st.i("slowStart") });
-                st["panes"][i]["exited"] = Value::Null;
-                // `dialogs`: a kind's startup dialog waits for an answer: the start is refused and the agent is blocked, as
-                // v1.0.0's fake had it, until a key is pressed in it (agent.keys: enter answers a blocked agent).
-                let kind = req.s("kind").to_string();
-                let d = st.at("dialogs").i(&kind);
-                if d > 0 {
-                    st["dialogs"][&kind] = json!(d - 1);
-                    st["panes"][i]["agent"]["status"] = json!("blocked");
-                    return Err(err("agent_not_ready", format!("agent {} is blocked during startup and is not ready for prompts", req.s("name"))));
+            "pane.inspect" => {
+                if st.b("probeFails") { return Err(err("timeout", "the Tern window did not answer")); }
+                // `probeFailsAfter`: this many looks succeed, then the window stops answering.
+                if !st.at("probeFailsAfter").is_null() {
+                    let left = st.i("probeFailsAfter");
+                    if left > 0 { st["probeFailsAfter"] = json!(left - 1); } else { return Err(err("timeout", "the Tern window did not answer")); }
                 }
-                Ok(json!({ "agent": agent_out(&st.arr("panes")[i]) }))
+                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))); };
+                Ok(probe::pane_probe(&mut st, i))
             }
+            "agent.abandon" => {
+                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Ok(json!({ "ok": true })); };
+                st["panes"][i]["agent"] = Value::Null; st["panes"][i]["exited"] = Value::Null; st["panes"][i]["abandoned"] = json!(true);
+                Ok(json!({ "ok": true }))
+            }
+            "agent.start" => probe::start(&mut st, &req),
             "agent.prompt" => {
                 let target = req.s("target");
                 let Some(i) = st.arr("panes").iter().position(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };

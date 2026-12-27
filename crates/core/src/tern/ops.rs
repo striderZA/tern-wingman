@@ -5,7 +5,6 @@
 //! (the board keeps its own grouping) and no `agent start`: a tab is opened with the agent's launch (launch.rs).
 use super::cli::{err, TernRes};
 use super::fallback;
-use super::launch::{self, Spec};
 use super::link::Link;
 use super::reg::Reg;
 use crate::clock::now;
@@ -14,7 +13,7 @@ use std::sync::Mutex;
 
 static GUARD: Mutex<()> = Mutex::new(());
 /// A tab asks a window, which can take a moment longer than a host call.
-fn layout_ms() -> u64 { std::env::var("TERN_WINGMAN_LAYOUT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(8000) }
+pub(super) fn layout_ms() -> u64 { std::env::var("TERN_WINGMAN_LAYOUT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(8000) }
 
 /// One op, as one change of the record: whatever it did is saved before the next op looks.
 pub fn answer(link: &Link, op: &str, req: &Value) -> TernRes<Value> {
@@ -26,13 +25,13 @@ pub fn answer(link: &Link, op: &str, req: &Value) -> TernRes<Value> {
     r
 }
 fn gone(id: &str) -> super::cli::TernError { err("pane_not_found", format!("pane {id} not found")) }
-fn pane_of(reg: &Reg, id: &str) -> TernRes<Value> { reg.pane(id).cloned().ok_or_else(|| gone(id)) }
+pub(super) fn pane_of(reg: &Reg, id: &str) -> TernRes<Value> { reg.pane(id).cloned().ok_or_else(|| gone(id)) }
 fn ws_out(w: &Value) -> Value { json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }) }
 fn tab_out(p: &Value) -> Value { json!({ "tab_id": p.at("tab_id"), "workspace_id": p.at("workspace_id"), "label": p.at("label") }) }
 fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind"), "exited": p.at("exited").clone() }) }
 /// Tern's states as the flow reads them: waiting for input is blocked; an agent that left is no agent.
 fn status_of(tern: &str) -> &'static str { match tern { "working" => "working", "waiting_input" => "blocked", _ => "idle" } }
-fn agent_out(p: &Value) -> Value {
+pub(super) fn agent_out(p: &Value) -> Value {
     let a = p.at("agent");
     let status = a.s("status");
     let mut o = json!({ "agent": a.at("kind"), "agent_status": status_of(status), "name": a.at("name"), "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "state_change_seq": a.at("seq") });
@@ -41,11 +40,11 @@ fn agent_out(p: &Value) -> Value {
     o
 }
 fn agent_pane(reg: &Reg, target: &str) -> Option<Value> { reg.panes().into_iter().find(|p| p.at("agent").is_object() && (p.s("pane_id") == target || p.at("agent").s("name") == target)) }
-fn opened(r: &Value) -> TernRes<String> { let p = r.t("pane"); if p.is_empty() { Err(err("plugin_error", "the plugin opened no pane")) } else { Ok(p) } }
+pub(super) fn opened(r: &Value) -> TernRes<String> { let p = r.t("pane"); if p.is_empty() { Err(err("plugin_error", "the plugin opened no pane")) } else { Ok(p) } }
 
-fn layout(link: &Link, op: &str, params: Value) -> TernRes<Value> { layout_from(link, op, params).map(|(v, _)| v) }
+pub(super) fn layout(link: &Link, op: &str, params: Value) -> TernRes<Value> { layout_from(link, op, params).map(|(v, _)| v) }
 /// A layout op's reply, and whether a window answered it (false: the Tern command line did, which names no tab).
-fn layout_from(link: &Link, op: &str, params: Value) -> TernRes<(Value, bool)> {
+pub(super) fn layout_from(link: &Link, op: &str, params: Value) -> TernRes<(Value, bool)> {
     match link.request_for(op, &params, layout_ms()) {
         // The host said, before it asked any window, that none is there: the rare case the CLI is for. A timeout is not
         // that: the window may have opened the tab after all, and a second tab would run the agent twice.
@@ -53,8 +52,8 @@ fn layout_from(link: &Link, op: &str, params: Value) -> TernRes<(Value, bool)> {
         r => r.map(|v| (v, true)),
     }
 }
-fn write(link: &Link, real: &str, text: &str, submit: bool) -> TernRes<Value> { link.request("pane.write", &json!({ "pane": real, "text": text, "submit": submit })) }
-fn real_of(p: &Value) -> TernRes<String> { if p.s("real").is_empty() { Err(err("pane_not_ready", format!("pane {} is not open yet", p.s("pane_id")))) } else { Ok(p.t("real")) } }
+pub(super) fn write(link: &Link, real: &str, text: &str, submit: bool) -> TernRes<Value> { link.request("pane.write", &json!({ "pane": real, "text": text, "submit": submit })) }
+pub(super) fn real_of(p: &Value) -> TernRes<String> { if p.s("real").is_empty() { Err(err("pane_not_ready", format!("pane {} is not open yet", p.s("pane_id")))) } else { Ok(p.t("real")) } }
 
 fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
     let pid = req.s("pane_id");
@@ -108,11 +107,13 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
             let r = link.request_for("layout.listed", &json!({ "pane": real }), layout_ms())?;
             Ok(json!({ "listed": r.t("pane") == real }))
         }
+        // What the window sees of the pane now: listed/exited, kind/program/busy/at_prompt, and its live agent rows.
+        "pane.inspect" => super::spawn::pane(link, reg, pid),
         "pane.split" => {
             let p = pane_of(reg, pid)?;
             let id = reg.new_pane(p.s("workspace_id"), req.s("cwd"), p.s("label"), req.at("env"));
             let at = layout(link, "layout.split", json!({ "pane": real_of(&p)?, "dir": req.s("direction"), "cwd": req.s("cwd") }));
-            match at.and_then(|r| opened(&r)) { Ok(real) => { reg.bind(&id, &real); Ok(json!({ "pane": pane_out(&reg.pane(&id).cloned().unwrap_or_default()) })) } Err(e) => { reg.drop_pane(&id); Err(e) } }
+            match at.and_then(|r| opened(&r)) { Ok(real) => { reg.bind(&id, &real); if let Some(p) = reg.pane_mut(&id) { p["shell"] = json!(true); } Ok(json!({ "pane": pane_out(&reg.pane(&id).cloned().unwrap_or_default()) })) } Err(e) => { reg.drop_pane(&id); Err(e) } }
         }
         // A pane not open yet has no shell to type into: its environment goes with its launch.
         "pane.send_text" | "pane.run" => {
@@ -136,7 +137,8 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
         "pane.process" => { pane_of(reg, pid)?; Err(err("unsupported_op", format!("Tern does not say {op} to the board"))) }
         "agent.list" => Ok(json!({ "agents": reg.panes().iter().filter(|p| p.at("agent").is_object()).map(agent_out).collect::<Vec<_>>() })),
         "agent.get" => Ok(json!({ "agent": agent_pane(reg, req.s("target")).map(|p| agent_out(&p)).unwrap_or(Value::Null) })),
-        "agent.start" => start(link, reg, req),
+        "agent.start" => super::spawn::start(link, reg, req),
+        "agent.abandon" => super::spawn::abandon(link, reg, pid),
         "agent.prompt" => {
             let target = req.s("target");
             let Some(p) = agent_pane(reg, target) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
@@ -158,48 +160,6 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
         "pane.relink" => relink(reg, req),
         _ => Err(err("unknown_op", format!("the board does not know the Tern op {op}"))),
     }
-}
-/// The tab opens here, running the agent's launch. An agent that is already there is never started twice.
-fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
-    let kind = req.s("kind");
-    if let Err(e) = crate::agents::start::ensure_startable(kind) { return Err(err("adapter_not_ready", e.msg)); }
-    let id = req.s("pane_id");
-    let p = pane_of(reg, id)?;
-    if p.at("agent").is_object() { return Err(err("agent_running", format!("pane {id} already has its agent {}: end it first", p.at("agent").s("name")))); }
-    let name = req.s("name");
-    if !launch::name_ok(name) { return Err(err("bad_name", format!("`{name}` is not a name the board gives an agent"))); }
-    let program = crate::agents::kinds::program(req.s("kind")).to_string();
-    let mut env: Vec<(String, String)> = p.at("env").as_object().map(|e| e.iter().map(|(k, v)| (k.clone(), text(v))).collect()).unwrap_or_default();
-    env.extend(req.at("env").as_object().map(|e| e.iter().map(|(k, v)| (k.clone(), text(v))).collect::<Vec<_>>()).unwrap_or_default());
-    let args = strings(req.at("args"));
-    // The session this launch names (omp's `--session-id`, or `--resume`): a restore of the pane must name the same.
-    let session = args.windows(2).find(|w| w[0] == "--session-id" || w[0] == "--resume").map(|w| w[1].clone()).unwrap_or_default();
-    let spec = Spec { name: name.into(), program, args, env, cwd: p.t("cwd"), session };
-    launch::write_spec(&spec).map_err(|m| err("bad_launch", m))?;
-    let argv = launch::argv(&spec);
-    // A pane whose program exited has no shell left to take the launch line: close the dead block and start a fresh
-    // tab in the same workspace for the same board pane. A live pane (the agent left its shell) is reused.
-    let exited = p.at("exited").is_object();
-    if exited { let _ = layout(link, "layout.close", json!({ "pane": p.t("real") })); }
-    let reused = p.b("real") && !exited;
-    // A tab the window opened with the board's name (layout.tab) is one whose title the board marks. A tab reused on a restart
-    // keeps what it was (its mark stays, and a shell is not named), so `named` is set only when the tab is opened here.
-    let mut named = None;
-    let real = if reused {
-        write(link, &real_of(&p)?, &launch::command_line(&argv), true)?; // a shell left at its prompt
-        p.t("real")
-    } else {
-        let (v, from_window) = layout_from(link, "layout.tab", json!({ "cwd": p.at("cwd"), "name": p.at("label"), "argv": argv, "command": launch::command_line(&argv) }))?;
-        named = Some(from_window && !p.s("label").is_empty());
-        opened(&v)?
-    };
-    reg.bind(id, &real);
-    if let Some(p) = reg.pane_mut(id) {
-        p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null });
-        p["exited"] = Value::Null; // an agent started again in the pane is not its earlier exit
-        if let Some(n) = named { p["named"] = json!(n); }
-    }
-    Ok(json!({ "agent": agent_out(&reg.pane(id).cloned().unwrap_or_default()) }))
 }
 /// Names the tab of an agent the board opened (its Tern pane number) through the window half, which renames the tab it is in.
 pub fn name_tab(link: &Link, real: &str, name: &str) -> TernRes<Value> { link.request_for("layout.name", &json!({ "pane": real, "name": name }), layout_ms()) }
@@ -269,16 +229,16 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
     match name {
         "agent_state" => if let Some(p) = reg.pane_mut(&id) {
             if p.at("agent").is_object() {
-                if data.s("new") == "exited" { p["agent"] = Value::Null; } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone(); }
+                if data.s("new") == "exited" { p["agent"] = Value::Null; p["shell"] = json!(true); } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone(); p["shell"] = json!(false); }
             }
         },
         "agent_finished" => match data.s("result") {
             "closed" => reg.drop_pane(&id),
-            "exited" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { p["agent"] = Value::Null; } },
+            "exited" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { p["agent"] = Value::Null; } p["shell"] = json!(true); },
             _ => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } },
         },
         // The exit stays on the pane (status and time) until reconciliation decides what it was; the program is gone.
-        "pane_exited" => if let Some(p) = reg.pane_mut(&id) { p["exited"] = json!({ "status": data.at("status").clone(), "at": now() }); p["agent"] = Value::Null; },
+        "pane_exited" => if let Some(p) = reg.pane_mut(&id) { p["exited"] = json!({ "status": data.at("status").clone(), "at": now() }); p["agent"] = Value::Null; p["shell"] = json!(false); },
         // A closed pane is gone for good: nothing can be resumed in it.
         "pane_closed" => reg.drop_pane(&id),
         _ => return None,

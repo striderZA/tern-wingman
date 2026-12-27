@@ -389,6 +389,49 @@ local function lay_out(op, p, cx)
 			end
 		end
 		return 0
+	elseif op == "layout.inspect" then
+		-- What the board needs before typing a launch into a pane and after it: whether the pane is listed, what runs
+		-- there, whether its shell is at a prompt, and the agents Tern reports on it (their session file too). The fields
+		-- are documented in Tern's API reference (`cx.session:pane`, `cx.agents:list`) but not yet verified live here,
+		-- like `layout.listed` below. A failing agents list raises, so the board treats the inspection as unknown.
+		local want = tonumber(p.pane)
+		if not want then
+			return 0, "{}"
+		end
+		local info = cx.session:pane(want)
+		if not info then
+			for _, i in ipairs(cx.session:panes()) do
+				if i.pane == want then
+					info = i
+					break
+				end
+			end
+		end
+		local out = { listed = info ~= nil, pane = info and tostring(want) or "", kind = "", program = "", busy = false, at_prompt = false, exited = false }
+		if info then
+			out.kind = info.kind or ""
+			out.program = info.program or ""
+			out.busy = info.busy == true
+			out.at_prompt = info.at_prompt == true
+			out.exited = info.exited ~= nil and info.exited ~= false
+			if out.exited == false and info.state == "exited" then
+				out.exited = true
+			end
+		end
+		local agents = {}
+		local list = cx.agents:list()
+		for _, a in ipairs(list) do
+			if tostring(a.pane) == tostring(want) then
+				table.insert(agents, {
+					pane = tostring(a.pane),
+					command = a.command or "",
+					state = a.state or "",
+					omp_session_file = a.omp_session_file or "",
+				})
+			end
+		end
+		out.agents = tern.json.array(agents)
+		return want, tern.json.encode(out)
 	end
 	error("unknown layout op " .. op)
 end

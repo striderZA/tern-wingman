@@ -64,28 +64,32 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
         extra.extend(x.rules.clone());
         start::start_args(&kind, &start::StartOpts { model: model.clone(), effort: level.clone(), access: who.access.clone(), resume: resume.unwrap_or("").into(), session: x.session.clone().unwrap_or_default(), extra, folder: cwd.clone() })
     };
-    let (mut blocked, mut hooked) = (false, x.hooked);
     let pane = t.at("link").t("pane");
     // Its temporary folder, as TMPDIR and the rest: removed with all in it when the task ends (temp.rs).
     let tmp = crate::temp::made(&t);
     let _ = api.pane_env(&pane, &tmp_env(&t));
-    let mut used: Vec<String> = vec![]; // the arguments it was started on: built once a try (OpenCode 2 makes a conversation)
-    let mut start_with = |with_hook: bool| -> Res<()> {
-        used = args(with_hook)?;
-        match api.agent_start(&name, &kind, &pane, &used, 60000).map(|_| ()) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code == "agent_not_ready" => { blocked = true; Ok(()) } // a dialog is in the way: the text waits in the inbox
-            Err(e) => Err(e.into()),
-        }
+    let session_opt = resume.map(String::from).or(x.session.clone());
+    let session = session_opt.clone().unwrap_or_default();
+    let transcript = if resume.is_some() { crate::agents::adapter::transcript(&kind, &session, &cwd) } else { None };
+    let args_with = args(x.hooked)?;
+    let args_plain = if x.hooked { args(false)? } else { args_with.clone() };
+    let mut args_state = crate::delegate::ready::Args { with_hook: &args_with, plain: &args_plain, hooked: x.hooked };
+    let mut used: Vec<String> = vec![]; // the arguments it was started on
+    let guarded = crate::delegate::ready::Launch { kind: &kind, pane: &pane, session: &session, resume: resume.is_some(), transcript: transcript.as_deref() };
+    let started = {
+        let mut start = |fresh: bool| -> Res<crate::delegate::ready::Reply> {
+            let (reply, picked) = crate::delegate::ready::start_once(&api, &name, &kind, &pane, &mut args_state, fresh)?;
+            used = picked;
+            Ok(reply)
+        };
+        crate::delegate::ready::run(&api, &guarded, &mut start)?
     };
-    if let Err(e) = start_with(hooked) { // once more without the hook arguments, from a clean shell prompt
-        if !hooked || e.msg.contains("canonical mode") { return Err(e); } // its shell was never at its prompt: tried again already
-        hooked = false; start_with(false)?;
-    }
+    let blocked = matches!(started, crate::delegate::ready::Reply::Blocked);
+    let hooked = args_state.hooked;
     // Tern calls the program ready before it has drawn anything; text typed that early loses its enter (submit.rs).
     if !prompt.is_empty() && !blocked { let launch = std::iter::once(crate::agents::kinds::program(&kind).to_string()).chain(used).collect::<Vec<_>>().join(" "); crate::submit::settle(&api, &pane, &launch); }
     // The send time arms the pipeline: nothing older than this counts as the turn's end.
-    let (session, version) = (resume.map(String::from).or(x.session.clone()), x.version.clone());
+    let version = x.version.clone();
     let t = g.set(|t| {
         t.put("stage", "working"); t.put("armedAt", now()); t.put("expectedWake", Value::Null); t.put("turnOpen", true); t.put("turnBy", "start"); t.put("msg", "");
         t.obj_mut("link").put("agent", name.clone());
@@ -93,7 +97,7 @@ pub fn start_agent(id: &str, g: &mut Guard, prompt: &str, resume: Option<&str>) 
         t.put("startedAgentAt", now()); t.put("exitedAt", Value::Null); t.put("tmp", tmp.display().to_string());
         t.put("hooked", hooked); t.put("agentVersion", version.clone()); t.put("sent", Value::Null); t.put("unsent", Value::Null);
         if t.at("failure").s("stage") == "send" { t.put("failure", Value::Null); }
-        let s = session.clone().map(Value::String).unwrap_or(Value::Null);
+        let s = session_opt.clone().map(Value::String).unwrap_or(Value::Null);
         if s != *t.at("session") && !(s.is_null() && t.s("session").is_empty()) {
             t.put("session", s); t.put("transcript", Value::Null);
             let h = t.obj_mut("handled"); h.put("msg", Value::Null); h.put("pos", 0);
