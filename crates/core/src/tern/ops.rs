@@ -9,11 +9,20 @@ use super::link::Link;
 use super::reg::Reg;
 use crate::clock::now;
 use crate::json::*;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 static GUARD: Mutex<()> = Mutex::new(());
 /// A tab asks a window, which can take a moment longer than a host call.
 pub(super) fn layout_ms() -> u64 { std::env::var("TERN_WINGMAN_LAYOUT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(8000) }
+/// When this serve process started. After a Tern restart or plugin reload the window restores panes in its own time
+/// (WNG-70 measured about 8 s), so a pane it does not list yet is unknown, not closed, during this grace.
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+/// How long after serve starts a missing pane is unknown rather than closed (tests set TERN_WINGMAN_PANE_GRACE_MS).
+fn pane_grace_ms() -> u64 { std::env::var("TERN_WINGMAN_PANE_GRACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(15_000) }
+/// Starts the restore grace now: called when this process becomes `serve`, so the grace is measured from its start
+/// and not from the first pane question it happens to be asked.
+pub fn mark_serve_start() { LazyLock::force(&STARTED); }
 
 /// One op, as one change of the record: whatever it did is saved before the next op looks.
 pub fn answer(link: &Link, op: &str, req: &Value) -> TernRes<Value> {
@@ -103,10 +112,13 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
         "pane.listed" => {
             let Some(p) = reg.pane(pid) else { return Ok(json!({ "listed": false })); };
             let real = p.s("real").to_string();
-            if real.is_empty() { return Ok(json!({ "listed": false })); }
+            if real.is_empty() { return Ok(json!({ "listed": Value::Null })); } // not open yet: nothing to ask
+            if STARTED.elapsed().as_millis() < pane_grace_ms() as u128 { return Ok(json!({ "listed": Value::Null })); }
             let r = link.request_for("layout.listed", &json!({ "pane": real }), layout_ms())?;
             Ok(json!({ "listed": r.t("pane") == real }))
         }
+        // The board forgets a pane Tern positively no longer lists: nothing can be resumed in it. An unknown pane is a no-op.
+        "pane.forget" => { reg.drop_pane(pid); Ok(json!({ "ok": true })) }
         // What the window sees of the pane now: listed/exited, kind/program/busy/at_prompt, and its live agent rows.
         "pane.inspect" => super::spawn::pane(link, reg, pid),
         "pane.split" => {

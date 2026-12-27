@@ -158,6 +158,31 @@ fn a_pane_exit_keeps_its_status_and_time_until_a_close_clears_the_pane() {
     assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": other })).unwrap_err().code, "pane_not_found");
 }
 #[test]
+fn a_pending_pane_is_not_listed_and_a_forgotten_pane_is_cleared() {
+    let w = world();
+    let (h, _live) = fake_live();
+    let made = ops::answer(&h.link, "workspace.create", &json!({ "cwd": w.root.display().to_string(), "label": "U" })).unwrap();
+    let pane = made.at("root_pane").t("pane_id");
+    assert!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().at("listed").is_null(), "a pane not open yet is unknown, not closed");
+    ops::answer(&h.link, "agent.start", &json!({ "name": "tw-a-1", "kind": "omp", "pane_id": pane, "args": ["--session-id", "s-1"] })).unwrap();
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true);
+    ops::answer(&h.link, "pane.forget", &json!({ "pane_id": pane })).unwrap();
+    assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap_err().code, "pane_not_found");
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), false);
+    assert!(ops::answer(&h.link, "pane.forget", &json!({ "pane_id": pane })).is_ok(), "forgetting an unknown pane is a no-op");
+}
+#[test]
+fn a_pane_is_unknown_during_the_startup_grace() {
+    let w = world();
+    let (h, _live) = fake_live();
+    let (pane, _real) = started(&h, &w, "tw-a-1");
+    unsafe { std::env::set_var("TERN_WINGMAN_PANE_GRACE_MS", u64::MAX.to_string()) };
+    let listed = ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap();
+    unsafe { std::env::set_var("TERN_WINGMAN_PANE_GRACE_MS", "0") };
+    assert!(listed.at("listed").is_null(), "a pane not yet restored after a Tern restart is unknown, not closed: {listed}");
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true);
+}
+#[test]
 fn pane_listed_is_unknown_when_tern_does_not_answer() {
     let w = world();
     let n = AtomicU64::new(40);
