@@ -243,18 +243,22 @@ fn a_slow_but_valid_startup_is_waited_for_and_not_rejected() {
         let w = gate_world(); launch_waits(1000, 10); w.patch(|s| s["startupLooks"] = json!(3));
         let id = w.add("Slow fresh"); delegate(&id); let t = settle(&id);
         assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
-        assert_eq!(worker_starts(&w), 1, "the slow start is waited for, not retried: {:?}", calls(&w));
-        assert_eq!(prompt_calls(&w), 1, "the prompt is handed over once");
+        assert_eq!(worker_starts(&w), 1, "the slow start is waited for, not retried: {:?}", calls(&w)); assert_eq!(prompt_calls(&w), 1, "the prompt is handed over once");
     }
     {
         let w = gate_world(); launch_waits(1000, 10);
         let (id, pane) = working(&w, "Slow resume");
         w.patch(|s| s["startupLooks"] = json!(2));
         crash_at(&w, &pane, 1); after_settle(&w, &id);
-        let t = settle(&id);
+        let t = settle(&id); assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+        assert_eq!(worker_starts(&w), 2, "one recovery launch, no retry: {:?}", recovery_starts(&w)); assert_eq!(prompt_calls(&w), 1);
+    }
+    // A Tern that never reports a model is tolerated: after the timeout the live matching row is taken, not retried.
+    {
+        let w = gate_world(); launch_waits(30, 10); w.patch(|s| s["startupLooks"] = json!(99));
+        let id = w.add("No model metadata"); delegate(&id); let t = settle(&id);
         assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
-        assert_eq!(worker_starts(&w), 2, "one recovery launch, no retry: {:?}", recovery_starts(&w));
-        assert_eq!(prompt_calls(&w), 1);
+        assert_eq!(worker_starts(&w), 1, "no retry when a row never reports a model: {:?}", calls(&w)); assert_eq!(prompt_calls(&w), 1);
     }
 }
 
