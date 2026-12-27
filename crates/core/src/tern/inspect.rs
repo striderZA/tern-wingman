@@ -1,6 +1,7 @@
 //! What the window sees of one pane (`pane.inspect`, answered from `layout.inspect`): whether Tern still lists it, what
-//! runs there, whether its shell is at a prompt, and the agents Tern reports on it. The launch guard uses it to refuse
-//! typing into a pane that still hosts a program and to decide when a launched omp session is really up.
+//! runs there, whether its shell is at a prompt, and the agents Tern reports on it (their model and omp session file
+//! too). The launch guard uses it to refuse typing into a pane that still hosts a program and to decide when a launched
+//! omp session is really up: an omp that reports no model selected ("no-model") is alive but cannot take a turn.
 use super::launch::omp_command_is_prompt;
 use crate::json::*;
 
@@ -74,15 +75,29 @@ fn row_matches(row: &Value, session: &str, resume: bool) -> bool {
     !other_session(row, session)
 }
 
+/// omp's placeholder model name when it has no model selected (Tern may append a display glyph).
+fn no_model_row(row: &Value) -> bool {
+    let m = row.s("model");
+    m.trim_end_matches(|c: char| !c.is_ascii_graphic()).trim().eq_ignore_ascii_case("no-model")
+}
+/// Whether Tern reports a model for the row: a reported model means omp finished starting and selected one.
+fn model_reported(row: &Value) -> bool { !row.s("model").trim().is_empty() && !no_model_row(row) }
+fn live_row(row: &Value) -> bool { let state = row.s("state"); !state.is_empty() && state != "exited" && !print_mode_row(row) }
+
 fn row_ready(row: &Value, session: &str, resume: bool) -> bool {
-    let state = row.s("state");
-    if state.is_empty() || state == "exited" || print_mode_row(row) { return false; }
+    if !live_row(row) || no_model_row(row) { return false; }
     // A resumed session is ready only when omp itself reports that session file: the tab's launch command names the
     // session before omp is up, and a program that hangs or quits on startup never reports it.
     if resume { return file_names(row, session); }
-    // A fresh launch on the pane the board checked was free is ready when Tern reports the program and it does not
-    // name another session (a shell-typed omp has neither command nor file until its first message).
-    !other_session(row, session)
+    // A fresh launch is ready when Tern reports a model for it: the row Tern lists from the launch command before omp
+    // has started names no model, and an omp that started with no model selected reports its "no-model" placeholder.
+    !other_session(row, session) && model_reported(row)
+}
+/// Whether a live row on the pane reports that omp started with no model selected: it cannot take a turn. A row that
+/// names another session is foreign, not this launch's failed program.
+pub fn no_model_selected(info: &Value, session: &str) -> bool {
+    if !info.b("listed") || info.b("exited") { return false; }
+    info.at("agents").as_array().map(|a| a.iter().any(|row| live_row(row) && no_model_row(row) && !other_session(row, session))).unwrap_or(false)
 }
 
 /// Positive readiness: the pane is listed and not exited, and Tern reports a live agent on it that is the intended
@@ -96,10 +111,7 @@ pub fn ready(info: &Value, session: &str, resume: bool) -> bool {
 /// over it.
 pub fn live_match(info: &Value, session: &str, resume: bool) -> bool {
     if !info.b("listed") || info.b("exited") { return false; }
-    info.at("agents").as_array().map(|a| a.iter().any(|row| {
-        let state = row.s("state");
-        !state.is_empty() && state != "exited" && !print_mode_row(row) && row_matches(row, session, resume)
-    })).unwrap_or(false)
+    info.at("agents").as_array().map(|a| a.iter().any(|row| live_row(row) && !no_model_row(row) && row_matches(row, session, resume))).unwrap_or(false)
 }
 
 /// A live agent on the pane that names a different session or command than the one launched: another program came up
@@ -118,7 +130,8 @@ mod tests {
     use super::*;
 
     fn info(rows: Value) -> Value { json!({ "listed": true, "exited": false, "kind": "agent", "program": "omp", "busy": false, "at_prompt": false, "agents": rows }) }
-    fn row(command: &str, file: &str, state: &str) -> Value { json!({ "pane": "1", "command": command, "omp_session_file": file, "state": state }) }
+    fn row(command: &str, file: &str, state: &str) -> Value { json!({ "pane": "1", "command": command, "model": "test-model", "omp_session_file": file, "state": state }) }
+    fn modeled(command: &str, file: &str, state: &str, model: &str) -> Value { json!({ "pane": "1", "command": command, "model": model, "omp_session_file": file, "state": state }) }
 
     #[test]
     fn a_resume_is_ready_only_when_omp_reports_the_session_file_or_the_transcript_shows_a_new_activation() {
@@ -132,6 +145,11 @@ mod tests {
         let file_only = info(json!([row("omp", "C:/sessions/2026_abc-123.jsonl", "idle")]));
         assert!(ready(&file_only, s, true));
         assert!(live_match(&file_only, s, true));
+        // A resumed omp that is alive with no model selected did not reopen the session.
+        let no_model = info(json!([modeled("omp --resume abc-123", "C:/sessions/2026_abc-123.jsonl", "idle", "no-model\u{eae7}")]));
+        assert!(!ready(&no_model, s, true));
+        assert!(!live_match(&no_model, s, true));
+        assert!(no_model_selected(&no_model, s));
         // A different session's file or command is foreign.
         let other = info(json!([row("omp --resume other", "C:/sessions/2026_other.jsonl", "idle")]));
         assert!(!ready(&other, s, true));
@@ -139,15 +157,32 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_launch_is_ready_when_a_live_row_does_not_name_another_session() {
+    fn a_fresh_launch_waits_for_omp_to_report_its_model_and_refuses_no_model() {
         let s = "new-1";
-        for r in [row("omp --session-id new-1", "", "idle"), row("omp", "", "working"), row("", "", "idle")] {
+        // The row Tern lists from the launch command before omp is up is not readiness: no model reported yet.
+        let early = info(json!([modeled("omp --session-id new-1", "", "idle", "")]));
+        assert!(!ready(&early, s, false));
+        assert!(live_match(&early, s, false), "the starting row still stops a second launch");
+        assert!(foreign(&early, s).is_none());
+        // omp came up with a model (WNG-67's fresh rule, now backed by the model Tern reports).
+        for r in [
+            modeled("omp --session-id new-1", "C:/s/_new-1.jsonl", "idle", "GLM-5.3-Flash-NVFP4\u{eae7}"),
+            modeled("omp", "", "working", "test-model"),
+            modeled("", "", "idle", "test-model"),
+            row("omp --session-id new-1", "", "idle"),
+        ] {
             let i = info(json!([r]));
             assert!(ready(&i, s, false), "{i}");
             assert!(live_match(&i, s, false));
             assert!(foreign(&i, s).is_none());
         }
-        let other = info(json!([row("omp --session-id old-2", "", "idle")]));
+        // omp is alive but stuck at "No model selected": Tern reports its placeholder model and the session path.
+        let no_model = info(json!([modeled("omp --session-id new-1", "C:/s/_new-1.jsonl", "idle", "no-model\u{eae7}")]));
+        assert!(!ready(&no_model, s, false));
+        assert!(!live_match(&no_model, s, false), "an unusable omp is the failed launch, not a replacement");
+        assert!(foreign(&no_model, s).is_none());
+        assert!(no_model_selected(&no_model, s));
+        let other = info(json!([modeled("omp --session-id old-2", "", "idle", "test-model")]));
         assert!(!ready(&other, s, false));
         assert!(foreign(&other, s).is_some());
         let exited = info(json!([row("omp --session-id new-1", "", "exited")]));
