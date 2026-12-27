@@ -123,6 +123,7 @@ mod retry;
 mod retry_agent;
 mod crash_recovery;
 mod crash_reviewer;
+mod crash_settle;
 mod waiting;
 mod ended_late;
 mod turn_end;
