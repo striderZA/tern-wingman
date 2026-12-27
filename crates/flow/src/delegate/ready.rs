@@ -21,8 +21,9 @@ pub struct Launch<'a> {
 /// What a start answered: the program is up, or a startup dialog blocks it (the prompt waits in the inbox).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reply { Up, Blocked }
-/// The launch arguments with and without the board's hook arguments, and whether the hook is currently used. The one
-/// retry (`fresh`) drops the hook arguments; an ordinary start falls back to them once when Tern refuses the hook.
+/// The launch arguments with and without the board's hook arguments, and whether the hook is currently used. An
+/// ordinary start falls back to the plain arguments once when Tern refuses the hook; the retry keeps the hook when
+/// the program starts, so a recovered worker keeps its hook.
 pub struct Args<'a> { pub with_hook: &'a [String], pub plain: &'a [String], pub hooked: bool }
 
 enum NoStart { Quit(Option<i64>), Never(String) }
@@ -33,17 +34,16 @@ fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| 
 
 /// One `agent.start` call, shared by the worker, reviewer and picker launches. `agent_not_ready` is a startup dialog
 /// (blocked, not failed); a busy, unchecked or already-running pane is reported at once; a hook refusal is tried once
-/// without the hook arguments; and the retry (`fresh`) is spent once, without the hook arguments, never typing into
-/// the failed pane.
+/// without the hook arguments on the first attempt; the retry (`fresh`) is spent once in a fresh tab, never typing
+/// into the failed pane and keeping the hook when the program starts.
 pub fn start_once(api: &Tern, name: &str, kind: &str, pane: &str, a: &mut Args, fresh: bool) -> Res<(Reply, Vec<String>)> {
     loop {
-        if fresh && a.hooked { a.hooked = false; }
         let pick = if a.hooked { a.with_hook } else { a.plain };
         match api.agent_start_ex(name, kind, pane, pick, 60000, fresh) {
             Ok(_) => return Ok((Reply::Up, pick.to_vec())),
             Err(e) if e.code == "agent_not_ready" => return Ok((Reply::Blocked, pick.to_vec())),
             Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
-            Err(e) if a.hooked && !e.message.contains("canonical mode") => a.hooked = false,
+            Err(e) if a.hooked && !fresh && !e.message.contains("canonical mode") => a.hooked = false,
             Err(e) => return Err(e.into()),
         }
     }
@@ -63,7 +63,8 @@ pub fn run(api: &Tern, l: &Launch, start: &mut dyn FnMut(bool) -> Res<Reply>) ->
     match replacement(api, l, mark) {
         Replacement::Mine => return Ok(Reply::Up),
         Replacement::Foreign(what) => return Err(occupied_error(&what)),
-        Replacement::Unknown => { let _ = api.agent_abandon(l.pane); return Err(Error::new(unconfirmed())); }
+        // Never close a tab whose state could not be confirmed: it may hold the live agent it could not see.
+        Replacement::Unknown => return Err(Error::new(unconfirmed())),
         Replacement::None => {}
     }
     // One retry at most, in a fresh tab: never typed into the failed pane and never while a live replacement exists.
@@ -80,10 +81,14 @@ pub fn run(api: &Tern, l: &Launch, start: &mut dyn FnMut(bool) -> Res<Reply>) ->
             match replacement(api, l, mark) {
                 Replacement::Mine => return Ok(Reply::Up),
                 Replacement::Foreign(what) => return Err(occupied_error(&what)),
-                Replacement::Unknown | Replacement::None => {}
+                // Unconfirmed means the tab may still hold a live program: leave it open and report that.
+                Replacement::Unknown => return Err(Error::new(unconfirmed())),
+                Replacement::None => {}
             }
+            // Read the failed tab's screen while it is still open, then abandon it so the task is clean to retry.
+            let err = no_start_error(api, l, second, 2);
             let _ = api.agent_abandon(l.pane);
-            Err(no_start_error(api, l, second, 2))
+            Err(err)
         }
     }
 }

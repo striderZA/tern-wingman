@@ -54,7 +54,12 @@ fn a_recovery_launch_that_never_produces_an_agent_retries_once_in_a_fresh_tab_th
     launch_waits(30, 10);
     let (id, pane) = working(&w, "Never ready");
     let session = task(&id).t("session");
-    w.patch(|s| s["neverReady"] = json!(5));
+    w.patch(|s| {
+        s["neverReady"] = json!(5);
+        for p in s["panes"].as_array_mut().unwrap() {
+            if p.s("pane_id") == pane { p["screen"] = json!("omp: fatal: model not found"); }
+        }
+    });
     crash_at(&w, &pane, 1);
     after_settle(&w, &id);
     let t = settle(&id);
@@ -66,6 +71,7 @@ fn a_recovery_launch_that_never_produces_an_agent_retries_once_in_a_fresh_tab_th
     assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
     let detail = t.at("failure").t("detail");
     assert!(detail.contains("did not come up within") && detail.contains("2 attempts"), "{detail}");
+    assert!(detail.contains("The last lines of its terminal") && detail.contains("fatal: model not found"), "the screen was read before the failed tab was abandoned: {detail}");
     assert_eq!(t.i("crashRetries"), 1, "within the one recovery budget");
     assert_eq!(prompt_calls(&w), 1, "no prompt was replayed");
     assert!(agent_of(&w, &pane).is_null(), "the failed launch was abandoned, not left as an agent");
@@ -160,6 +166,24 @@ fn a_resumed_launch_whose_row_never_reports_the_session_retries_once_then_fails(
     assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
     let detail = t.at("failure").t("detail");
     assert!(detail.contains("did not come up within") && detail.contains("2 attempts"), "{detail}");
+    assert_eq!(prompt_calls(&w), 1);
+}
+
+#[test]
+fn an_unconfirmed_replacement_check_leaves_the_tab_open_and_reports_it() {
+    let _p = Platform::set(true);
+    let w = gate_world();
+    launch_waits(10, 100);
+    let (id, pane) = working(&w, "Unconfirmed");
+    // Two looks succeed (the wait), then the window stops answering the replacement check.
+    w.patch(|s| { s["neverReady"] = json!(5); s["probeFailsAfter"] = json!(2); });
+    crash_at(&w, &pane, 1);
+    after_settle(&w, &id);
+    let t = settle(&id);
+    assert_eq!(worker_starts(&w), 2, "no retry while the replacement could not be checked");
+    assert!(!calls(&w).iter().any(|c| c == "agent.abandon"), "the unconfirmed tab was closed: {:?}", calls(&w));
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
+    assert!(t.at("failure").t("detail").contains("could not confirm"), "{}", t.at("failure"));
     assert_eq!(prompt_calls(&w), 1);
 }
 

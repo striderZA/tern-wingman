@@ -16,12 +16,12 @@ fn take_count(st: &mut Value, key: &str) -> bool {
 }
 fn pane_index(st: &Value, id: &str) -> Option<usize> { st.arr("panes").iter().position(|p| p.s("pane_id") == id) }
 
-/// What the window reports of the fake pane: listed (unless `unlisted`), its program/kind/busy/at_prompt, and an agent
-/// row for the pane's agent unless `readyAfter` looks are still to pass.
+/// What the window reports of the fake pane: listed (unless `unlisted` or abandoned), its program/kind/busy/at_prompt,
+/// and an agent row for the pane's agent unless `readyAfter` looks are still to pass.
 pub fn pane_probe(st: &mut Value, i: usize) -> Value {
     let no_file = st.b("noSessionFile");
     let p = &mut st["panes"][i];
-    let listed = !p.b("unlisted") && !p.b("detached");
+    let listed = !p.b("unlisted") && !p.b("detached") && !p.b("abandoned");
     let exited = p.at("exited").is_object();
     let occupied = p.at("occupied").clone();
     let mut agents = vec![];
@@ -53,6 +53,7 @@ pub fn start(st: &mut Value, req: &Value) -> TernRes<Value> {
     if st.b("refuse_start") { return Err(err("agent_start_failed", "the program could not be started in this pane")); }
     let pid = req.s("pane_id");
     let Some(i) = pane_index(st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
+    st["panes"][i]["abandoned"] = Value::Null; // a new launch opens a usable pane again
     let name = req.s("name");
     let reviewer = is_reviewer(&name);
     let review_key = if reviewer { "neverReadyReviewer" } else { "neverReady" };

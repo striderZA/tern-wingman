@@ -5,7 +5,6 @@
 //! (the board keeps its own grouping) and no `agent start`: a tab is opened with the agent's launch (launch.rs).
 use super::cli::{err, TernRes};
 use super::fallback;
-use super::launch::{self, Spec};
 use super::link::Link;
 use super::reg::Reg;
 use crate::clock::now;

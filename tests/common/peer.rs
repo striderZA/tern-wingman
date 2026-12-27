@@ -153,7 +153,10 @@ impl Peer for FakePeer {
             }
             "pane.read" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
-                // A test may set the screen an agent's pane shows (its agent's screen).
+                // As the ops layer does: an abandoned (closed) pane has no terminal left to read.
+                if st.arr("panes")[i].b("abandoned") { return Err(err("pane_not_ready", format!("pane {pid} is not open yet"))); }
+                // A test may set the screen the pane shows (or its agent's screen).
+                if let Some(screen) = st.arr("panes")[i].at("screen").as_str() { return Ok(json!({ "text": screen })); }
                 if let Some(screen) = st.arr("panes")[i].at("agent").at("screen").as_str() { return Ok(json!({ "text": screen })); }
                 // A program still booting draws the command that started it (one look less of boot each time, as v1's fake).
                 if st.arr("panes")[i].at("agent").i("boot") > 0 {
@@ -187,13 +190,17 @@ impl Peer for FakePeer {
             }
             "pane.inspect" => {
                 if st.b("probeFails") { return Err(err("timeout", "the Tern window did not answer")); }
+                // `probeFailsAfter`: this many looks succeed, then the window stops answering.
+                if !st.at("probeFailsAfter").is_null() {
+                    let left = st.i("probeFailsAfter");
+                    if left > 0 { st["probeFailsAfter"] = json!(left - 1); } else { return Err(err("timeout", "the Tern window did not answer")); }
+                }
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))); };
                 Ok(probe::pane_probe(&mut st, i))
             }
             "agent.abandon" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Ok(json!({ "ok": true })); };
-                st["panes"][i]["agent"] = Value::Null;
-                st["panes"][i]["exited"] = Value::Null;
+                st["panes"][i]["agent"] = Value::Null; st["panes"][i]["exited"] = Value::Null; st["panes"][i]["abandoned"] = json!(true);
                 Ok(json!({ "ok": true }))
             }
             "agent.start" => probe::start(&mut st, &req),

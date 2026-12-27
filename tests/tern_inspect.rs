@@ -87,6 +87,23 @@ fn a_pane_whose_exit_the_board_missed_is_closed_and_replaced_never_typed_into() 
 }
 
 #[test]
+fn abandoning_a_failed_launch_closes_the_tab_and_clears_the_pane_binding() {
+    let w = world();
+    let (h, _info) = harness(json!({ "listed": true, "kind": "terminal", "program": "", "busy": false, "at_prompt": true, "exited": false, "agents": [] }));
+    let (pane, first) = start(&h, &w, "tw-a-1", json!(["--session-id", "s-1"]));
+    first.unwrap();
+    let asked = h.asked.lock().unwrap().len();
+    ops::answer(&h.link, "agent.abandon", &json!({ "pane_id": pane })).unwrap();
+    let after = tail(&h, asked);
+    assert!(after.iter().any(|(o, p)| o == "layout.close" && p.t("pane") == "41"), "the failed tab is closed: {after:?}");
+    let e = ops::answer(&h.link, "pane.read", &json!({ "pane_id": pane, "source": "visible" })).unwrap_err();
+    assert_eq!(e.code, "pane_not_ready", "an abandoned tab cannot be read: {e:?}");
+    let info = ops::answer(&h.link, "pane.inspect", &json!({ "pane_id": pane })).unwrap();
+    assert_eq!(info.b("listed"), false, "an abandoned pane has no real terminal to inspect: {info}");
+    assert!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": pane })).unwrap().at("pane").at("agent").is_null());
+}
+
+#[test]
 fn a_fresh_retry_closes_the_failed_pane_and_opens_a_new_tab_without_typing() {
     let w = world();
     let (h, _info) = harness(json!({ "listed": true, "kind": "terminal", "program": "", "busy": false, "at_prompt": true, "exited": false, "agents": [] }));
