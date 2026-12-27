@@ -26,10 +26,15 @@ pub fn reconcile(t: &Task, api: &Tern) {
     // A pane Tern's window positively no longer lists was closed (its tab closed, or its Tern session ended). It is not
     // a crash and is never restarted by the board: forget the board's pane and fail the task, freeing its slot so the
     // human can reply or delegate again. An unreachable Tern or window answers nothing (None) and stays manual.
-    if !pane_id.is_empty() && t.s("stage") == "working" && !runner_alive(t) && api.pane_listed(&pane_id) == Some(false) && api.alive() {
-        check_sent(id, None, api); // text typed but never taken is reported as not started, and kept
-        if api.pane_forget(&pane_id).is_ok() { fail_closed(id); }
-        return;
+    if !pane_id.is_empty() && api.pane_listed(&pane_id) == Some(false) && api.alive() {
+        if t.s("stage") == "working" && !runner_alive(t) {
+            check_sent(id, None, api); // text typed but never taken is reported as not started, and kept
+            if api.pane_forget(&pane_id).is_ok() { fail_closed(id); }
+            return;
+        }
+        // Elsewhere the worker's program is not what holds the slot or drives the finish line: forget the stale
+        // mapping so a later reply opens a fresh pane, and leave the stage alone.
+        if t.s("stage") != "working" { let _ = api.pane_forget(&pane_id); }
     }
     // its id handed to another, a coordinator's above all (whatever the task has on record): gone
     

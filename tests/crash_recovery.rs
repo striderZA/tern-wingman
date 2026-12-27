@@ -269,6 +269,22 @@ fn a_close_is_confirmed_only_when_tern_answers_and_unknown_evidence_changes_noth
 }
 
 #[test]
+fn a_closed_worker_pane_outside_working_only_drops_its_mapping() {
+    let w = world();
+    let id = to_approval(&w, "Approved work");
+    let pane = task(&id).at("link").t("pane");
+    assert_eq!(task(&id).s("stage"), "approval");
+    w.patch(|s| {
+        if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["unlisted"] = json!(true); }
+    });
+    reconcile_now(&w, &id);
+    let t = task(&id);
+    assert_eq!(t.s("stage"), "approval", "the stage is not failed outside working");
+    assert!(t.at("failure").is_null());
+    assert_eq!(worker_starts(&w), 1, "no restart");
+    assert!(w.pane_of(&t).is_null(), "the closed pane mapping is dropped");
+}
+#[test]
 fn a_closed_task_is_started_again_by_a_reply_in_a_new_pane() {
     let w = gate_world(false);
     w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }, { "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
