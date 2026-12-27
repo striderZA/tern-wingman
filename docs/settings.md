@@ -19,6 +19,7 @@ tern-wingman models omp                       the model names omp takes
 | `worker.access` / `reviewer.access` / `coordinator.access` | `full` | `full`: omp `--auto-approve`. `ask`: `--approval-mode always-ask`. `auto` is refused: omp has no auto mode |
 | `worker.effort` etc. | `default` | omp `--thinking` level |
 | `worker.preset` | `none` | `superpowers`: the worker plans and executes with the Superpowers skills |
+| `worker.crashRecovery` | off | Windows only, with a Tern window open: restart an omp worker whose pane exited mid-turn once, resuming the same session in the same pane and worktree. Off by default; unverified platforms and missing evidence stay manual |
 | `review.when` / `review.rounds` | `repos` / `3` | what gets reviewed; automatic fix rounds |
 | `merge.by` | `you` | `itself` merges once review and checks pass |
 | `merge.method` | `squash` | `squash`, `merge` or `rebase` |

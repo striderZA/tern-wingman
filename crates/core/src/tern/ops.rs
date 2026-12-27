@@ -8,6 +8,7 @@ use super::fallback;
 use super::launch::{self, Spec};
 use super::link::Link;
 use super::reg::Reg;
+use crate::clock::now;
 use crate::json::*;
 use std::sync::Mutex;
 
@@ -28,7 +29,7 @@ fn gone(id: &str) -> super::cli::TernError { err("pane_not_found", format!("pane
 fn pane_of(reg: &Reg, id: &str) -> TernRes<Value> { reg.pane(id).cloned().ok_or_else(|| gone(id)) }
 fn ws_out(w: &Value) -> Value { json!({ "workspace_id": w.at("workspace_id"), "label": w.at("label"), "cwd": w.at("cwd") }) }
 fn tab_out(p: &Value) -> Value { json!({ "tab_id": p.at("tab_id"), "workspace_id": p.at("workspace_id"), "label": p.at("label") }) }
-fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind") }) }
+fn pane_out(p: &Value) -> Value { json!({ "pane_id": p.at("pane_id"), "workspace_id": p.at("workspace_id"), "tab_id": p.at("tab_id"), "cwd": p.at("cwd"), "agent": p.at("agent").at("kind"), "exited": p.at("exited").clone() }) }
 /// Tern's states as the flow reads them: waiting for input is blocked; an agent that left is no agent.
 fn status_of(tern: &str) -> &'static str { match tern { "working" => "working", "waiting_input" => "blocked", _ => "idle" } }
 fn agent_out(p: &Value) -> Value {
@@ -95,8 +96,18 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
             let p = pane_of(reg, &id)?;
             layout(link, "layout.focus", json!({ "pane": real_of(&p)? }))
         }
-        "pane.list" => Ok(json!({ "panes": reg.panes().iter().filter(|p| req.at("workspace_id").is_null() || p.s("workspace_id") == req.s("workspace_id")).map(pane_out).collect::<Vec<_>>() })),
+        // Exited panes stay on record for the crash gate and reconciliation; they are not open panes the flow lists.
+        "pane.list" => Ok(json!({ "panes": reg.panes().iter().filter(|p| p.at("exited").is_null() && (req.at("workspace_id").is_null() || p.s("workspace_id") == req.s("workspace_id"))).map(pane_out).collect::<Vec<_>>() })),
         "pane.get" => pane_of(reg, pid).map(|p| json!({ "pane": pane_out(&p) })),
+        // Whether the pane is still listed, as the window's session keeps an exited block listed until it is closed.
+        // The host's `tern.pane.list()` excludes exited programs, so it cannot answer this; no window means unknown.
+        "pane.listed" => {
+            let Some(p) = reg.pane(pid) else { return Ok(json!({ "listed": false })); };
+            let real = p.s("real").to_string();
+            if real.is_empty() { return Ok(json!({ "listed": false })); }
+            let r = link.request_for("layout.listed", &json!({ "pane": real }), layout_ms())?;
+            Ok(json!({ "listed": r.t("pane") == real }))
+        }
         "pane.split" => {
             let p = pane_of(reg, pid)?;
             let id = reg.new_pane(p.s("workspace_id"), req.s("cwd"), p.s("label"), req.at("env"));
@@ -181,6 +192,7 @@ fn start(link: &Link, reg: &mut Reg, req: &Value) -> TernRes<Value> {
     reg.bind(id, &real);
     if let Some(p) = reg.pane_mut(id) {
         p["agent"] = json!({ "kind": req.at("kind"), "name": name, "status": "idle", "seq": 1, "completion": Value::Null });
+        p["exited"] = Value::Null; // an agent started again in the pane is not its earlier exit
         if let Some(n) = named { p["named"] = json!(n); }
     }
     Ok(json!({ "agent": agent_out(&reg.pane(id).cloned().unwrap_or_default()) }))
@@ -256,8 +268,15 @@ pub fn signal(name: &str, data: &Value) -> Option<String> {
                 if data.s("new") == "exited" { p["agent"] = Value::Null; } else { let n = p.at("agent").i("seq") + 1; p["agent"]["seq"] = json!(n); p["agent"]["status"] = data.at("new").clone(); p["agent"]["live"] = data.at("new").clone(); }
             }
         },
-        "agent_finished" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { if matches!(data.s("result"), "exited" | "closed") { p["agent"] = Value::Null; } else { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } } },
-        "pane_exited" => reg.drop_pane(&id),
+        "agent_finished" => match data.s("result") {
+            "closed" => reg.drop_pane(&id),
+            "exited" => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { p["agent"] = Value::Null; } },
+            _ => if let Some(p) = reg.pane_mut(&id) { if p.at("agent").is_object() { let n = p.at("agent").i("completion") + 1; p["agent"]["completion"] = json!(n); } },
+        },
+        // The exit stays on the pane (status and time) until reconciliation decides what it was; the program is gone.
+        "pane_exited" => if let Some(p) = reg.pane_mut(&id) { p["exited"] = json!({ "status": data.at("status").clone(), "at": now() }); p["agent"] = Value::Null; },
+        // A closed pane is gone for good: nothing can be resumed in it.
+        "pane_closed" => reg.drop_pane(&id),
         _ => return None,
     }
     reg.save();

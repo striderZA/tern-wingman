@@ -186,6 +186,22 @@ fn a_turn_that_is_reported_twice_or_again_later_is_handled_once() {
 }
 
 #[test]
+fn a_session_exit_marker_is_read_as_normal_or_signal_and_a_hard_kill_has_none() {
+    let w = world();
+    let f = new_file(&w, "exit.jsonl");
+    prompt(&f, 1000, "go");
+    reply(&f, 2000, "toolUse", "", json!({}));
+    let t = turn(&f);
+    assert!(t.exit.is_empty() && t.pending && !t.finished, "{t:?}");
+    line(&f, json!({ "type": "custom", "customType": "session_exit", "reason": "dispose", "kind": "normal" }));
+    assert_eq!(turn(&f).exit, "normal");
+    line(&f, json!({ "type": "custom", "customType": "session_exit", "reason": "sighup", "kind": "signal" }));
+    assert_eq!(turn(&f).exit, "signal");
+    // A process that opens the session again starts a new run: the earlier run's exit is no longer this one's.
+    line(&f, json!({ "type": "custom", "customType": "session_activation" }));
+    assert_eq!(turn(&f).exit, "");
+}
+#[test]
 fn a_task_resumes_its_session_only_while_omps_file_for_that_id_exists() {
     let w = world();
     let id = w.add("Work");

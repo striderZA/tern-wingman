@@ -121,6 +121,7 @@ mod submit_more;
 mod submit_turns;
 mod retry;
 mod retry_agent;
+mod crash_recovery;
 mod waiting;
 mod ended_late;
 mod turn_end;

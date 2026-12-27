@@ -53,6 +53,9 @@ const FRESH: &[&str] = &[
     "stillRunning",
     "tidy",
     "exitedAt",
+    "crashRetries",
+    "crashAt",
+    "crashStatus",
     "repoFile",
     "repoRefused",
     "researchRun",
@@ -117,7 +120,7 @@ pub fn delegate_with(id: &str, asked: Vec<(String, Value)>, w: Wait) -> Res<Task
         t.obj_mut("link").put("socket", socket.clone());
         t.put("mergeIntent", Value::Null); t.put("failure", Value::Null); t.put("expectedWake", Value::Null); t.put("turnOpen", false); t.put("waiting", Value::Null);
         if t.at("review").is_object() { t.obj_mut("review").put("stale", true); }
-        for k in ["checkFails", "reviewRounds", "prRounds", "syncRepairs", "retried"] { t.put(k, 0); }
+        for k in ["checkFails", "reviewRounds", "prRounds", "syncRepairs", "retried", "crashRetries"] { t.put(k, 0); }
         if let Some(d) = &deps { t.put("after", d.clone()); }
         after::on_delegate(t, w.now);
         Ok(Change::Write)
