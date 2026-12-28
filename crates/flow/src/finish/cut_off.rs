@@ -49,6 +49,22 @@ pub fn opened_after_last_message(jsonl: &str) -> bool {
     matches!((activation, message), (Some(a), Some(m)) if a > m)
 }
 
+/// The saved conversation has a human `user` message after the latest session activation: someone answered in the
+/// pane (or sent the agent words) after the restart. A Tern status that merely still says working writes nothing.
+pub fn user_message_after_activation(jsonl: &str) -> bool {
+    let mut reopened = false;
+    let mut said = false;
+    for line in jsonl.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        match (v.s("type"), v.s("customType")) {
+            ("custom", "session_activation") => { reopened = true; said = false; }
+            ("message", _) if reopened && v.at("message").s("role") == "user" => said = true,
+            _ => {}
+        }
+    }
+    said
+}
+
 fn review_key(id: &str) -> String { format!("{id}:reviewer") }
 fn forget(key: &str) { RESTING.lock().unwrap().remove(key); }
 

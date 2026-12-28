@@ -4,6 +4,7 @@ use super::provider_error::provider_error;
 use crate::json::*;
 use crate::store::failures::is_auth_failure;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -115,6 +116,9 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     let rows = tail_lines(file, bytes).ok()?;
     let mut last: Option<(bool, &Value)> = None; // (said by the agent, entry)
     let (mut usage, mut model, mut latest, mut began, mut exit) = (None::<(f64, f64)>, String::new(), String::new(), 0, String::new());
+    // Tool calls of the current assistant batch whose results are not saved yet. omp writes one result per call as
+    // each finishes, so an earlier clean result must not hide a later call still running or lost by a restart.
+    let mut pending_calls: HashSet<String> = HashSet::new();
     for e in &rows {
         // The program's own record that it ended: a deliberate quit (`normal`) or a hangup (`signal`). An exit that
         // writes no marker (a hard kill) leaves this empty. A resumed process starts a new run, so an earlier run's
@@ -132,12 +136,19 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
         match m.s("role") {
             "assistant" => {
                 last = Some((true, e));
+                pending_calls.clear();
+                pending_calls.extend(tool_call_ids(m.at("content")));
                 let tx = texts(m.at("content")).trim().to_string();
                 if !tx.is_empty() { latest = tx; }
                 if m.at("usage").is_object() { let u = m.at("usage"); usage = Some((u.f("input") + u.f("cacheRead") + u.f("cacheWrite"), u.f("output"))); }
                 if m.b("model") { model = m.t("model"); }
             }
-            "user" | "toolResult" => { last = Some((false, e)); if m.s("role") == "user" { began = when(e.at("timestamp")); } }
+            "user" => { last = Some((false, e)); pending_calls.clear(); began = when(e.at("timestamp")); }
+            "toolResult" => {
+                last = Some((false, e));
+                let id = m.t("toolCallId");
+                if !id.is_empty() { pending_calls.remove(&id); }
+            }
             _ => {}
         }
     }
@@ -146,8 +157,9 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), exit, ..Default::default() };
     let m = e.at("message");
     if !said_by_agent {
-        let unclean_result = m.s("role") == "toolResult" && (m.b("isError") || texts(m.at("content")).contains("[aborted]"));
-        return Some(Turn { pending: true, said: latest, side_effect_unknown: unclean_result, ..base });
+        // `isError` is also set for an ordinary command that exited non-zero; only an aborted result is unfinished.
+        let unclean_result = m.s("role") == "toolResult" && texts(m.at("content")).contains("[aborted]");
+        return Some(Turn { pending: true, said: latest, side_effect_unknown: unclean_result || !pending_calls.is_empty(), ..base });
     }
     let text = texts(m.at("content")).trim().to_string();
     let stop = m.t("stopReason");
@@ -161,6 +173,15 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
 /// An assistant message that asks for a tool (omp writes `toolUse` as its stop reason and a `toolCall` element).
 fn has_tool_call(content: &Value) -> bool {
     matches!(content, Value::Array(a) if a.iter().any(|c| { let t = c.s("type").to_ascii_lowercase(); t == "toolcall" || t == "tool_use" || t == "tooluse" }))
+}
+fn tool_call_ids(content: &Value) -> Vec<String> {
+    match content {
+        Value::Array(a) => a.iter().filter_map(|c| {
+            let t = c.s("type").to_ascii_lowercase();
+            (t == "toolcall" || t == "tool_use" || t == "tooluse").then(|| c.t("id")).filter(|id| !id.is_empty())
+        }).collect(),
+        _ => Vec::new(),
+    }
 }
 /// The end of a conversation, by this program's reader (kinds.rs `reads_turn`).
 pub fn read_turn(kind: &str, file: &Path, bytes: u64) -> Option<Turn> {

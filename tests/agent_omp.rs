@@ -150,6 +150,34 @@ fn an_unfinished_turn_with_a_tool_in_flight_or_aborted_marks_the_side_effect_unk
 }
 
 #[test]
+fn a_parallel_tool_batch_with_one_result_saved_is_still_unknown_but_an_exit_code_failure_is_known() {
+    let w = world();
+    let f = new_file(&w, "parallel.jsonl");
+    header(&f, "x");
+    prompt(&f, 1000, "Go.");
+    reply(&f, 2000, "toolUse", "Calling two.", json!({ "content": [
+        { "type": "text", "text": "Calling two." },
+        { "type": "toolCall", "id": "c1", "name": "read", "arguments": {} },
+        { "type": "toolCall", "id": "c2", "name": "bash", "arguments": { "command": "printf x >> marker; sleep 600" } }
+    ] }));
+    assert!(turn(&f).side_effect_unknown, "two calls with no result are in flight");
+    line(&f, json!({ "type": "message", "id": "t3", "timestamp": iso(3000), "message": { "role": "toolResult", "toolCallId": "c1", "toolName": "read", "content": [{ "type": "text", "text": "ok" }] } }));
+    assert!(turn(&f).side_effect_unknown, "the second call is still without a result");
+    line(&f, json!({ "type": "custom", "customType": "session_activation" }));
+    assert!(turn(&f).side_effect_unknown, "a restart after the first result leaves the second call unfinished");
+    line(&f, json!({ "type": "message", "id": "t3b", "timestamp": iso(3100), "message": { "role": "toolResult", "toolCallId": "c2", "toolName": "bash", "content": [{ "type": "text", "text": "ok" }] } }));
+    assert!(!turn(&f).side_effect_unknown, "both results saved: the batch completed");
+    prompt(&f, 4000, "Next.");
+    reply(&f, 5000, "toolUse", "Calling.", json!({ "content": [
+        { "type": "text", "text": "Calling." }, { "type": "toolCall", "id": "c3", "name": "bash", "arguments": {} }
+    ] }));
+    line(&f, json!({ "type": "message", "id": "t6", "timestamp": iso(6000), "message": { "role": "toolResult", "toolCallId": "c3", "isError": true, "content": [{ "type": "text", "text": "[exit code 1]\nno such file" }] } }));
+    assert!(!turn(&f).side_effect_unknown, "a command that ran and exited 1 is a finished result, not an unknown side effect");
+    line(&f, json!({ "type": "custom", "customType": "session_activation" }));
+    assert!(!turn(&f).side_effect_unknown, "a restart after an ordinary failed command is safe to continue");
+}
+
+#[test]
 fn an_error_ending_is_classed_as_one_the_provider_may_mend_or_one_that_needs_the_human() {
     let w = world();
     let case = |name: &str, extra: Value| { let f = new_file(&w, name); header(&f, "x"); prompt(&f, 1000, "Go."); reply(&f, 2000, "error", "", extra); turn(&f) };

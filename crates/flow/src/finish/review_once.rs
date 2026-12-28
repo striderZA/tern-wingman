@@ -188,15 +188,22 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             // Tern status is used only to notice a reviewer that is blocked: "review needs you".
             let blocked = a.as_ref().map(|a| a.s("agent_status") == "blocked").unwrap_or(false);
             let manual = cur.i("reviewCutoffManual") > 0;
+            let human = manual && {
+                let session = cur.t("reviewSession");
+                adapter::transcript(&rkind, &session, &folder).and_then(|f| std::fs::read_to_string(f).ok())
+                    .is_some_and(|text| super::cut_off::user_message_after_activation(&text))
+            };
             if blocked && cur.s("stage") == "reviewing" { g.set(|t| { t.put("stage", "reviewneeds"); t.put("msg", "The reviewer shows a dialog: open it and answer"); })?; g.allow(&["reviewing"]); }
+            else if manual && human {
+                // A human message after the restart's activation: the reviewer was resumed by hand, not merely reported
+                // as still working by Tern after the restore.
+                let from = cur.s("stage");
+                g.set(|t| { t.del("reviewCutoffManual"); t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&[from]);
+            }
             else if manual && cur.s("stage") == "reviewing" {
                 // The cut-off path saw a tool side effect unknown and left the reviewer for manual resume (WNG-65 P4).
                 // The runner owns the stage guard, so move to reviewneeds here, keeping the reviewer pane and runner.
                 g.set(|t| t.put("stage", "reviewneeds"))?; g.allow(&["reviewing"]);
-            }
-            else if manual && cur.s("stage") == "reviewneeds" && a.as_ref().map(|a| a.s("agent_status") == "working").unwrap_or(false) {
-                // The human resumed the reviewer by hand after the cut-off path left it: the review is under way again.
-                g.set(|t| { t.del("reviewCutoffManual"); t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]);
             }
             else if !blocked && cur.s("stage") == "reviewneeds" && !manual { g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]); }
             let at_rest = a.as_ref().map(|a| a.s("agent_status") == "idle" || a.s("agent_status") == "done").unwrap_or(false);
