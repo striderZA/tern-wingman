@@ -1,10 +1,11 @@
-//! A turn cut off by a restart: the agent comes back at its prompt (Tern resumes its session) with the turn it was in
-//! never finished, so no hook fires and the task would stay "working" until a person typed "continue". The board does
-//! that itself. omp writes a `session_activation` entry each time a process opens the session, so a restart reads in
-//! the saved conversation as an activation that no message follows. An agent at rest for a while, no turn-end event
-//! waiting, whose conversation ends that way and in an unfinished turn, is told to continue. The words themselves are
-//! the next message, so it is said once; an agent that is only idle while it waits on its own job has messages after
-//! its activation and is never told.
+//! A turn cut off by a restart: the agent comes back at its prompt (Tern resumes its session, or a reviewer crash
+//! resumes it) with the turn it was in never finished, so no hook fires and the task would stay "working" or
+//! "reviewing" until a person typed "continue". The board does that itself, for the worker and for the reviewer. omp
+//! writes a `session_activation` entry each time a process opens the session, so a restart reads in the saved
+//! conversation as an activation that no message follows. An agent at rest for a while, no turn-end event waiting,
+//! whose conversation ends that way and in an unfinished turn, is told to continue. The words themselves are the next
+//! message, so it is said once; an agent that is only idle while it waits on its own job has messages after its
+//! activation and is never told.
 use crate::clock::now;
 use crate::flow;
 use crate::json::*;
@@ -22,6 +23,8 @@ const STALE_MS: i64 = 90000;
 static RESTING: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
 
 pub const WORDS: &str = "Your session was resumed after a restart and your last turn was cut off. Continue the task where you left off.";
+/// What a resumed reviewer is told: its cut-off turn is the review, not the work itself.
+pub const REVIEW_WORDS: &str = "Your session was resumed after a restart and your last turn was cut off. Continue your review where you left off, and save your verdict as the brief says.";
 
 /// The saved conversation (one JSON entry per line) holds a session activation that no message follows, after a
 /// message of an earlier run: the process that was in a turn is gone and a new one has the session open.
@@ -39,30 +42,67 @@ pub fn opened_after_last_message(jsonl: &str) -> bool {
     matches!((activation, message), (Some(a), Some(m)) if a > m)
 }
 
+fn review_key(id: &str) -> String { format!("{id}:reviewer") }
+fn forget(key: &str) { RESTING.lock().unwrap().remove(key); }
+
 pub fn continue_cut_off(rows: &[Obj], now_ms: i64) {
     for t in rows {
         let id = t.t("id");
-        if t.s("stage") != "working" || !flow::task::is_agent_task(t) || t.b("archivedAt") || !t.b("session") || t.b("pendingText") || now_ms - t.i("cutoffSentAt") < AGAIN_MS { RESTING.lock().unwrap().remove(&id); continue; }
-        let Ok(Some(a)) = flow::task::h(t).agent_get(t.at("link").s("pane")) else { continue };
-        // A pane Tern restored can keep the "working" it had when the daemon died (no state change is heard for an omp that
-        // comes back idle): then it is the conversation file that says nothing happens (below).
-        let at_rest = a.s("agent_status") == "idle" || a.s("agent_status") == "done";
-        if !at_rest && a.s("agent_status") != "working" { RESTING.lock().unwrap().remove(&id); continue; }
-        let since = *RESTING.lock().unwrap().entry(id.clone()).or_insert(now_ms);
-        if now_ms - since < REST_MS || !pending_events(t).is_empty() { continue; }
-        let Some(turn) = crate::agents::installed::read_turn_of(t.s("agent"), t.so("transcript").map(std::path::Path::new), t.s("session"), &crate::store::repos::cwd_of(t), false) else { continue };
-        // A kill is recorded by omp as an aborted turn (`interrupted`); the activation after it is what says a restart, not a person's stop, left it.
-        if turn.finished || !turn.error.is_empty() { continue; }
-        let Some(file) = turn.file.as_ref() else { continue };
-        if !at_rest && !std::fs::metadata(file).and_then(|m| m.modified()).map(|m| m.elapsed().map(|e| e.as_millis() as i64 >= STALE_MS).unwrap_or(false)).unwrap_or(false) { continue; }
-        let Ok(text) = std::fs::read_to_string(file) else { continue };
-        if !opened_after_last_message(&text) { continue; }
-        let mut mine = false;
-        let _ = update_wait(&id, 2000, |c| { if c.s("stage") != "working" || now_ms - c.i("cutoffSentAt") < AGAIN_MS { return Ok(Change::Keep); } c.put("cutoffSentAt", now()); mine = true; Ok(Change::Write) });
-        if !mine { continue; }
-        if let Some(cur) = crate::store::tasks::get(&id) { let _ = flow::send::deliver(&cur, &flow::send::with_tail(&cur, WORDS), None, false); }
-        RESTING.lock().unwrap().remove(&id);
+        if t.b("archivedAt") || !flow::task::is_agent_task(t) { forget(&id); forget(&review_key(&id)); continue; }
+        match t.s("stage") {
+            "working" if t.b("session") && !t.b("pendingText") => {
+                let pane = t.at("link").t("pane");
+                let cut = Cut { key: &id, reviewer: false, kind: &t.t("agent"), pane: &pane, session: &t.t("session"), transcript: t.so("transcript").map(std::path::Path::new), sent: "cutoffSentAt", words: WORDS };
+                continue_turn(t, now_ms, cut);
+                forget(&review_key(&id));
+            }
+            "reviewing" | "reviewneeds" if t.at("link").at("reviewer").s("kind") == "omp" && !t.t("reviewSession").is_empty() => {
+                let key = review_key(&id);
+                let (pane, session) = (t.at("link").at("reviewer").t("pane"), t.t("reviewSession"));
+                let cut = Cut { key: &key, reviewer: true, kind: "omp", pane: &pane, session: &session, transcript: None, sent: "reviewCutoffSentAt", words: REVIEW_WORDS };
+                continue_turn(t, now_ms, cut);
+                forget(&id);
+            }
+            _ => { forget(&id); forget(&review_key(&id)); }
+        }
     }
+}
+
+/// What to continue: the agent's pane, session and conversation, and the marker and words for its role.
+struct Cut<'a> { key: &'a str, reviewer: bool, kind: &'a str, pane: &'a str, session: &'a str, transcript: Option<&'a std::path::Path>, sent: &'a str, words: &'a str }
+
+/// Tell an agent at rest whose conversation was opened again after its last message, in an unfinished turn, to go on.
+/// The worker is sent the board's usual tail; the reviewer is only told to continue its review. A pane Tern restored
+/// can keep the "working" it had when the daemon died (no state change is heard for an omp that comes back idle):
+/// then it is the conversation file that says nothing happens.
+fn continue_turn(t: &Obj, now_ms: i64, c: Cut) {
+    if c.pane.is_empty() || now_ms - t.i(c.sent) < AGAIN_MS { forget(c.key); return; }
+    let api = flow::task::h(t);
+    let Ok(Some(a)) = api.agent_get(c.pane) else { return };
+    let at_rest = a.s("agent_status") == "idle" || a.s("agent_status") == "done";
+    if !at_rest && a.s("agent_status") != "working" { forget(c.key); return; }
+    let since = *RESTING.lock().unwrap().entry(c.key.to_string()).or_insert(now_ms);
+    if now_ms - since < REST_MS || !pending_events(t).is_empty() { return; }
+    let Some(turn) = crate::agents::installed::read_turn_of(c.kind, c.transcript, c.session, &crate::store::repos::cwd_of(t), false) else { return };
+    // A kill is recorded by omp as an aborted turn (`interrupted`); the activation after it is what says a restart, not a person's stop, left it.
+    if turn.finished || !turn.error.is_empty() { return; }
+    let Some(file) = turn.file.as_ref() else { return };
+    if !at_rest && !std::fs::metadata(file).and_then(|m| m.modified()).map(|m| m.elapsed().map(|e| e.as_millis() as i64 >= STALE_MS).unwrap_or(false)).unwrap_or(false) { return; }
+    let Ok(text) = std::fs::read_to_string(file) else { return };
+    if !opened_after_last_message(&text) { return; }
+    let id = t.t("id");
+    let mut mine = false;
+    let _ = update_wait(&id, 2000, |cur| {
+        let live = if c.reviewer { matches!(cur.s("stage"), "reviewing" | "reviewneeds") } else { cur.s("stage") == "working" };
+        if !live || now_ms - cur.i(c.sent) < AGAIN_MS { return Ok(Change::Keep); }
+        cur.put(c.sent, now()); mine = true; Ok(Change::Write)
+    });
+    if !mine { return; }
+    if let Some(cur) = crate::store::tasks::get(&id) {
+        if c.reviewer { let _ = crate::submit::hand(&flow::task::h(&cur), c.pane, c.words); }
+        else { let _ = flow::send::deliver(&cur, &flow::send::with_tail(&cur, c.words), None, false); }
+    }
+    forget(c.key);
 }
 
 #[cfg(test)]
