@@ -1,8 +1,10 @@
 //! A reviewer that exited before its verdict (WNG-64 P3): reconcile the exit with this attempt's verdict file first
 //! (already written, or arriving within the settle window), so a verdict is processed once without rerunning review.
 //! Only a confirmed omp crash, by the same gate as the worker (`hook::crash`), allows one guarded resume of the same
-//! reviewer session in the same pane; a second exit fails through the existing review-failure path. It does not
-//! review the comparison picker or the Coordinator, and it never starts a new review round or re-sends the brief.
+//! reviewer session in the same pane; a second exit fails through the existing review-failure path. omp reopens a
+//! resumed session at its prompt without going on with the cut-off turn, so the board's cut-off continuation
+//! (`finish/cut_off`) continues the reviewer's unfinished turn once, without re-sending the brief. It does not review
+//! the comparison picker or the Coordinator, and it never starts a new review round or re-sends the brief.
 use super::review_brief::parse_verdict;
 use crate::agents::{adapter, start, start_failed};
 use crate::clock::now;

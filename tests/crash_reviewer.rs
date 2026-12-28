@@ -2,6 +2,7 @@
 //! verdict file is reconciled. A verdict already written, or arriving within the settle window, is processed once
 //! without rerunning the review. Only a confirmed omp crash before the verdict allows one guarded resume of the same
 //! reviewer session (same round, same target, brief not re-typed); a second crash fails with the existing review error.
+//! A resumed reviewer that sits idle at its prompt is continued once by the cut-off path, as a worker is.
 use crate::common::*;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -246,4 +247,54 @@ fn a_crash_shaped_exit_without_the_gate_keeps_the_old_rereview_path_and_never_re
         assert_eq!(review_round(&t), 1);
         assert_eq!(prompt_calls(&w), 3, "the brief is typed again by the fresh re-review");
     }
+}
+
+#[test]
+fn a_resumed_reviewer_idle_at_its_prompt_is_continued_once_and_logs_one_verdict() {
+    // omp --resume reopens the session at its prompt and does not go on with the cut-off turn (live WNG-77). The board's
+    // cut-off continuation must continue the reviewer's own turn once, as a worker's, without a second launch or brief.
+    let w = reviewer_world(json!([
+        { "status": "working", "ends": { "stopReason": "toolUse" }, "then": { "exit": 2 }, "after": 1 },
+        { "verdict": { "meets": true, "text": "Continued review pass.", "findings": [] } }
+    ]), json!({ SET: true, "merge.by": "itself", "review.timeout": "5s" }));
+    let _p = Platform::set(true);
+    settle_ms(30);
+    let id = w.add("Resume then continue");
+    let h = Rc::new(Hooked { inner: w.peer.clone(), before: RefCell::new(None), after: RefCell::new(None), busy: Cell::new(false) });
+    {
+        let (id2, fake, hydrated, fired) = (id.clone(), w.peer.clone(), Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+        *h.after.borrow_mut() = Some(Box::new(move |op: &str, req: &Value, out: &TernRes<Value>| {
+            if op == "agent.start" && has_resume(req) && out.is_ok() && !hydrated.replace(true) {
+                let t = task(&id2);
+                let (pane, cwd, session) = (t.at("link").at("reviewer").t("pane"), std::path::PathBuf::from(t.s("worktree")), t.t("reviewSession"));
+                if let Some(turn) = tw_flow::agents::installed::read_turn_of("omp", None, &session, &cwd, false) {
+                    if let Some(f) = turn.file { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(f) { let _ = writeln!(f, "{{\"type\":\"custom\",\"customType\":\"session_activation\"}}"); } }
+                }
+                // A resumed omp already has the brief in its session: give the fake agent that same conversation history.
+                let brief = { let st = fake.st.borrow(); st.arr("calls").iter().find_map(|c| text(c).strip_prefix(&format!("agent prompt {pane} ")).map(String::from)) };
+                let pos = { let st = fake.st.borrow(); st["panes"].as_array().and_then(|a| a.iter().position(|p| p.s("pane_id") == pane)) };
+                if let (Some(brief), Some(p)) = (brief, pos) { fake.st.borrow_mut()["panes"][p]["agent"]["prompts"] = json!([brief]); }
+                return;
+            }
+            let t = task(&id2);
+            let pane = t.at("link").at("reviewer").t("pane");
+            if op != "agent.get" || !hydrated.get() || fired.get() || req.s("target") != pane || !out.as_ref().ok().is_some_and(|v| v.at("agent").is_object()) { return; }
+            let briefed = fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} ")));
+            if !briefed { return; }
+            fired.set(true);
+            let (row, now) = (task(&id2), tw_flow::clock::now());
+            tw_flow::finish::cut_off::continue_cut_off(std::slice::from_ref(&row), now);
+            tw_flow::finish::cut_off::continue_cut_off(std::slice::from_ref(&row), now + 21_000);
+        }));
+    }
+    tw_flow::tern::cli::set_fake(Some(h));
+    delegate(&id);
+    let t = settle(&id);
+    tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
+    let hist = review_history(&t);
+    assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
+    assert_eq!(read(&w.root.join("f.txt")), "v1\n", "merged once");
+    assert_eq!((reviewer_starts(&w), resume_starts(&w).len(), prompt_calls(&w)), (2, 1, 3), "first launch, one resume, one cut-off continuation");
+    assert_eq!((t.at("review").s("text"), review_round(&t), t.i("reviewRounds")), ("Continued review pass.", 1, 0));
+    assert_eq!(hist.len(), 1, "{hist:?}");
 }
