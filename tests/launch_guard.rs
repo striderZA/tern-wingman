@@ -213,6 +213,56 @@ fn a_preexisting_activation_does_not_count_as_this_launchs_readiness() {
 }
 
 #[test]
+fn a_start_whose_omp_has_no_model_selected_fails_at_readiness_without_typing_or_pressing_enter() {
+    let w = gate_world(); launch_waits(200, 10);
+    w.patch(|s| {
+        s["noModel"] = json!(true);
+        s["startScreen"] = json!("omp\nv19.8.14\nNo model selected.\nUse /login, set an API key environment variable, or create C:/tmp/agent.db\nThen use /model to select a model.");
+        s["panes"].as_array_mut().unwrap().push(json!({ "pane_id": "w0:p0", "workspace_id": "w0", "tab_id": "w0:t0", "cwd": "/", "agent": Value::Null, "typed": [], "keys": [] }));
+    });
+    let id = w.add("No model"); delegate(&id); let t = settle(&id);
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure")); assert_eq!(t.at("failure").t("stage"), "start", "{}", t.at("failure"));
+    let calls = calls(&w);
+    let starts: Vec<&String> = calls.iter().filter(|c| c.starts_with("agent start")).collect();
+    assert_eq!(starts.len(), 2, "one launch and its one fresh-tab retry: {starts:?}");
+    assert!(starts[1].ends_with(" fresh"), "the retry never types into the failed pane: {starts:?}");
+    assert!(!calls.iter().any(|c| c.starts_with("agent prompt") || c.starts_with("agent send-keys")), "nothing was typed or pressed into the failed pane: {calls:?}");
+    assert!(t.at("sent").is_null() && t.at("unsent").is_null(), "no prompt sat unsent: {t:?}");
+    let f = t.at("failure"); let detail = f.t("detail");
+    assert!(detail.contains("no model selected") && detail.contains("2 attempts"), "{detail}");
+    assert!(detail.contains("The last lines of its terminal") && detail.contains("No model selected"), "the screen was read before the failed tab was abandoned: {detail}");
+    assert!(f.t("next").contains("worker.agent") && f.t("next").contains("delegate again"), "{f}");
+    assert_eq!(worker_starts(&w), 2, "no extra launch"); assert!(agent_of(&w, &task(&id).at("link").s("pane")).is_null(), "the failed launch was abandoned");
+    let unrelated = w.state().arr("panes").iter().find(|p| p.s("pane_id") == "w0:p0").cloned().unwrap();
+    assert!(unrelated.arr("typed").is_empty() && unrelated.arr("keys").is_empty(), "an unrelated pane received input: {unrelated}");
+}
+
+#[test]
+fn a_slow_but_valid_startup_is_waited_for_and_not_rejected() {
+    {
+        let w = gate_world(); launch_waits(1000, 10); w.patch(|s| s["startupLooks"] = json!(3));
+        let id = w.add("Slow fresh"); delegate(&id); let t = settle(&id);
+        assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+        assert_eq!(worker_starts(&w), 1, "the slow start is waited for, not retried: {:?}", calls(&w)); assert_eq!(prompt_calls(&w), 1, "the prompt is handed over once");
+    }
+    {
+        let w = gate_world(); launch_waits(1000, 10);
+        let (id, pane) = working(&w, "Slow resume");
+        w.patch(|s| s["startupLooks"] = json!(2));
+        crash_at(&w, &pane, 1); after_settle(&w, &id);
+        let t = settle(&id); assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+        assert_eq!(worker_starts(&w), 2, "one recovery launch, no retry: {:?}", recovery_starts(&w)); assert_eq!(prompt_calls(&w), 1);
+    }
+    // A Tern that never reports a model is tolerated: after the timeout the live matching row is taken, not retried.
+    {
+        let w = gate_world(); launch_waits(30, 10); w.patch(|s| s["startupLooks"] = json!(99));
+        let id = w.add("No model metadata"); delegate(&id); let t = settle(&id);
+        assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
+        assert_eq!(worker_starts(&w), 1, "no retry when a row never reports a model: {:?}", calls(&w)); assert_eq!(prompt_calls(&w), 1);
+    }
+}
+
+#[test]
 fn an_occupied_pane_is_reported_and_the_restart_is_never_launched_into_it() {
     let w = gate_world();
     let (id, pane) = working(&w, "Occupied");

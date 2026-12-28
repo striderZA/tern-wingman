@@ -26,7 +26,7 @@ pub enum Reply { Up, Blocked }
 /// the program starts, so a recovered worker keeps its hook.
 pub struct Args<'a> { pub with_hook: &'a [String], pub plain: &'a [String], pub hooked: bool }
 
-enum NoStart { Quit(Option<i64>), Never(String) }
+enum NoStart { Quit(Option<i64>), Never(String), NoModel }
 enum Wait { Ready, Occupied(String), NoStart(NoStart) }
 enum Replacement { Mine, Foreign(String), Unknown, None }
 
@@ -129,6 +129,7 @@ fn wait(api: &Tern, l: &Launch, mark: Option<u64>) -> Wait {
                 if inspect::ready(&info, l.session, l.resume) { return Wait::Ready; }
                 if l.resume && l.transcript.is_some_and(|f| activated_since(f, mark)) { return Wait::Ready; }
                 if let Some(what) = inspect::foreign(&info, l.session) { return Wait::Occupied(what); }
+                if inspect::no_model_selected(&info, l.session) { return Wait::NoStart(NoStart::NoModel); }
                 if !info.b("listed") { "its terminal is no longer listed by Tern".into() } else { String::new() }
             }
             Err(e) if e.code == "no_window" => return Wait::Ready, // no window: the board cannot see agent state, keep the old path
@@ -181,6 +182,7 @@ fn no_start_error(api: &Tern, l: &Launch, r: NoStart, attempts: i64) -> Error {
     let mut msg = match r {
         NoStart::Quit(status) => format!("{who} quit as it started{} after {tries}", status.map(|s| format!(" (exit status {s})")).unwrap_or_default()),
         NoStart::Never(note) => format!("{who} did not come up within {timeout_s} seconds after {tries}{}", if note.is_empty() { String::new() } else { format!(" ({note})") }),
+        NoStart::NoModel => format!("{who} started with no model selected after {tries}: no turn can run"),
     };
     let screen = crate::store::failures::strip_ansi(&api.pane_read(l.pane, "recent", Some(40)).unwrap_or_default());
     let tail = crate::finish::shared::last_lines(&screen, 8);

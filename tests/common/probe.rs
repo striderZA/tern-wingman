@@ -1,6 +1,7 @@
 //! The fake Tern plugin's view of a pane (`pane.inspect`) and its launch (`agent.start`): the knobs tests use to
-//! model a pane that still hosts a program, a launch that never produces an agent, one that quits as it starts, and a
-//! launch that only becomes ready after a few looks.
+//! model a pane that still hosts a program, a launch that never produces an agent, one that quits as it starts, a
+//! launch that only becomes ready after a few looks, one whose omp reports no model selected, and one whose omp is
+//! slow to report its model and session file.
 use serde_json::{json, Value};
 use tw_core::json::*;
 use tw_core::tern::cli::{err, TernRes};
@@ -17,9 +18,11 @@ fn take_count(st: &mut Value, key: &str) -> bool {
 fn pane_index(st: &Value, id: &str) -> Option<usize> { st.arr("panes").iter().position(|p| p.s("pane_id") == id) }
 
 /// What the window reports of the fake pane: listed (unless `unlisted` or abandoned), its program/kind/busy/at_prompt,
-/// and an agent row for the pane's agent unless `readyAfter` looks are still to pass.
+/// and an agent row for the pane's agent unless `readyAfter` looks are still to pass. `startupLooks`: this many looks
+/// before a new omp reports its model and session file; `noModel`: it reports omp's `no-model` placeholder instead.
 pub fn pane_probe(st: &mut Value, i: usize) -> Value {
     let no_file = st.b("noSessionFile");
+    let no_model = st.b("noModel");
     let p = &mut st["panes"][i];
     let listed = !p.b("unlisted") && !p.b("detached") && !p.b("abandoned");
     let exited = p.at("exited").is_object();
@@ -30,13 +33,18 @@ pub fn pane_probe(st: &mut Value, i: usize) -> Value {
         if ready_after > 0 {
             p["agent"]["readyAfter"] = json!(ready_after - 1);
         } else {
+            let pending = {
+                let n = p["agent"].i("startup");
+                if n > 0 { p["agent"]["startup"] = json!(n - 1); true } else { false }
+            };
             let a = p.at("agent");
             let args: Vec<String> = a.arr("args").iter().map(text).collect();
             let program = tw_flow::agents::kinds::program(&a.t("kind")).to_string();
             let command = if args.is_empty() { program } else { format!("{program} {}", args.join(" ")) };
             let session = args.windows(2).find(|w| w[0] == "--resume" || w[0] == "--session-id").map(|w| w[1].clone()).unwrap_or_default();
-            let file = if no_file { String::new() } else if let Some(f) = a.at("sessionFile").as_str() { f.to_string() } else if args.windows(2).any(|w| w[0] == "--resume") && !session.is_empty() { format!("C:/omp/sessions/_{session}.jsonl") } else { String::new() };
-            agents.push(json!({ "pane": p.s("pane_id"), "command": command, "state": a.s("status"), "omp_session_file": file }));
+            let file = if pending || no_file { String::new() } else if let Some(f) = a.at("sessionFile").as_str() { f.to_string() } else if !session.is_empty() { format!("C:/omp/sessions/_{session}.jsonl") } else { String::new() };
+            let model = if pending { String::new() } else if no_model { "no-model".into() } else if let Some(m) = a.at("model").as_str() { m.to_string() } else { "test-model".into() };
+            agents.push(json!({ "pane": p.s("pane_id"), "command": command, "model": model, "state": a.s("status"), "omp_session_file": file }));
         }
     }
     let program = if let Some(w) = occupied.as_str() { w.to_string() } else if let Some(w) = p.at("program").as_str() { w.to_string() } else if p.at("agent").is_object() || occupied.is_object() { "omp".into() } else if exited { String::new() } else { "pwsh".into() };
@@ -72,8 +80,9 @@ pub fn start(st: &mut Value, req: &Value) -> TernRes<Value> {
     let delay = st.i("readyAfter");
     if delay > 0 { st["readyAfter"] = json!(delay - 1); }
     // `slowStart`: the program takes that many prompts' looks before it is up (its box keeps what it is typed).
-    st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": name, "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone(), "boot": st.i("slowStart"), "readyAfter": delay });
+    st["panes"][i]["agent"] = json!({ "kind": req.s("kind"), "name": name, "status": "idle", "pid": np, "prompts": [], "args": req.at("args").clone(), "boot": st.i("slowStart"), "readyAfter": delay, "startup": st.i("startupLooks") });
     st["panes"][i]["exited"] = Value::Null;
+    if st.at("startScreen").is_string() { st["panes"][i]["screen"] = st.at("startScreen").clone(); }
     // `dialogs`: a kind's startup dialog waits for an answer: the start is refused and the agent is blocked, as
     // v1.0.0's fake had it, until a key is pressed in it (agent.keys: enter answers a blocked agent).
     let kind = req.s("kind");

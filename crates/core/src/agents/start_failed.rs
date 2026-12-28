@@ -48,6 +48,9 @@ pub fn explain(s: &Start, said: &str, screen: &str) -> Why {
         return why(format!("{k} is not installed here"), format!("Install {k} so that `{}` runs in a terminal here, or choose another program ({}), then {again}.", super::kinds::program(k), s.setting));
     }
     if cut_off(screen) { return why("its start command was cut off: the terminal's shell was still starting".into(), format!("The board cleared the half-typed command: {again}.")); }
+    if all.to_lowercase().contains("no model selected") {
+        return why(format!("{k} has no model selected"), format!("Set {} to a model it has (written as {k}/<model>; `tern-wingman models {k}` lists the ones it can use), or log in to {k}, then {again}.", s.setting));
+    }
     if said.contains("canonical mode") {
         return why("its terminal's shell was not ready for the start command".into(), format!("The board waited for the shell's prompt and tried {} times. Wait until the task's terminal shows its prompt, then {again}. A shell that is slow to start (its startup file) causes this.", SHELL_RETRIES + 1));
     }
@@ -109,5 +112,15 @@ mod tests {
         let s = Start { kind: "", setting: "worker.agent", again: "delegate again" };
         let w = explain(&s, "Preparing worktree (new branch 'tw/1-x-2').\nfatal: '/w/1-x' already exists", "");
         assert_eq!(w.short, "fatal: '/w/1-x' already exists");
+    }
+    #[test]
+    fn no_model_selected_is_a_model_failure_not_a_login_failure() {
+        // An empty kind skips the installed check (no command, no version file), so this is hermetic and needs no omp.
+        let s = Start { kind: "", setting: "worker.agent", again: "delegate again" };
+        let said = "started with no model selected after 2 attempts: no turn can run\n\nThe last lines of its terminal:\nNo model selected.\nUse /login, set an API key environment variable, or create agent.db";
+        let w = explain(&s, said, "");
+        assert_eq!(w.short, "the agent's program has no model selected");
+        assert!(!w.auth);
+        assert!(w.next.contains("worker.agent") && w.next.contains("delegate again"), "{}", w.next);
     }
 }
