@@ -115,10 +115,11 @@ mod tests {
     }
     #[test]
     fn no_model_selected_is_a_model_failure_not_a_login_failure() {
-        let s = Start { kind: "omp", setting: "worker.agent", again: "delegate again" };
-        let said = "omp started with no model selected after 2 attempts: no turn can run\n\nThe last lines of its terminal:\nNo model selected.\nUse /login, set an API key environment variable, or create agent.db";
+        // An empty kind skips the installed check (no command, no version file), so this is hermetic and needs no omp.
+        let s = Start { kind: "", setting: "worker.agent", again: "delegate again" };
+        let said = "started with no model selected after 2 attempts: no turn can run\n\nThe last lines of its terminal:\nNo model selected.\nUse /login, set an API key environment variable, or create agent.db";
         let w = explain(&s, said, "");
-        assert_eq!(w.short, "omp has no model selected");
+        assert_eq!(w.short, "the agent's program has no model selected");
         assert!(!w.auth);
         assert!(w.next.contains("worker.agent") && w.next.contains("delegate again"), "{}", w.next);
     }
