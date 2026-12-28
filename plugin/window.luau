@@ -394,7 +394,7 @@ local function lay_out(op, p, cx)
 		-- What the board needs before typing a launch into a pane and after it: whether the pane is listed, what runs
 		-- there, whether its shell is at a prompt, and the agents Tern reports on it (their model and session file too).
 		-- The fields are documented in Tern's API reference (`cx.session:pane`, `cx.agents:list`) and were verified live
-		-- with Tern 1.0.5 and omp 19.8.14 (including `model`), like `layout.listed` below. A failing agents list raises,
+		-- with Tern 1.0.5 and omp 19.8.14 (including `model`), like `layout.listed` above. A failing agents list raises,
 		-- so the board treats the inspection as unknown.
 		local want = tonumber(p.pane)
 		if not want then
