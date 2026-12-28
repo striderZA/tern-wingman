@@ -37,6 +37,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
     start::ensure_startable(&configured)?;
     if !installed::installed(&configured) && installed::installed(pre.s("agent")) { start::ensure_startable(pre.s("agent"))?; }
     let mut t = g.set(|t| {
+        t.del("reviewCutoffManual"); // a new review is never waiting for a previous manual cut-off resume
         t.put("msg", if plan.is_some() { "The reviewer checks the plan" } else { "Under review" });
         t.put("stage", "reviewing"); t.put("watch", Value::Null); t.put("waiting", Value::Null); t.put("reviewAt", now());
     })?;

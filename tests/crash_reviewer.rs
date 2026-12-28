@@ -276,6 +276,22 @@ fn a_resumed_reviewer_cut_off_with_a_tool_in_flight_is_left_for_manual_resume() 
 }
 
 #[test]
+fn a_stale_manual_cutoff_marker_is_cleared_when_a_new_review_starts() {
+    // A marker can be left behind by an aborted review or a verdict that landed before the loop moved the task to
+    // reviewneeds. A later review or retry must start normally and must not be skipped by cut_off's marker guard.
+    let w = reviewer_world(json!([
+        { "verdict": { "meets": true, "text": "Fresh review.", "findings": [] } }
+    ]), json!({}));
+    let id = w.add("Stale manual marker");
+    delegate(&id);
+    tw_flow::store::tasks::patch(&id, |t| { t.put("reviewCutoffManual", tw_flow::clock::now()); }).unwrap();
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!(t.i("reviewCutoffManual"), 0, "the new review clears a stale manual cutoff marker");
+    assert_eq!(t.at("review").s("text"), "Fresh review.");
+}
+
+#[test]
 fn a_reviewer_that_exits_before_a_verdict_without_crash_evidence_is_rereviewed_once_then_fails() {
     let dies = json!({ "status": "working", "then": { "exit": true }, "after": 2 });
     let w = reviewer_world(json!([dies.clone(), dies]), json!({ SET: true }));
