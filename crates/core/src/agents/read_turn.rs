@@ -89,6 +89,10 @@ pub struct Turn {
     /// hangup); empty when absent. A later `session_activation` (a resumed process) clears an earlier run's marker.
     pub exit: String,
     pub finished: bool, pub pending: bool, pub interrupted: bool, pub usage: Option<Usage>, pub model: String,
+    /// An unfinished turn was cut off while a tool call may have been running or after an unclean tool result, so
+    /// continuing it could repeat a side effect that is not known to have happened only once. Only omp sets this,
+    /// from its own `toolUse` stop, an `aborted` assistant/toolResult, or a pending assistant tool call.
+    pub side_effect_unknown: bool,
     pub auth: bool, pub passing: bool, pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub file: Option<PathBuf>,
 }
@@ -140,16 +144,23 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     let (said_by_agent, e) = last?;
     let u = usage.filter(|(i, o)| *i > 0.0 || *o > 0.0).map(|(i, o)| Usage { inp: i, out: o, context: i + o, window: None });
     let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), exit, ..Default::default() };
-    if !said_by_agent { return Some(Turn { pending: true, said: latest, ..base }); }
     let m = e.at("message");
+    if !said_by_agent {
+        let unclean_result = m.s("role") == "toolResult" && (m.b("isError") || texts(m.at("content")).contains("[aborted]"));
+        return Some(Turn { pending: true, said: latest, side_effect_unknown: unclean_result, ..base });
+    }
     let text = texts(m.at("content")).trim().to_string();
     let stop = m.t("stopReason");
     Some(match stop.as_str() {
         "error" => { let err = if m.b("errorMessage") { m.t("errorMessage") } else if !text.is_empty() { text.clone() } else { "error".into() }; judge(Turn { said: text, stop: "error".into(), error: err, ..base }, "", m.i("errorStatus")) }
-        "aborted" => Turn { said: text, stop: "interrupted".into(), interrupted: true, ..base },
+        "aborted" => Turn { said: text, stop: "interrupted".into(), interrupted: true, side_effect_unknown: true, ..base },
         "stop" | "length" => Turn { said: text, stop: stop.clone(), finished: true, ..base },
-        _ => Turn { pending: true, said: text, ..base },
+        _ => Turn { pending: true, said: text, side_effect_unknown: stop == "toolUse" || has_tool_call(m.at("content")), ..base },
     })
+}
+/// An assistant message that asks for a tool (omp writes `toolUse` as its stop reason and a `toolCall` element).
+fn has_tool_call(content: &Value) -> bool {
+    matches!(content, Value::Array(a) if a.iter().any(|c| { let t = c.s("type").to_ascii_lowercase(); t == "toolcall" || t == "tool_use" || t == "tooluse" }))
 }
 /// The end of a conversation, by this program's reader (kinds.rs `reads_turn`).
 pub fn read_turn(kind: &str, file: &Path, bytes: u64) -> Option<Turn> {

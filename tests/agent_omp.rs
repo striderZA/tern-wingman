@@ -126,6 +126,30 @@ fn the_outcome_of_a_session_file_is_read_from_its_last_message() {
 }
 
 #[test]
+fn an_unfinished_turn_with_a_tool_in_flight_or_aborted_marks_the_side_effect_unknown() {
+    let w = world();
+    let f = new_file(&w, "side.jsonl");
+    header(&f, "x");
+    prompt(&f, 1000, "Go.");
+    assert!(!turn(&f).side_effect_unknown, "a prompt with no assistant turn yet has no tool side effect");
+    reply(&f, 2000, "toolUse", "Looking.", json!({}));
+    assert!(turn(&f).side_effect_unknown, "toolUse is a tool call whose result is not saved");
+    tool_result(&f, 3000);
+    assert!(!turn(&f).side_effect_unknown, "a normal completed tool result is known");
+    line(&f, json!({ "type": "message", "id": "t4000", "timestamp": iso(4000), "message": { "role": "toolResult", "isError": true, "content": [{ "type": "text", "text": "[aborted]" }] } }));
+    assert!(turn(&f).side_effect_unknown, "an aborted tool result may still have had its side effect");
+    reply(&f, 5000, "aborted", "", json!({}));
+    let t = turn(&f);
+    assert!(t.interrupted && t.side_effect_unknown, "{t:?}");
+    prompt(&f, 6000, "Again.");
+    reply(&f, 7000, "stop", "Done.", json!({}));
+    assert!(!turn(&f).side_effect_unknown, "a finished turn is not cut off");
+    prompt(&f, 8000, "More.");
+    reply(&f, 9000, "", "Calling", json!({ "content": [{ "type": "toolCall", "name": "bash" }] }));
+    assert!(turn(&f).side_effect_unknown, "a pending assistant message with a tool call is unknown");
+}
+
+#[test]
 fn an_error_ending_is_classed_as_one_the_provider_may_mend_or_one_that_needs_the_human() {
     let w = world();
     let case = |name: &str, extra: Value| { let f = new_file(&w, name); header(&f, "x"); prompt(&f, 1000, "Go."); reply(&f, 2000, "error", "", extra); turn(&f) };

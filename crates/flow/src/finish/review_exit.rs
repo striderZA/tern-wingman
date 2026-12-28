@@ -3,7 +3,8 @@
 //! Only a confirmed omp crash, by the same gate as the worker (`hook::crash`), allows one guarded resume of the same
 //! reviewer session in the same pane; a second exit fails through the existing review-failure path. omp reopens a
 //! resumed session at its prompt without going on with the cut-off turn, so the board's cut-off continuation
-//! (`finish/cut_off`) continues the reviewer's unfinished turn once, without re-sending the brief. It does not review
+//! (`finish/cut_off`) continues the reviewer's unfinished turn once when no tool side effect is unknown, without
+//! re-sending the brief; an aborted or in-flight tool leaves it for manual resume instead. It does not review
 //! the comparison picker or the Coordinator, and it never starts a new review round or re-sends the brief.
 use super::review_brief::parse_verdict;
 use crate::agents::{adapter, start, start_failed};

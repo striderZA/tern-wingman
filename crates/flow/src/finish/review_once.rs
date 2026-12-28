@@ -186,8 +186,18 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             if a.is_none() && api.pane_get(&pane).is_none() { error = "the reviewer's terminal was closed".into(); break; }
             // Tern status is used only to notice a reviewer that is blocked: "review needs you".
             let blocked = a.as_ref().map(|a| a.s("agent_status") == "blocked").unwrap_or(false);
+            let manual = cur.i("reviewCutoffManual") > 0;
             if blocked && cur.s("stage") == "reviewing" { g.set(|t| { t.put("stage", "reviewneeds"); t.put("msg", "The reviewer shows a dialog: open it and answer"); })?; g.allow(&["reviewing"]); }
-            else if !blocked && cur.s("stage") == "reviewneeds" { g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]); }
+            else if manual && cur.s("stage") == "reviewing" {
+                // The cut-off path saw a tool side effect unknown and left the reviewer for manual resume (WNG-65 P4).
+                // The runner owns the stage guard, so move to reviewneeds here, keeping the reviewer pane and runner.
+                g.set(|t| t.put("stage", "reviewneeds"))?; g.allow(&["reviewing"]);
+            }
+            else if manual && cur.s("stage") == "reviewneeds" && a.as_ref().map(|a| a.s("agent_status") == "working").unwrap_or(false) {
+                // The human resumed the reviewer by hand after the cut-off path left it: the review is under way again.
+                g.set(|t| { t.del("reviewCutoffManual"); t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]);
+            }
+            else if !blocked && cur.s("stage") == "reviewneeds" && !manual { g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]); }
             let at_rest = a.as_ref().map(|a| a.s("agent_status") == "idle" || a.s("agent_status") == "done").unwrap_or(false);
             if !sent && at_rest {
                 match crate::submit::hand(&api, &pane, &brief) { Ok(m) => { crate::store::said_by::note_board(id, &brief); comp_at_send = a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null); *mark_cell.borrow_mut() = m; sent = true; sent_at = now(); } Err(e) => { if e.code != "agent_blocked" && e.code != "agent_not_ready" { sent = true; sent_at = now(); } } }
@@ -233,7 +243,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
     if to_land && !get(id).map(|c| crate::flow::chat::during(&c)).unwrap_or(false) && (flow::git::head_of(&folder) != head || !flow::git::dirty(&folder).is_empty()) { if git_out(&folder, &["reset", "--hard", &head]).is_ok() { let _ = git_out(&folder, &["clean", "-fd"]); } }
     crate::limits::spent::count(id, "reviewer", 10000); // its tokens are the task's, read while the task still names its conversation
     close_reviewer(id);
-    if get(id).map(|c| c.s("stage") == "reviewneeds").unwrap_or(false) { if let Err(e) = g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Review complete"); }) { if is_aborted(&e) { return Ok(Reviewed { aborted: true, ..Default::default() }); } } }
+    if get(id).map(|c| c.s("stage") == "reviewneeds").unwrap_or(false) { if let Err(e) = g.set(|t| { t.del("reviewCutoffManual"); t.put("stage", "reviewing"); t.put("msg", "Review complete"); }) { if is_aborted(&e) { return Ok(Reviewed { aborted: true, ..Default::default() }); } } }
     if review.is_none() && cut.is_some() {
         // Not a review: the task's count of reviews is put back, so the next try has this number.
         if let Err(e) = g.set(|t| { if plan.is_none() && t.i("reviewRound") == round { t.put("reviewRound", round - 1); } }) { if is_aborted(&e) { return Ok(Reviewed { aborted: true, ..Default::default() }); } }
