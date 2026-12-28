@@ -4,6 +4,7 @@ use super::provider_error::provider_error;
 use crate::json::*;
 use crate::store::failures::is_auth_failure;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
@@ -89,6 +90,10 @@ pub struct Turn {
     /// hangup); empty when absent. A later `session_activation` (a resumed process) clears an earlier run's marker.
     pub exit: String,
     pub finished: bool, pub pending: bool, pub interrupted: bool, pub usage: Option<Usage>, pub model: String,
+    /// An unfinished turn was cut off while a tool call may have been running or after an unclean tool result, so
+    /// continuing it could repeat a side effect that is not known to have happened only once. Only omp sets this,
+    /// from its own `toolUse` stop, an `aborted` assistant/toolResult, or a pending assistant tool call.
+    pub side_effect_unknown: bool,
     pub auth: bool, pub passing: bool, pub reason: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub file: Option<PathBuf>,
 }
@@ -111,6 +116,9 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
     let rows = tail_lines(file, bytes).ok()?;
     let mut last: Option<(bool, &Value)> = None; // (said by the agent, entry)
     let (mut usage, mut model, mut latest, mut began, mut exit) = (None::<(f64, f64)>, String::new(), String::new(), 0, String::new());
+    // Tool calls of the current assistant batch whose results are not saved yet. omp writes one result per call as
+    // each finishes, so an earlier clean result must not hide a later call still running or lost by a restart.
+    let mut pending_calls: HashSet<String> = HashSet::new();
     for e in &rows {
         // The program's own record that it ended: a deliberate quit (`normal`) or a hangup (`signal`). An exit that
         // writes no marker (a hard kill) leaves this empty. A resumed process starts a new run, so an earlier run's
@@ -128,28 +136,52 @@ pub fn read_omp(file: &Path, bytes: u64) -> Option<Turn> {
         match m.s("role") {
             "assistant" => {
                 last = Some((true, e));
+                pending_calls.clear();
+                pending_calls.extend(tool_call_ids(m.at("content")));
                 let tx = texts(m.at("content")).trim().to_string();
                 if !tx.is_empty() { latest = tx; }
                 if m.at("usage").is_object() { let u = m.at("usage"); usage = Some((u.f("input") + u.f("cacheRead") + u.f("cacheWrite"), u.f("output"))); }
                 if m.b("model") { model = m.t("model"); }
             }
-            "user" | "toolResult" => { last = Some((false, e)); if m.s("role") == "user" { began = when(e.at("timestamp")); } }
+            "user" => { last = Some((false, e)); pending_calls.clear(); began = when(e.at("timestamp")); }
+            "toolResult" => {
+                last = Some((false, e));
+                let id = m.t("toolCallId");
+                if !id.is_empty() { pending_calls.remove(&id); }
+            }
             _ => {}
         }
     }
     let (said_by_agent, e) = last?;
     let u = usage.filter(|(i, o)| *i > 0.0 || *o > 0.0).map(|(i, o)| Usage { inp: i, out: o, context: i + o, window: None });
     let base = Turn { pos: when(e.at("timestamp")), began, usage: u, model, id: e.t("id"), exit, ..Default::default() };
-    if !said_by_agent { return Some(Turn { pending: true, said: latest, ..base }); }
     let m = e.at("message");
+    if !said_by_agent {
+        // `isError` is also set for an ordinary command that exited non-zero; only an aborted result is unfinished.
+        let unclean_result = m.s("role") == "toolResult" && texts(m.at("content")).contains("[aborted]");
+        return Some(Turn { pending: true, said: latest, side_effect_unknown: unclean_result || !pending_calls.is_empty(), ..base });
+    }
     let text = texts(m.at("content")).trim().to_string();
     let stop = m.t("stopReason");
     Some(match stop.as_str() {
         "error" => { let err = if m.b("errorMessage") { m.t("errorMessage") } else if !text.is_empty() { text.clone() } else { "error".into() }; judge(Turn { said: text, stop: "error".into(), error: err, ..base }, "", m.i("errorStatus")) }
-        "aborted" => Turn { said: text, stop: "interrupted".into(), interrupted: true, ..base },
+        "aborted" => Turn { said: text, stop: "interrupted".into(), interrupted: true, side_effect_unknown: true, ..base },
         "stop" | "length" => Turn { said: text, stop: stop.clone(), finished: true, ..base },
-        _ => Turn { pending: true, said: text, ..base },
+        _ => Turn { pending: true, said: text, side_effect_unknown: stop == "toolUse" || has_tool_call(m.at("content")), ..base },
     })
+}
+/// An assistant message that asks for a tool (omp writes `toolUse` as its stop reason and a `toolCall` element).
+fn has_tool_call(content: &Value) -> bool {
+    matches!(content, Value::Array(a) if a.iter().any(|c| { let t = c.s("type").to_ascii_lowercase(); t == "toolcall" || t == "tool_use" || t == "tooluse" }))
+}
+fn tool_call_ids(content: &Value) -> Vec<String> {
+    match content {
+        Value::Array(a) => a.iter().filter_map(|c| {
+            let t = c.s("type").to_ascii_lowercase();
+            (t == "toolcall" || t == "tool_use" || t == "tooluse").then(|| c.t("id")).filter(|id| !id.is_empty())
+        }).collect(),
+        _ => Vec::new(),
+    }
 }
 /// The end of a conversation, by this program's reader (kinds.rs `reads_turn`).
 pub fn read_turn(kind: &str, file: &Path, bytes: u64) -> Option<Turn> {

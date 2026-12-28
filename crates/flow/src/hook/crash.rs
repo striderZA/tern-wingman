@@ -6,7 +6,8 @@
 //! A worker must also be working with no live runner and an open turn. Everything else stays manual. The restart
 //! resumes the same session in the same pane and worktree without sending a prompt, once; a second exit fails the
 //! task. A reviewer is resumed only after its review attempt's verdict file has been reconciled (`finish/review_exit`),
-//! and the cut-off continuation (`finish/cut_off`) then continues the resumed reviewer's unfinished turn once.
+//! and the cut-off continuation (`finish/cut_off`) then continues the resumed reviewer's unfinished turn once when no
+//! tool side effect is unknown; an aborted/in-flight tool leaves the task visibly for manual resume instead.
 //! It never re-arms the task or resets its counters or limits. The launch is bounded (`delegate::ready`): the
 //! intended session must report ready within the timeout, a no-start retries at most once in a fresh tab after
 //! confirming there is no live replacement, and a pane still holding another program is reported, never typed into.
