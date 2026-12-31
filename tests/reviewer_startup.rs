@@ -29,7 +29,7 @@ fn worker_world() -> World {
 }
 
 #[test]
-fn a_live_reviewer_gets_one_extra_bounded_enter_round_and_is_never_retyped() {
+fn a_live_reviewer_gets_another_enter_round_and_is_never_retyped() {
     let w = review_world();
     fast();
     w.script(json!({ "worker": [work()], "reviewer": [{ "verdict": { "meets": true, "findings": [], "text": "Fine." } }] }));
@@ -50,8 +50,8 @@ fn a_live_reviewer_gets_one_extra_bounded_enter_round_and_is_never_retyped() {
 }
 
 #[test]
-fn a_foreground_omp_without_brief_evidence_is_not_taken_as_started_and_fails_bounded() {
-    let w = review_world();
+fn a_foreground_omp_without_brief_evidence_is_not_taken_as_started_and_times_out() {
+    let w = world_with(Opts { repo: true, settings: json!({ "review.rounds": 0, "merge.pr": false, "review.timeout": "2s" }), ..Default::default() });
     fast();
     w.script(json!({ "worker": [work()], "reviewer": [{ "status": "working" }] }));
     let fake = w.peer.clone();
@@ -66,9 +66,30 @@ fn a_foreground_omp_without_brief_evidence_is_not_taken_as_started_and_fails_bou
     delegate(&id);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
-    assert!(t.at("failure").s("detail").contains("the reviewer runs but has not taken its brief"), "{}", t.at("failure"));
+    assert!(t.at("failure").s("detail").contains("review timed out after 2s"), "{}", t.at("failure"));
     assert_eq!((start_reviewer(&w), prompt_calls(&w)), (1, 2), "no duplicate reviewer and no retyped brief");
-    assert_eq!(enter_keys(&w), 4, "three normal enters plus one bounded extra");
+    assert!(enter_keys(&w) > 4, "the foreground process kept getting enters until the review timed out: {}", enter_keys(&w));
+}
+
+#[test]
+fn a_slow_live_reviewer_keeps_getting_enters_until_it_takes_the_brief() {
+    let w = review_world();
+    fast();
+    w.script(json!({ "worker": [work()], "reviewer": [{ "verdict": { "meets": true, "findings": [], "text": "Fine." } }] }));
+    let fake = w.peer.clone();
+    let f2 = fake.clone();
+    let _h = common::peer::looked(&fake, Some(Box::new(move |op, req| {
+        if op == "agent.start" && req.s("name").ends_with("-r") {
+            let mut s = f2.st.borrow_mut();
+            s["swallow"] = json!(1); s["deaf"] = json!(10); s["foregroundAgent"] = json!(true);
+        }
+    })), None);
+    let id = w.add("Slow start");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
+    assert_eq!((start_reviewer(&w), prompt_calls(&w)), (1, 2), "one reviewer, brief typed once");
+    assert!(enter_keys(&w) >= 11, "the brief was typed once and enter retried until it was taken: {}", enter_keys(&w));
 }
 
 #[test]
@@ -98,15 +119,17 @@ fn without_a_window_a_supported_null_foreground_is_not_ready_while_an_unavailabl
 
 #[test]
 fn without_a_window_the_matching_foreground_process_confirms_readiness() {
-    let w = worker_world();
-    fast();
-    w.patch(|s| { s["noWindow"] = json!(true); s["foregroundAgent"] = json!(true); });
-    w.script(json!({ "worker": [work()] }));
-    let id = w.add("Process ready");
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
-    assert_eq!(prompt_calls(&w), 1);
+    for windows in [false, true] {
+        let w = worker_world();
+        fast();
+        w.patch(|s| { s["noWindow"] = json!(true); s["foregroundAgent"] = json!(true); s["foregroundWindows"] = json!(windows); });
+        w.script(json!({ "worker": [work()] }));
+        let id = w.add("Process ready");
+        delegate(&id);
+        let t = settle(&id);
+        assert_eq!(t.s("stage"), "approval", "windows={windows}: {}", t.at("failure"));
+        assert_eq!(prompt_calls(&w), 1);
+    }
 }
 
 struct After { inner: Rc<peer::FakePeer>, f: RefCell<Box<dyn FnMut(&str, &Value, &mut Value)>> }
@@ -121,33 +144,35 @@ impl Peer for After {
 
 #[test]
 fn a_reviewer_already_running_with_its_brief_is_not_restarted_or_retyped_when_the_registry_goes_stale() {
-    let w = review_world();
-    fast();
-    w.script(json!({ "worker": [work()], "reviewer": [{ "status": "working", "then": { "verdict": { "meets": true, "findings": [], "text": "Fine." }, "status": "done" }, "after": 25 }] }));
-    let fake = w.peer.clone();
-    let f2 = fake.clone();
-    let started = Rc::new(Cell::new(false));
-    let st = started.clone();
-    let stale = Rc::new(Cell::new(false));
-    let sl = stale.clone();
-    let peer = Rc::new(After {
-        inner: fake,
-        f: RefCell::new(Box::new(move |op, req, out| {
-            if op == "agent.start" && req.s("name").ends_with("-r") {
-                let mut s = f2.st.borrow_mut();
-                s["saves"] = json!(true); s["foregroundAgent"] = json!(true);
-                st.set(true);
-            }
-            if op == "agent.prompt" && started.get() { sl.set(true); }
-            if op == "agent.get" && stale.get() { *out = json!({ "agent": Value::Null }); }
-        })),
-    });
-    tw_flow::tern::cli::set_fake(Some(peer));
-    let id = w.add("Already running");
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
-    assert_eq!((start_reviewer(&w), prompt_calls(&w)), (1, 2), "the already running reviewer was not duplicated or retyped");
+    for windows in [false, true] {
+        let w = review_world();
+        fast();
+        w.script(json!({ "worker": [work()], "reviewer": [{ "status": "working", "then": { "verdict": { "meets": true, "findings": [], "text": "Fine." }, "status": "done" }, "after": 25 }] }));
+        let fake = w.peer.clone();
+        let f2 = fake.clone();
+        let started = Rc::new(Cell::new(false));
+        let st = started.clone();
+        let stale = Rc::new(Cell::new(false));
+        let sl = stale.clone();
+        let peer = Rc::new(After {
+            inner: fake,
+            f: RefCell::new(Box::new(move |op, req, out| {
+                if op == "agent.start" && req.s("name").ends_with("-r") {
+                    let mut s = f2.st.borrow_mut();
+                    s["saves"] = json!(true); s["foregroundAgent"] = json!(true); s["foregroundWindows"] = json!(windows);
+                    st.set(true);
+                }
+                if op == "agent.prompt" && started.get() { sl.set(true); }
+                if op == "agent.get" && stale.get() { *out = json!({ "agent": Value::Null }); }
+            })),
+        });
+        tw_flow::tern::cli::set_fake(Some(peer));
+        let id = w.add("Already running");
+        delegate(&id);
+        let t = settle(&id);
+        assert_eq!(t.s("stage"), "approval", "windows={windows}: {}", t.at("failure"));
+        assert_eq!((start_reviewer(&w), prompt_calls(&w)), (1, 2), "windows={windows}: the already running reviewer was not duplicated or retyped");
+    }
 }
 
 struct Before { inner: Rc<peer::FakePeer>, f: RefCell<Box<dyn FnMut(&str, &Value, &mut Option<TernRes<Value>>)>> }

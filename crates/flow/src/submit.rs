@@ -21,8 +21,11 @@ use std::sync::{LazyLock, Mutex};
 fn ms(name: &str, d: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
 /// How often enter is pressed again.
 pub const TRIES: i64 = 3;
-/// How long the agent gets to start before enter is pressed again: 5 seconds, then twice as long each time.
-fn wait_ms(m: Option<&Value>) -> i64 { ms("TERN_WINGMAN_SUBMIT_MS", 5000) * 2_i64.pow(m.map(|m| m.i("tries")).unwrap_or(0).clamp(0, 10) as u32) }
+/// How long the agent gets to start before enter is pressed again: 5 seconds, then twice as long each time, capped at
+/// a minute so a live but slow program keeps getting an enter until it takes the brief.
+fn wait_ms(m: Option<&Value>) -> i64 {
+    (ms("TERN_WINGMAN_SUBMIT_MS", 5000) * 2_i64.pow(m.map(|m| m.i("tries")).unwrap_or(0).clamp(0, 4) as u32)).min(60_000)
+}
 fn step_ms() -> i64 { ms("TERN_WINGMAN_READY_STEP_MS", 400) }
 const QUIET_MAX: i64 = 4000;
 
@@ -109,11 +112,11 @@ pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool>
 pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
     look_with(api, pane, mark, said, TRIES, false)
 }
-/// The same when Tern's process list confirms the intended program is still running: one extra bounded enter retry,
-/// never retyping the text. A foreground process is not proof the turn started; proof still comes from the conversation
-/// or the agent's state, and "lost" at this limit means the program runs but has not taken its brief.
+/// The same when Tern's process list confirms the intended program is still running: it keeps retrying enter (capped
+/// backoff, never retyping text) for as long as the process is alive; the review timeout or process death ends it.
+/// A foreground process is not proof the turn started: proof still comes from the conversation or the agent's state.
 pub fn look_alive(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
-    look_with(api, pane, mark, said, TRIES + 1, true)
+    look_with(api, pane, mark, said, i64::MAX / 2, true)
 }
 fn look_with(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>, limit: i64, live: bool) -> &'static str {
     let Ok(a) = api.agent_get(pane) else { return "wait" };

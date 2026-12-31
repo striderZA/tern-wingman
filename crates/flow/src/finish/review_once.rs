@@ -159,7 +159,8 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 // registry): never type it a second time.
                 sent = true; sent_at = started_at; comp_at_send = Value::Null;
             }
-            if a.is_none() && sent && !matches!(proc_cache.get(&api, &pane, &rkind, &session, true), super::review_process::Live::Ours) {
+            let window_started = (mark_cell.borrow().is_some() || a.is_none()) && super::review_process::window_working(&api, &pane, &session);
+            if a.is_none() && sent && !window_started && !matches!(proc_cache.get(&api, &pane, &rkind, &session, true), super::review_process::Live::Ours) {
                 // Reconcile the exit with this attempt's verdict before deciding to restart (WNG-64 P3): a verdict
                 // already written, or arriving within the settle window, is processed once without rerunning review.
                 let mut seen = if verdict_file.exists() { sleep(every.min(300)); vread.check() } else { Seen::None };
@@ -218,20 +219,21 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             if !sent && at_rest {
                 match crate::submit::hand(&api, &pane, &brief) { Ok(m) => { crate::store::said_by::note_board(id, &brief); comp_at_send = a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null); *mark_cell.borrow_mut() = m; sent = true; sent_at = now(); } Err(e) => { if e.code != "agent_blocked" && e.code != "agent_not_ready" { sent = true; sent_at = now(); } } }
             } else if mark_branch {
-                // The brief was typed: did the reviewer start on it? If not, enter is pressed again; never typed twice.
-                // A live process allows one extra bounded retry; it never alone counts as "took" (only the conversation
-                // or Tern's agent state does), and at the limit the failure says the reviewer runs but has not taken it.
+                // Brief typed: Enter retries (never retyped) stay open while a live process runs until timeout/death; foreground alone is not proof.
+                if window_started { *mark_cell.borrow_mut() = None; sleep(every); continue; }
                 let mut m = mark_cell.borrow().clone().unwrap();
                 let extended = m.b("live");
                 let need_probe = !extended && (a.is_none() || m.i("tries") >= crate::submit::TRIES);
-                let live = if need_probe { proc_cache.get(&api, &pane, &rkind, &session, false) } else { super::review_process::Live::Unavailable };
-                let (r, was_live) = if extended {
-                    (crate::submit::look_alive(&api, &pane, &mut m, Some(&brief_shown)), true)
-                } else if matches!(live, super::review_process::Live::Ours) {
-                    if let Some(o) = m.as_object_mut() { o.put("live", true); }
-                    (crate::submit::look_alive(&api, &pane, &mut m, Some(&brief_shown)), true)
+                let live = if need_probe || extended { proc_cache.get(&api, &pane, &rkind, &session, false) } else { super::review_process::Live::Unavailable };
+                if extended && matches!(live, super::review_process::Live::NoProcess | super::review_process::Live::Other(_)) {
+                    error = lost_error(live);
+                    break;
+                }
+                let r = if extended || matches!(live, super::review_process::Live::Ours) {
+                    if !extended { if let Some(o) = m.as_object_mut() { o.put("live", true); } }
+                    crate::submit::look_alive(&api, &pane, &mut m, Some(&brief_shown))
                 } else {
-                    (crate::submit::look(&api, &pane, &mut m, Some(&brief_shown)), false)
+                    crate::submit::look(&api, &pane, &mut m, Some(&brief_shown))
                 };
                 *mark_cell.borrow_mut() = Some(m);
                 if r == "took" || r == "unknown" { *mark_cell.borrow_mut() = None; }

@@ -209,7 +209,11 @@ impl Peer for FakePeer {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
                 let fg = if st.b("foregroundAgent") && st.arr("panes")[i].at("agent").is_object() {
                     let a = st.arr("panes")[i].at("agent");
-                    json!({ "pid": a.i("pid"), "name": a.t("kind"), "argv": a.at("args"), "cwd": st.arr("panes")[i].t("cwd") })
+                    if st.b("foregroundWindows") {
+                        json!({ "pid": a.i("pid"), "name": format!("{}.exe", a.t("kind")), "argv": [], "cwd": st.arr("panes")[i].t("cwd") })
+                    } else {
+                        json!({ "pid": a.i("pid"), "name": a.t("kind"), "argv": a.at("args"), "cwd": st.arr("panes")[i].t("cwd") })
+                    }
                 } else {
                     st.arr("panes")[i].at("foreground").clone()
                 };

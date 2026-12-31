@@ -25,7 +25,7 @@ impl Watch {
 
     pub fn get(&mut self, api: &Tern, pane: &str, kind: &str, session: &str, force: bool) -> Live {
         let at = now();
-        let every = ms("TERN_WINGMAN_PROCESS_MS", 2500).max(1);
+        let every = ms("TERN_WINGMAN_PROCESS_MS", 15_000).max(1);
         if !force {
             if let Some((t, v)) = &self.cache {
                 if at - *t < every { return v.clone(); }
@@ -37,6 +37,18 @@ impl Watch {
     }
 }
 
+/// Whether Tern's window currently reports the intended review agent working or blocked, even when the board's
+/// registry row is stale or missing. No window is simply false (the process probe and transcript still apply).
+pub fn window_working(api: &Tern, pane: &str, session: &str) -> bool {
+    let Ok(info) = api.pane_inspect(pane) else { return false };
+    if !info.b("listed") || info.b("exited") { return false; }
+    info.arr("agents").iter().any(|row| {
+        let state = row.s("state");
+        let live = !state.is_empty() && state != "exited";
+        let mine = session.is_empty() || row.s("omp_session_file").ends_with(&format!("_{session}.jsonl"));
+        live && mine && matches!(state, "working" | "blocked")
+    })
+}
 pub fn lost_error(live: Live) -> String {
     match live {
         Live::Ours => "the reviewer runs but has not taken its brief".into(),

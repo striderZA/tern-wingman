@@ -45,7 +45,11 @@ fn probe_foreground(api: &Tern, l: &Launch) -> Foreground {
         Err(e) => Foreground::Unavailable(e.code, e.message),
     }
 }
-fn is_shell(what: &str) -> bool { matches!(what, "sh" | "bash" | "zsh" | "fish" | "pwsh" | "powershell" | "cmd" | "cmd.exe") }
+fn is_shell(what: &str) -> bool {
+    let f = what.rsplit(['/', '\\']).next().unwrap_or(what);
+    let f = if f.len() > 4 && f[f.len() - 4..].eq_ignore_ascii_case(".exe") { &f[..f.len() - 4] } else { f };
+    matches!(f.to_ascii_lowercase().as_str(), "sh" | "bash" | "zsh" | "fish" | "pwsh" | "powershell" | "cmd")
+}
 
 fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(fallback) }
 

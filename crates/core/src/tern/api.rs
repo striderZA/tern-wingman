@@ -103,13 +103,19 @@ pub fn canonical_key(key: &str) -> &str {
 /// Whether Tern's process description is the intended agent program (and session, when named). This says the program
 /// runs there; it never by itself proves that a brief was submitted or a turn started.
 pub fn is_agent_process(fg: &Value, kind: &str, session: &str) -> bool {
-    fn base(s: &str) -> &str { std::path::Path::new(s).file_name().and_then(|x| x.to_str()).unwrap_or(s) }
+    fn base(s: &str) -> &str {
+        let f = std::path::Path::new(s).file_name().and_then(|x| x.to_str()).unwrap_or(s);
+        if f.len() > 4 && f[f.len() - 4..].eq_ignore_ascii_case(".exe") { &f[..f.len() - 4] } else { f }
+    }
+    fn same(s: &str, want: &str) -> bool { s.eq_ignore_ascii_case(want) }
     let want = crate::agents::kinds::program(kind);
     let argv: Vec<&str> = fg.arr("argv").iter().filter_map(|v| v.as_str()).collect();
-    let prog = fg.s("name") == want
-        || argv.first().is_some_and(|a| base(a) == want)
-        || argv.iter().any(|a| a.split_whitespace().next().is_some_and(|w| base(w) == want));
-    let sess = session.is_empty() || argv.iter().any(|a| *a == session || a.contains(session));
+    let prog = same(base(fg.s("name")), want)
+        || argv.first().is_some_and(|a| same(base(a), want))
+        || argv.iter().any(|a| a.split_whitespace().next().is_some_and(|w| same(base(w), want)));
+    // Windows Tern reports `name: "omp.exe"` with no argv; an empty argv cannot narrow the session, but a non-empty
+    // command line must be the intended session (a different omp in the pane is not this launch).
+    let sess = session.is_empty() || argv.is_empty() || argv.iter().any(|a| *a == session || a.contains(session));
     prog && sess
 }
 
@@ -128,6 +134,15 @@ mod tests {
         assert_eq!(canonical_key("\r"), "enter");
         assert_eq!(canonical_key("\t"), "tab");
         assert_eq!(canonical_key("ctrl+C"), "ctrl+c");
+    }
+    #[test]
+    fn agent_process_matches_windows_exe_without_argv_and_linux_session_argv() {
+        let win = json!({ "pid": 7, "name": "omp.exe", "argv": [], "cwd": "C:/w" });
+        assert!(is_agent_process(&win, "omp", "S1"));
+        assert!(!is_agent_process(&json!({ "name": "vim.exe", "argv": [] }), "omp", "S1"));
+        let lin = json!({ "name": "omp", "argv": ["omp", "--session-id", "S1"] });
+        assert!(is_agent_process(&lin, "omp", "S1"));
+        assert!(!is_agent_process(&lin, "omp", "S2"), "a different omp session is not this launch");
     }
 }
 
