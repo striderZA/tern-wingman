@@ -29,6 +29,23 @@ pub struct Args<'a> { pub with_hook: &'a [String], pub plain: &'a [String], pub 
 enum NoStart { Quit(Option<i64>), Never(String), NoModel }
 enum Wait { Ready, Occupied(String), NoStart(NoStart) }
 enum Replacement { Mine, Foreign(String), Unknown, None }
+#[derive(Clone)]
+enum Foreground { Ours, Empty, Other(String), Unavailable(String, String) }
+
+fn probe_foreground(api: &Tern, l: &Launch) -> Foreground {
+    match api.foreground(l.pane) {
+        Ok(Some(fg)) if crate::tern::api::is_agent_process(&fg, l.kind, l.session) => Foreground::Ours,
+        Ok(Some(fg)) => {
+            let name = fg.s("name").to_string();
+            let argv: Vec<&str> = fg.arr("argv").iter().filter_map(|v| v.as_str()).collect();
+            let what = if name.is_empty() { argv.first().copied().unwrap_or("another program").to_string() } else { name };
+            Foreground::Other(what)
+        }
+        Ok(None) => Foreground::Empty,
+        Err(e) => Foreground::Unavailable(e.code, e.message),
+    }
+}
+fn is_shell(what: &str) -> bool { matches!(what, "sh" | "bash" | "zsh" | "fish" | "pwsh" | "powershell" | "cmd" | "cmd.exe") }
 
 fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(fallback) }
 
@@ -39,13 +56,20 @@ fn ms(name: &str, fallback: i64) -> i64 { std::env::var(name).ok().and_then(|v| 
 pub fn start_once(api: &Tern, name: &str, kind: &str, pane: &str, a: &mut Args, fresh: bool) -> Res<(Reply, Vec<String>)> {
     loop {
         let pick = if a.hooked { a.with_hook } else { a.plain };
-        match api.agent_start_ex(name, kind, pane, pick, 60000, fresh) {
-            Ok(_) => return Ok((Reply::Up, pick.to_vec())),
-            Err(e) if e.code == "agent_not_ready" => return Ok((Reply::Blocked, pick.to_vec())),
-            Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
-            Err(e) if a.hooked && !fresh && !e.message.contains("canonical mode") => a.hooked = false,
-            Err(e) => return Err(e.into()),
-        }
+ match api.agent_start_ex(name, kind, pane, pick, 60000, fresh) {
+ Ok(_) => return Ok((Reply::Up, pick.to_vec())),
+ Err(e) if e.code == "agent_not_ready" => return Ok((Reply::Blocked, pick.to_vec())),
+ Err(e) if e.code == "pane_busy" || e.code == "pane_unchecked" || e.code == "agent_running" || e.message.contains("still in use") => return Err(e.into()),
+ // Only a refusal that names the hook may be tried without it, and only when Tern positively sees no process
+ // and no agent in the pane: a timeout or an unanswered process probe must never launch a second copy.
+ Err(e) if a.hooked && !fresh && (e.code == "agent_start_failed" || e.message.to_lowercase().contains("hook")) => {
+ let empty = matches!(api.foreground(pane), Ok(None)) && api.agent_get(pane).ok().flatten().is_none();
+ if !empty { return Err(e.into()); }
+ a.hooked = false;
+ continue;
+ }
+ Err(e) => return Err(e.into()),
+ }
     }
 }
 
@@ -116,7 +140,9 @@ fn check_pane(api: &Tern, l: &Launch) -> Res<()> {
 fn wait(api: &Tern, l: &Launch, mark: Option<u64>) -> Wait {
     let timeout = ms("TERN_WINGMAN_LAUNCH_MS", 60_000).max(0);
     let step = ms("TERN_WINGMAN_LAUNCH_STEP_MS", 250).max(1);
+    let probe_every = ms("TERN_WINGMAN_PROCESS_MS", 2500).max(1);
     let deadline = now() + timeout;
+    let mut last_probe: Option<(i64, Foreground)> = None;
     loop {
         match api.pane_get(l.pane) {
             None => return Wait::NoStart(NoStart::Quit(None)),
@@ -132,7 +158,20 @@ fn wait(api: &Tern, l: &Launch, mark: Option<u64>) -> Wait {
                 if inspect::no_model_selected(&info, l.session) { return Wait::NoStart(NoStart::NoModel); }
                 if !info.b("listed") { "its terminal is no longer listed by Tern".into() } else { String::new() }
             }
-            Err(e) if e.code == "no_window" => return Wait::Ready, // no window: the board cannot see agent state, keep the old path
+            // With no window, Tern's public process list can confirm the intended program is running. A supported
+            // null foreground is "nothing runs yet"; an unavailable probe is distinct and keeps the old compatibility path.
+            Err(e) if e.code == "no_window" => {
+                let at = now();
+                if last_probe.as_ref().map(|(t, _)| at - *t >= probe_every).unwrap_or(true) { last_probe = Some((at, probe_foreground(api, l))); }
+                match last_probe.as_ref().map(|(_, f)| f.clone()).unwrap_or(Foreground::Unavailable(String::new(), String::new())) {
+                    Foreground::Ours => return Wait::Ready,
+                    Foreground::Empty => "its program has not started in Tern's process list".into(),
+                    Foreground::Other(what) if is_shell(&what) => "its launch's shell is still starting".into(),
+                    Foreground::Other(what) => return Wait::Occupied(format!("{what} runs in its terminal")),
+                    Foreground::Unavailable(code, _) if code == "unsupported_op" => return Wait::Ready,
+                    Foreground::Unavailable(_, why) => format!("Tern did not say what runs in its terminal ({why})"),
+                }
+            }
             Err(_) => "Tern's window did not answer for its terminal".into(),
         };
         if now() >= deadline { return Wait::NoStart(NoStart::Never(note)); }
@@ -150,6 +189,13 @@ fn replacement(api: &Tern, l: &Launch, mark: Option<u64>) -> Replacement {
             // No live agent row is the intended one: anything busy here is the launch that failed, not a replacement.
             Replacement::None
         }
+        Err(e) if e.code == "no_window" => match probe_foreground(api, l) {
+            Foreground::Ours => Replacement::Mine,
+            Foreground::Empty => Replacement::None,
+            Foreground::Other(what) if is_shell(&what) => Replacement::None,
+            Foreground::Other(what) => Replacement::Foreign(format!("{what} runs in its terminal")),
+            Foreground::Unavailable(_, _) => Replacement::Unknown,
+        },
         Err(_) => Replacement::Unknown,
     }
 }

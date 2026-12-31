@@ -39,8 +39,13 @@ pub fn named_base(root: &Path, t: &Obj) -> Option<String> {
 /// The branch a task's start named (`fromNamed`), origin's main too.
 fn by_name(t: &Obj) -> Option<String> { t.s("from").strip_prefix("origin/").filter(|b| t.b("fromNamed") && *b != "HEAD").map(str::to_string) }
 /// The branch a task with no pull request lands on by a push of its own (land/direct.rs): the one it started from by
-/// name, also when that is origin's main. Never the branch your checkout is on.
-pub fn pushed_to(root: &Path, t: &Obj) -> Option<String> { if t.b("pr") { None } else { named_base(root, t).or_else(|| by_name(t)) } }
+/// name, also when that is origin's main, and the remote's main a default `workspace.from main` starts from. A task
+/// started from `here` (or a repo with no origin) keeps its work local and never lands on the remote by a push.
+pub fn pushed_to(root: &Path, t: &Obj) -> Option<String> {
+    if t.b("pr") { return None; }
+    if let Some(b) = named_base(root, t).or_else(|| by_name(t)) { return Some(b); }
+    (t.s("from").starts_with("origin/") && has_origin(root)).then(|| main_branch(root, t))
+}
 /// Where a task lands decides what "main" is for it: through its pull request, the remote's main (or the branch it was
 /// started from by name, always); otherwise the branch your checkout is on.
 pub fn via_remote(root: &Path, t: &Obj) -> bool { t.b("pr") || (setting("merge.pr", Some(t)) == json!(true) && has_origin(root)) || (has_origin(root) && pushed_to(root, t).is_some()) }

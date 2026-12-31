@@ -359,3 +359,115 @@ fn nothing_is_said_to_run_beside_an_agent_at_rest_and_an_agent_in_a_turn_is_neve
     assert_eq!(children(&h).unwrap_err().code, "unsupported_op");
     assert_eq!(ops::answer(&h.link, "pane.children", &json!({ "pane_id": "7" })).unwrap_err().code, "pane_not_found");
 }
+
+#[test]
+fn pane_listed_without_a_window_asks_the_hosts_pane_list_and_keeps_unreachable_apart_from_missing() {
+    let w = world();
+    let n = AtomicU64::new(40);
+    let live: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (l, f) = (live.clone(), fail.clone());
+    let h = host(move |op, _| match op {
+        "layout.tab" => { let pane = (n.fetch_add(1, Ordering::SeqCst) + 1).to_string(); l.lock().unwrap().push(pane.clone()); Ok(json!({ "pane": pane })) },
+        "layout.listed" => Err(err("no_window", "no window has spoken to this plugin yet")),
+        "pane.host_list" => if f.load(Ordering::SeqCst) { Err(err("disconnected", "the Tern daemon is gone")) } else { Ok(json!({ "panes": l.lock().unwrap().clone() })) },
+        _ => Ok(json!({})),
+    });
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    assert_eq!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().b("listed"), true, "the host's pane list says it is still there");
+    live.lock().unwrap().clear();
+    assert!(ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap().at("listed").is_null(), "the host list cannot tell an exited block from a closed tab: absent is unknown, not false");
+    fail.store(true, Ordering::SeqCst);
+    let e = ops::answer(&h.link, "pane.listed", &json!({ "pane_id": pane })).unwrap_err();
+    assert_eq!(e.code, "disconnected", "an unreachable daemon is an error, not a missing pane: {real}");
+}
+
+#[test]
+fn startup_pruning_drops_only_panes_the_window_confirms_are_gone_and_keeps_them_when_it_cannot_answer() {
+    let w = world();
+    let n = AtomicU64::new(40);
+    let live: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (l, f) = (live.clone(), fail.clone());
+    let h = host(move |op, p| match op {
+        "layout.tab" => { let pane = (n.fetch_add(1, Ordering::SeqCst) + 1).to_string(); l.lock().unwrap().push(pane.clone()); Ok(json!({ "pane": pane })) },
+        "layout.listed" => {
+            if f.load(Ordering::SeqCst) { return Err(err("timeout", "timed out")); }
+            let want = p.t("pane");
+            Ok(json!({ "pane": if l.lock().unwrap().contains(&want) { want } else { "0".into() } }))
+        }
+        _ => Ok(json!({})),
+    });
+    let (a, ra) = started(&h, &w, "tw-a-1");
+    let (b, rb) = started(&h, &w, "tw-a-2");
+    live.lock().unwrap().retain(|p| p != &ra);
+    assert_eq!(ops::prune_unlisted(&h.link).unwrap(), 1, "one stale pane mapping is dropped");
+    assert_eq!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": a })).unwrap_err().code, "pane_not_found");
+    assert!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": b })).is_ok());
+    fail.store(true, Ordering::SeqCst);
+    live.lock().unwrap().retain(|p| p != &rb);
+    assert!(ops::prune_unlisted(&h.link).is_err(), "unreachable window is reported and drops nothing");
+    assert!(ops::answer(&h.link, "pane.get", &json!({ "pane_id": b })).is_ok());
+}
+
+#[test]
+fn caller_key_names_are_translated_to_terminal_input() {
+    let w = world();
+    let h = fake();
+    let (pane, _) = started(&h, &w, "tw-a-1");
+    ops::answer(&h.link, "agent.keys", &json!({ "target": "tw-a-1", "keys": ["Enter", "Tab", "KPEnter", "KPTab", "Return", "Space", "Escape", "ctrl+c"] })).unwrap();
+    let asked = h.asked.lock().unwrap();
+    let text = asked.iter().filter(|(o, _)| o == "pane.write").last().map(|(_, p)| p.t("text")).unwrap_or_default();
+    assert_eq!(text, "\r\t\r\t\r \x1b\x03", "pane {}: {asked:?}", pane);
+    assert_eq!(ops::answer(&h.link, "agent.keys", &json!({ "target": "tw-a-1", "keys": ["f13"] })).unwrap_err().code, "unsupported_key");
+}
+
+#[cfg(windows)]
+fn proc_stub(w: &World, ok: Option<&str>) -> std::path::PathBuf {
+    let log = w.base.join("tern-proc-argv.log");
+    let body = match ok {
+        Some(j) => format!("echo {j}"),
+        None => "echo unknown command `process` 1>&2\r\nexit /b 1".into(),
+    };
+    let p = w.base.join("tern-proc.cmd");
+    std::fs::write(&p, format!("@echo off\r\necho %* >> \"{}\"\r\n{}\r\n", log.display(), body)).unwrap();
+    p
+}
+#[cfg(not(windows))]
+fn proc_stub(w: &World, ok: Option<&str>) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let log = w.base.join("tern-proc-argv.log");
+    let body = match ok {
+        Some(j) => format!("printf '%s\\n' '{j}'"),
+        None => "echo 'unknown command `process`' >&2; exit 1".into(),
+    };
+    let p = w.base.join("tern-proc.sh");
+    std::fs::write(&p, format!("#!/bin/sh\necho \"$@\" >> '{}'\n{}\n", log.display(), body)).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn the_process_probe_passes_the_real_block_id_and_keeps_supported_null_apart_from_unavailable() {
+    let w = world();
+    let h = fake();
+    let (pane, real) = started(&h, &w, "tw-a-1");
+    let stub = proc_stub(&w, Some("{\"pane\": 55, \"child\": null, \"group\": null, \"foreground\": null}"));
+    unsafe { std::env::set_var("TERN_WINGMAN_TERN", &stub) }
+    let r = ops::answer(&h.link, "pane.foreground", &json!({ "pane_id": pane }));
+    unsafe { std::env::remove_var("TERN_WINGMAN_TERN") }
+    let r = r.unwrap();
+    assert!(r.at("foreground").is_null(), "a supported null foreground stays null: {r}");
+    let log = std::fs::read_to_string(w.base.join("tern-proc-argv.log")).unwrap();
+    assert!(log.contains(&format!("process {real} --json")), "{log}");
+    let stub = proc_stub(&w, Some("{\"pane\": 55, \"foreground\": {\"pid\": 123, \"name\": \"omp\", \"argv\": [\"omp\", \"--session-id\", \"s1\"]}}"));
+    unsafe { std::env::set_var("TERN_WINGMAN_TERN", &stub) }
+    let r = ops::answer(&h.link, "pane.foreground", &json!({ "pane_id": pane }));
+    unsafe { std::env::remove_var("TERN_WINGMAN_TERN") }
+    assert_eq!(r.unwrap().at("foreground").i("pid"), 123);
+    let stub = proc_stub(&w, None);
+    unsafe { std::env::set_var("TERN_WINGMAN_TERN", &stub) }
+    let r = ops::answer(&h.link, "pane.foreground", &json!({ "pane_id": pane }));
+    unsafe { std::env::remove_var("TERN_WINGMAN_TERN") }
+    assert_eq!(r.unwrap_err().code, "unsupported_op");
+}

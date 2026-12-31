@@ -96,6 +96,14 @@ local function request(id, op, p)
 			table.insert(out, { pane = tostring(pane.pane), cwd = pane.cwd, program = pane.program, title = pane.title, busy = pane.busy })
 		end
 		answer(id, true, { panes = tern.json.array(out) })
+	elseif op == "pane.host_list" then
+		-- Only the pane numbers this host has a running program in (an exited block is left out): presence can be
+		-- confirmed here with no window, absence cannot be called a closed tab.
+		local out = {}
+		for _, pane in tern.pane.list() do
+			table.insert(out, tostring(pane.pane))
+		end
+		answer(id, true, { panes = tern.json.array(out) })
 	elseif op == "pane.write" then
 		local pane = tonumber(p.pane)
 		if not pane then

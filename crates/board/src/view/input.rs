@@ -15,10 +15,28 @@ pub fn press(key: &Value) -> Option<Press> {
     // Tern's primary modifier arrives as `meta` from its scripted window (and a Cmd key), `ctrl` from a keyboard: the
     // board's chords are ctrl's either way.
     let held = |k: &str| key.b(k) || (k == "ctrl" && key.b("meta"));
-    if let Some(c) = key.s("text").chars().next().filter(|_| key.s("text").chars().count() == 1 && !held("ctrl") && !held("alt") && !held("meta")) { return Some(Press::char(c)); }
+    let text = key.s("text");
+    let single = text.chars().next().filter(|_| text.chars().count() == 1 && !held("ctrl") && !held("alt") && !held("meta"));
+    if let Some(c) = single {
+        if c != '\r' && c != '\n' && c != '\t' { return Some(Press::char(c)); }
+    }
     let mut chord: Vec<&str> = vec![];
     for (m, w) in [("ctrl", "ctrl"), ("alt", "alt"), ("shift", "shift")] { if held(m) { chord.push(w); } }
-    let named = match name { "escape" | "esc" => "escape", "page_up" => "pageUp", "page_down" => "pageDown", "space" => " ", n => n };
+    // Tern names Enter and Tab `enter`/`tab`, but a keypad key reports the character it stands for (`\r`, `\t`) or a
+    // keypad name; all of those are the same board keys.
+    let named = match single {
+        Some('\r' | '\n') => "enter",
+        Some('\t') => "tab",
+        _ => match name {
+            "escape" | "esc" => "escape",
+            "page_up" => "pageUp",
+            "page_down" => "pageDown",
+            "space" => " ",
+            "enter" | "return" | "KPEnter" | "kp_enter" | "numpad_enter" => "enter",
+            "tab" | "KPTab" | "kp_tab" | "numpad_tab" => "tab",
+            n => n,
+        },
+    };
     chord.push(named);
     Some(Press::chord(&chord.join("+")))
 }
@@ -99,5 +117,23 @@ mod tests {
     fn a_space_is_a_typed_character() {
         let space = json!({ "name": "space", "text": " ", "ctrl": false, "alt": false, "shift": false, "meta": false });
         assert_eq!(press(&space), Some(Press::char(' ')));
+    }
+    #[test]
+    fn keypad_enter_and_tab_are_the_same_named_keys() {
+        for e in [
+            json!({ "name": "\r", "text": "\r", "ctrl": false, "alt": false, "shift": false, "meta": false }),
+            json!({ "name": "KPEnter", "ctrl": false, "alt": false, "shift": false, "meta": false }),
+            json!({ "name": "enter", "text": "\n", "ctrl": false, "alt": false, "shift": false, "meta": false }),
+        ] {
+            assert_eq!(press(&e), Some(Press::chord("enter")), "{e}");
+        }
+        for e in [
+            json!({ "name": "\t", "text": "\t", "ctrl": false, "alt": false, "shift": false, "meta": false }),
+            json!({ "name": "KPTab", "ctrl": false, "alt": false, "shift": false, "meta": false }),
+        ] {
+            assert_eq!(press(&e), Some(Press::chord("tab")), "{e}");
+        }
+        let shift_enter = json!({ "name": "enter", "ctrl": false, "alt": false, "shift": true, "meta": false });
+        assert_eq!(press(&shift_enter), Some(Press::chord("shift+enter")));
     }
 }

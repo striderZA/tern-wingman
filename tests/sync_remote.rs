@@ -1,6 +1,7 @@
 //! Keeping tasks up to date with a remote's main: main moving there is noticed by the periodic fetch and the updated
-//! branch pushed; a fetch that fails is never a sync, and never fails finished work; with pull requests off, your
-//! local branch is the main. Under `merge.sync approve` a waiting task is only test-merged: no merge commit, no push.
+//! branch pushed; a fetch that fails is never a sync, and never fails finished work; with pull requests off, tasks
+//! from the remote's main land on it at origin, while `workspace.from here` or a repo with no origin lands locally.
+//! Under `merge.sync approve` a waiting task is only test-merged: no merge commit, no push.
 use crate::common;
 use common::*;
 use serde_json::json;
@@ -111,21 +112,24 @@ fn a_fetch_that_fails_is_not_a_sync_a_finished_turn_is_held_and_a_waiting_task_i
 }
 
 #[test]
-fn with_a_remote_but_pull_requests_off_tasks_land_in_your_local_branch_the_main_they_are_kept_up_to_date_with() {
+fn with_a_remote_but_pull_requests_off_tasks_land_at_the_remote_main_they_are_kept_up_to_date_with() {
     let w = world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never", "merge.pr": false }), ..Default::default() });
+    let main0 = git(&w.root, &["rev-parse", "origin/main"]);
+    let root0 = git(&w.root, &["rev-parse", "HEAD"]);
     let start = |title: &str, file: &str| { w.script(json!({ "worker": [{ "files": { "a.txt": file }, "commit": title, "note": format!("Did {title}.") }] })); let id = w.add(title); delegate(&id); assert_eq!(settle(&id).s("stage"), "approval"); id };
     let first = start("first", "first\n");
     let second = start("second", "second\n");
-    assert!(!task(&first).b("pr")); assert_eq!(task(&second).s("syncBranch"), "main");
+    assert!(!task(&first).b("pr")); assert!(task(&second).s("syncBranch").is_empty(), "the remote main is what it keeps up with, not the checkout's branch");
     w.script(json!({ "worker": [{ "note": null, "status": "working" }] })); // the agent of `second`, told about its conflict
     finish_line::approve(&first, None, false).unwrap();
     assert_eq!(settle(&first).s("stage"), "done");
-    let local = git(&w.root, &["rev-parse", "HEAD"]);
-    assert_ne!(local, git(&w.root, &["rev-parse", "origin/main"]), "landed here, not at the remote");
+    let landed = git(&w.root, &["rev-parse", "origin/main"]);
+    assert_ne!(landed, main0, "landed at the remote");
+    assert_eq!(git(&w.root, &["rev-parse", "HEAD"]), root0, "the human's checkout was not touched");
     housekeep(&w);
     let t = settle(&second);
     assert_eq!(t.s("stage"), "working"); assert_eq!(t.at("failure").s("title"), "Merge conflict with main");
-    assert!(last_prompt(&w, &second).contains(&format!("Target commit: {local} (main)")), "{}", last_prompt(&w, &second));
+    assert!(last_prompt(&w, &second).contains(&format!("Target commit: {landed} (origin/main)")), "{}", last_prompt(&w, &second));
     assert!(finish_line::approve(&second, None, false).unwrap_err().msg.contains("not waiting for an approval"));
 }
 

@@ -32,7 +32,10 @@ impl Tern {
     pub fn panes(&self, workspace: Option<&str>) -> TernRes<Vec<Value>> { Ok(self.op("pane.list", json!({ "workspace_id": workspace }))?.arr("panes").to_vec()) }
     pub fn pane_get(&self, id: &str) -> Option<Value> { self.op("pane.get", json!({ "pane_id": id })).ok().map(|r| r.at("pane").clone()).filter(|v| !v.is_null()) }
     /// Whether Tern's own pane list still holds the board's pane. None: Tern could not be asked (unknown evidence).
-    pub fn pane_listed(&self, id: &str) -> Option<bool> { self.op("pane.listed", json!({ "pane_id": id })).ok()?.at("listed").as_bool() }
+    pub fn pane_listed(&self, id: &str) -> Option<bool> { self.pane_listed_res(id).ok().flatten() }
+    /// The pane-listing probe with its answer kept apart from an unanswered call: `Ok(None)` is unknown, `Err` is Tern
+    /// not answering (or not reachable), never a missing pane.
+    pub fn pane_listed_res(&self, id: &str) -> TernRes<Option<bool>> { Ok(self.op("pane.listed", json!({ "pane_id": id }))?.at("listed").as_bool()) }
     /// What Tern's window says of the pane now: listed, exited, kind, program, busy, at_prompt and the agents on it.
     pub fn pane_inspect(&self, id: &str) -> TernRes<Value> { self.op("pane.inspect", json!({ "pane_id": id })) }
     pub fn pane_split(&self, id: &str, cwd: &str, direction: &str, env: &[(String, String)]) -> TernRes<Value> { self.op("pane.split", json!({ "pane_id": id, "cwd": cwd, "direction": direction, "env": env_obj(env) })) }
@@ -44,6 +47,10 @@ impl Tern {
     pub fn pane_text(&self, id: &str, text: &str) -> TernRes<Value> { self.op("pane.send_text", json!({ "pane_id": id, "text": text })) }
     pub fn pane_read(&self, id: &str, source: &str, lines: Option<i64>) -> TernRes<String> { Ok(self.op("pane.read", json!({ "pane_id": id, "source": source, "lines": lines }))?.t("text")) }
     pub fn process_info(&self, id: &str) -> Option<Value> { self.op("pane.process", json!({ "pane_id": id })).ok() }
+    /// What Tern's public process list says runs in the pane: `Ok(Some(foreground))` when a program is there,
+    /// `Ok(None)` when Tern supports the probe and answered with `foreground: null` (nothing is running there), and
+    /// `Err` when the probe is unavailable or did not answer. A foreground process alone is not evidence a turn started.
+    pub fn foreground(&self, id: &str) -> TernRes<Option<Value>> { let r = self.op("pane.foreground", json!({ "pane_id": id }))?; Ok(r.at("foreground").as_object().map(|o| Value::Object(o.clone()))) }
     pub fn shell_pid(&self, id: &str) -> Option<i64> { self.process_info(id).and_then(|i| i.at("shell_pid").as_i64()).filter(|p| *p > 1) }
     pub fn pane_childless(&self, id: &str, agent: &str) -> bool { self.op("pane.children", json!({ "pane_id": id, "agent": agent })).ok().is_some_and(|r| r.arr("children").is_empty()) }
     /// Ends the agent in a pane and waits up to `wait_ms`: whether it is gone.
@@ -60,7 +67,10 @@ impl Tern {
     /// The board gave up on an agent it tried to start: forget its record and close the failed pane, keeping the board's
     /// pane and workspace for the next start.
     pub fn agent_abandon(&self, pane: &str) -> TernRes<Value> { self.op("agent.abandon", json!({ "pane_id": pane })) }
-    pub fn agent_keys(&self, target: &str, keys: &[&str]) -> TernRes<Value> { self.op("agent.keys", json!({ "target": target, "keys": keys })) }
+    pub fn agent_keys(&self, target: &str, keys: &[&str]) -> TernRes<Value> {
+        let normalized: Vec<&str> = keys.iter().map(|k| canonical_key(k)).collect();
+        self.op("agent.keys", json!({ "target": target, "keys": normalized }))
+    }
     pub fn agent_prompt(&self, target: &str, text: &str) -> TernRes<Value> { self.op("agent.prompt", json!({ "target": target, "text": text })) }
     pub fn agent_focus(&self, target: &str) -> TernRes<Value> { self.op("agent.focus", json!({ "target": target })) }
     pub fn pane_run(&self, id: &str, command: &str) -> TernRes<Value> { self.op("pane.run", json!({ "pane_id": id, "command": command })) }
@@ -75,7 +85,51 @@ impl Tern {
     pub fn pane_result(&self, id: &str) -> TernRes<Value> { self.op("pane.get", json!({ "pane_id": id })).map(|r| r.at("pane").clone()) }
 }
 
+/// One spelling for the key names callers use. Tern's block events name Enter/Tab lowercase (`enter`, `tab`), keypad
+/// events may name them by their key or character (`KPEnter`, `\r`, `KPTab`, `\t`), and the Tern CLI's `send keys`
+/// accepts `Enter`, `Return`, `Tab`, `Escape`, `Space` but not the keypad names. Canonical names are what our own
+/// `agent.keys` op maps to raw terminal input (`enter`, `tab`, `esc`, `ctrl+c`, `space`).
+pub fn canonical_key(key: &str) -> &str {
+    match key.to_ascii_lowercase().as_str() {
+        "enter" | "return" | "kpenter" | "kp_enter" | "numpadenter" | "numpad_enter" | "\r" | "\n" => "enter",
+        "tab" | "kptab" | "kp_tab" | "numpad_tab" | "\t" => "tab",
+        "esc" | "escape" => "esc",
+        "space" | " " => "space",
+        "ctrl+c" | "ctrl-c" | "c-c" => "ctrl+c",
+        _ => key,
+    }
+}
+
+/// Whether Tern's process description is the intended agent program (and session, when named). This says the program
+/// runs there; it never by itself proves that a brief was submitted or a turn started.
+pub fn is_agent_process(fg: &Value, kind: &str, session: &str) -> bool {
+    fn base(s: &str) -> &str { std::path::Path::new(s).file_name().and_then(|x| x.to_str()).unwrap_or(s) }
+    let want = crate::agents::kinds::program(kind);
+    let argv: Vec<&str> = fg.arr("argv").iter().filter_map(|v| v.as_str()).collect();
+    let prog = fg.s("name") == want
+        || argv.first().is_some_and(|a| base(a) == want)
+        || argv.iter().any(|a| a.split_whitespace().next().is_some_and(|w| base(w) == want));
+    let sess = session.is_empty() || argv.iter().any(|a| *a == session || a.contains(session));
+    prog && sess
+}
+
 fn env_obj(env: &[(String, String)]) -> Value { Value::Object(env.iter().map(|(k, v)| (k.clone(), json!(v))).collect()) }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn key_names_from_tern_surfaces_share_one_canonical_spelling() {
+        assert_eq!(canonical_key("Enter"), "enter");
+        assert_eq!(canonical_key("KPEnter"), "enter");
+        assert_eq!(canonical_key("KPTab"), "tab");
+        assert_eq!(canonical_key("Return"), "enter");
+        assert_eq!(canonical_key("Escape"), "esc");
+        assert_eq!(canonical_key("Space"), "space");
+        assert_eq!(canonical_key("\r"), "enter");
+        assert_eq!(canonical_key("\t"), "tab");
+        assert_eq!(canonical_key("ctrl+C"), "ctrl+c");
+    }
+}
 
 trait IntoOpt { fn into_opt(self) -> Option<Value>; }
 impl IntoOpt for Value { fn into_opt(self) -> Option<Value> { if self.is_null() { None } else { Some(self) } } }

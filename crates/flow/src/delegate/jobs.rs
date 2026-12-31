@@ -80,9 +80,14 @@ fn delegate_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
     if plan::open(&t) && plan::wanted(&t).is_empty() { return plan::build::start_build_by(id, g, "nobody"); }
     // The step goes on: its worktree read-only again, where a stop made it writable.
     if plan::open(&t) && !t.at("plan").b("locked") { plan::lock::set_locked(id, true); t = g.check()?; }
-    // 1. A place to work, unless the task still has a live pane from an earlier run.
-    let live_pane = if t.at("link").b("pane") { api.pane_get(t.at("link").s("pane")) } else { None };
-    if live_pane.is_some() && api.agent_get(t.at("link").s("pane"))?.is_some() { // delegate again on a task whose agent is still there: just continue it
+    // 1. A place to work, unless the task still has a live pane from an earlier run. A saved link is checked against
+    // Tern first: a confirmed closed tab is forgotten and cleared so a real replacement is made; an unanswered Tern is
+    // never taken for a live agent or a missing pane.
+    let saved = super::saved::saved_id(&t);
+    let checked = super::saved::check(&api, &saved)?;
+    if checked.stale { t = super::saved::clear(g, &saved)?; }
+    let live_pane = checked.pane;
+    if live_pane.as_ref().is_some_and(|p| p.at("exited").is_null()) && api.agent_get(t.at("link").s("pane"))?.is_some() { // delegate again on a task whose agent is still there: just continue it
         t = g.set(|t| { let _ = r::starts_as(t); })?;
         let turned = turned_words(&t);
         t = g.set(|t| { t.put("stage", "working"); t.put("armedAt", now()); t.put("turnOpen", true); t.put("turnBy", "start"); t.del("researchTurned"); t.del("chatTurned"); })?;
@@ -204,7 +209,10 @@ pub fn restart_job(id: &str) {
 fn restart_steps(id: &str, g: &mut Guard, mut t: Task) -> Res<()> {
     let api = flow::task::h(&t);
     let root = folder_of(t.s("id"));
-    let mut pane = if t.at("link").b("pane") { api.pane_get(t.at("link").s("pane")) } else { None };
+    let saved = super::saved::saved_id(&t);
+    let checked = super::saved::check(&api, &saved)?;
+    if checked.stale { t = super::saved::clear(g, &saved)?; }
+    let mut pane = checked.pane;
     // Its box may still hold the text it never started on: the program is ended, and started again in the same pane.
     if t.b("unsent") && pane.is_some() && api.agent_get(t.at("link").s("pane"))?.is_some() && !api.pane_quit(t.at("link").s("pane"), 6000) {
         crate::fail!("The agent's program could not be ended to start it again. Go into the agent and press enter, or close its terminal and retry.");
@@ -244,7 +252,10 @@ pub fn reopen(id: &str, restart: bool) -> Res<(Value, bool, Task)> {
     let mut t = find(id)?;
     crate::flow::task::assert_agent(&t)?;
     let api = flow::task::h(&t);
-    let pane = match api.pane_get(t.at("link").s("pane")) {
+    let saved = super::saved::saved_id(&t);
+    let checked = super::saved::check(&api, &saved)?;
+    if checked.stale { super::saved::clear_wait(t.s("id"), &saved)?; t = get(t.s("id")).unwrap_or(t); }
+    let pane = match checked.pane {
         Some(p) => p,
         None => {
             if !exists(t.s("worktree")) { crate::fail!("Its terminal is gone. Reply or delegate again to start its agent."); }

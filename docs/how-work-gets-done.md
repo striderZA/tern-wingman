@@ -36,6 +36,8 @@ A conflict, failed check or failed review is sent to the agent as it is; when th
 
 Passing work waits as `ready to approve`. `Ctrl+L` (or `approve <id>`) merges it, at the commit that was reviewed, by `merge.method` (default `squash`). A failed review or failed GitHub check is not merged by a plain yes; `approve <id> --anyway` does. With `merge.by itself` the board merges as soon as review and checks pass and nothing conflicts.
 
+With `merge.pr` off and an `origin`, a task started from the remote's main (the default `workspace.from main`) is pushed to that branch, and the board reports done only after the landed commit is verified on it. `workspace.from here` or a repo with no `origin` merges into your local checkout instead. If the push fails or the commit is not on the remote branch, the task stays waiting with what happened; approving again retries without merging twice.
+
 Afterwards a done task's worktree and branch are removed (`workspace.cleanup`, default on); unsaved or unmerged work stays on disk. `tern-wingman sweep --dry` says what leftovers can go.
 
 ## What is verified

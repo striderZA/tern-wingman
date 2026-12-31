@@ -107,8 +107,27 @@ pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool>
 /// One look at a prompt typed a while ago, for a sender that keeps the mark itself (the reviewer, the Coordinator):
 /// "took" | "unknown" | "wait" | "pressed" | "lost".
 pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
+    look_with(api, pane, mark, said, TRIES, false)
+}
+/// The same when Tern's process list confirms the intended program is still running: one extra bounded enter retry,
+/// never retyping the text. A foreground process is not proof the turn started; proof still comes from the conversation
+/// or the agent's state, and "lost" at this limit means the program runs but has not taken its brief.
+pub fn look_alive(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
+    look_with(api, pane, mark, said, TRIES + 1, true)
+}
+fn look_with(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>, limit: i64, live: bool) -> &'static str {
     let Ok(a) = api.agent_get(pane) else { return "wait" };
     if mark.b("busy") { if let Some(a) = &a { *mark = rest(mark, a); return "wait"; } }
+    if a.is_none() {
+        if !live { return "unknown"; }
+        if said.and_then(|f| f()) == Some(true) { return "took"; }
+        let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
+        if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
+        if mark.i("tries") >= limit { return "lost"; }
+        if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
+        let _ = api.agent_keys(pane, &["enter"]);
+        return "pressed";
+    }
     // Counters that moved alone are no proof: the conversation is read first (below) before they are believed.
     match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) => return "took", None => return "unknown", _ => {} }
     if a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
@@ -116,7 +135,7 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
     if took(mark, a.as_ref(), proof) == Some(true) { return "took"; }
-    if mark.i("tries") >= TRIES { return "lost"; }
+    if mark.i("tries") >= limit { return "lost"; }
     if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
     let _ = api.agent_keys(pane, &["enter"]);
     "pressed"
