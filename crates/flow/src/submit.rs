@@ -75,6 +75,7 @@ pub fn shown(kind: &str, file: Option<&Path>, session: &str, cwd: &Path, mark: &
     let since = if mark.b("typedAt") { mark.i("typedAt") } else { mark.i("at") };
     said_to(kind, file, session, cwd, text, since)
 }
+fn live_expired(mark: &Value) -> bool { mark.i("at") > 0 && now() - mark.i("at") >= ms("TERN_WINGMAN_SUBMIT_MAX_MS", 600_000) }
 /// The same for a task's agent, with the session found when the task has none yet.
 fn said_of(t: &Task, m: &Value) -> Option<bool> {
     let session = if t.b("session") { t.t("session") } else { crate::agents::adapter::find_session(t.s("agent"), &cwd_of(t), t.i("startedAgentAt"), &crate::delegate::task_line(t)).unwrap_or_default() };
@@ -113,8 +114,8 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     look_with(api, pane, mark, said, TRIES, false)
 }
 /// The same when Tern's process list confirms the intended program is still running: it keeps retrying enter (capped
-/// backoff, never retyping text) for as long as the process is alive; the review timeout or process death ends it.
-/// A foreground process is not proof the turn started: proof still comes from the conversation or the agent's state.
+/// backoff, never retyping text) until the brief is taken, the process dies, or a total cap (10 min; review.timeout may
+/// end sooner) is reached. A foreground process is not proof the turn started: the conversation or agent state must prove it.
 pub fn look_alive(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
     look_with(api, pane, mark, said, i64::MAX / 2, true)
 }
@@ -126,7 +127,7 @@ fn look_with(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() ->
         if said.and_then(|f| f()) == Some(true) { return "took"; }
         let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
         if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
-        if mark.i("tries") >= limit { return "lost"; }
+        if mark.i("tries") >= limit || live_expired(mark) { return "lost"; }
         if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
         let _ = api.agent_keys(pane, &["enter"]);
         return "pressed";
@@ -138,7 +139,7 @@ fn look_with(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() ->
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
     if took(mark, a.as_ref(), proof) == Some(true) { return "took"; }
-    if mark.i("tries") >= limit { return "lost"; }
+    if mark.i("tries") >= limit || live && live_expired(mark) { return "lost"; }
     if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
     let _ = api.agent_keys(pane, &["enter"]);
     "pressed"

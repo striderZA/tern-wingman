@@ -72,6 +72,27 @@ fn a_foreground_omp_without_brief_evidence_is_not_taken_as_started_and_times_out
 }
 
 #[test]
+fn live_retries_have_a_total_cap_even_with_no_review_timeout() {
+    let w = review_world();
+    fast();
+    unsafe { std::env::set_var("TERN_WINGMAN_SUBMIT_MAX_MS", "80") }
+    w.script(json!({ "worker": [work()], "reviewer": [{ "status": "working" }] }));
+    let fake = w.peer.clone();
+    let f2 = fake.clone();
+    let _h = common::peer::looked(&fake, Some(Box::new(move |op, req| {
+        if op == "agent.start" && req.s("name").ends_with("-r") {
+            let mut s = f2.st.borrow_mut();
+            s["swallow"] = json!(1); s["deaf"] = json!(99); s["foregroundAgent"] = json!(true);
+        }
+    })), None);
+    let id = w.add("Capped");
+    delegate(&id);
+    let t = settle(&id);
+    assert_eq!(t.s("stage"), "failed", "{}", t.at("failure"));
+    assert!(t.at("failure").s("detail").contains("the reviewer runs but has not taken its brief"), "{}", t.at("failure"));
+    assert_eq!((start_reviewer(&w), prompt_calls(&w)), (1, 2), "no duplicate reviewer and no retyped brief");
+}
+#[test]
 fn a_slow_live_reviewer_keeps_getting_enters_until_it_takes_the_brief() {
     let w = review_world();
     fast();

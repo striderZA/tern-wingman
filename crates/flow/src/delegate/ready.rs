@@ -47,7 +47,7 @@ fn probe_foreground(api: &Tern, l: &Launch) -> Foreground {
 }
 fn is_shell(what: &str) -> bool {
     let f = what.rsplit(['/', '\\']).next().unwrap_or(what);
-    let f = if f.len() > 4 && f[f.len() - 4..].eq_ignore_ascii_case(".exe") { &f[..f.len() - 4] } else { f };
+    let f = if f.len() > 4 && f.get(f.len() - 4..).is_some_and(|s| s.eq_ignore_ascii_case(".exe")) { &f[..f.len() - 4] } else { f };
     matches!(f.to_ascii_lowercase().as_str(), "sh" | "bash" | "zsh" | "fish" | "pwsh" | "powershell" | "cmd")
 }
 

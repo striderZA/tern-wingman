@@ -46,7 +46,7 @@ pub fn window_working(api: &Tern, pane: &str, session: &str) -> bool {
         let state = row.s("state");
         let live = !state.is_empty() && state != "exited";
         let mine = session.is_empty() || row.s("omp_session_file").ends_with(&format!("_{session}.jsonl"));
-        live && mine && matches!(state, "working" | "blocked")
+        live && mine && state == "working"
     })
 }
 pub fn lost_error(live: Live) -> String {

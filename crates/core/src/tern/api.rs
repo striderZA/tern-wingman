@@ -105,7 +105,7 @@ pub fn canonical_key(key: &str) -> &str {
 pub fn is_agent_process(fg: &Value, kind: &str, session: &str) -> bool {
     fn base(s: &str) -> &str {
         let f = std::path::Path::new(s).file_name().and_then(|x| x.to_str()).unwrap_or(s);
-        if f.len() > 4 && f[f.len() - 4..].eq_ignore_ascii_case(".exe") { &f[..f.len() - 4] } else { f }
+        if f.len() > 4 && f.get(f.len() - 4..).is_some_and(|s| s.eq_ignore_ascii_case(".exe")) { &f[..f.len() - 4] } else { f }
     }
     fn same(s: &str, want: &str) -> bool { s.eq_ignore_ascii_case(want) }
     let want = crate::agents::kinds::program(kind);
