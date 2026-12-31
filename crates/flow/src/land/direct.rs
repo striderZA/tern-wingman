@@ -49,7 +49,19 @@ pub fn land(id: &str, g: &mut Guard, t: &Task, tree: &str, b: &str, how: &str) -
     // A plain push: git itself refuses it when the branch moved at origin since it was fetched.
     let most = match ms(&setting_text("merge.pushTimeout", Some(t))) { 0 => u64::MAX, l => l as u64 };
     let said = match git_slow(tp, &["push", "origin", &format!("{new}:refs/heads/{b}")], most) {
-        Ok(_) => return landed(id, g, t, &format!("Merged into {b} at origin."), &head, &new),
+        Ok(_) => {
+            // git's exit says the push was accepted, not that the expected commit is on the branch now (a server hook
+            // may move it back, or someone may push on top). Fetch the branch and require the landed commit to be an
+            // ancestor of it; a later commit on top still contains the work, a reset away does not.
+            let fetched = git_out(tp, &["fetch", "origin", &format!("+refs/heads/{b}:refs/remotes/origin/{b}")]);
+            let at = match fetched.and_then(|_| at_origin(tp, b)) {
+                Ok(s) => s,
+                Err(e) => return fail(g, &format!("Could not verify the push to {b} at origin"), &format!("Branch at origin: {b}\nExpected commit: {new}\nReviewed: {head}\n\nThe push was accepted, but its landing could not be confirmed at origin:\n{}\n\nApproving again rechecks the branch and does not merge twice.", e.msg), "Make sure origin can be reached without a password (git fetch origin), then approve again.", Fail { agent_can_fix: false, ..Default::default() }),
+            };
+            if holds(tp, &new, &at) { return landed(id, g, t, &format!("Merged into {b} at origin."), &head, &new); }
+            let what = if at.is_empty() { "the branch is not there".to_string() } else { at };
+            return fail(g, &format!("The push to {b} was accepted but did not land at origin"), &format!("Branch at origin: {b}\nExpected commit: {new}\nWhat origin has: {what}\nReviewed: {head}\n\nThe push was accepted, but origin does not contain the expected commit. Approving again rechecks the branch and does not merge twice."), "Check what holds that branch at origin (a hook or a push of your own), then approve again.", Fail { agent_can_fix: false, ..Default::default() });
+        }
         Err(e) if e.msg.contains(TIMED_OUT) => format!("{} (merge.pushTimeout): a slow pre-push hook? Raise it with tern-wingman set merge.pushTimeout 10m --repo {}", e.msg, t.s("repo")),
         Err(e) => e.msg,
     };

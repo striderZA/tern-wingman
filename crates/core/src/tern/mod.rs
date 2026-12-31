@@ -11,6 +11,7 @@ pub mod launch;
 pub mod launched;
 pub mod link;
 pub mod ops;
+pub mod probe;
 pub mod procs;
 pub mod reg;
 pub mod relay;

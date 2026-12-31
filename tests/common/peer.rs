@@ -194,6 +194,7 @@ impl Peer for FakePeer {
                 Ok(json!({ "agent": found.unwrap_or(Value::Null) }))
             }
             "pane.inspect" => {
+                if st.b("noWindow") { return Err(err("no_window", "no window has spoken to this plugin yet")); }
                 if st.b("probeFails") { return Err(err("timeout", "the Tern window did not answer")); }
                 // `probeFailsAfter`: this many looks succeed, then the window stops answering.
                 if !st.at("probeFailsAfter").is_null() {
@@ -202,6 +203,21 @@ impl Peer for FakePeer {
                 }
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))); };
                 Ok(probe::pane_probe(&mut st, i))
+            }
+            "pane.foreground" => {
+                if st.b("foregroundFails") { return Err(err("unsupported_op", "this Tern has no process probe")); }
+                let Some(i) = FakePeer::pane_index(&st, &pid) else { return Err(err("pane_not_found", format!("pane {pid} not found"))) };
+                let fg = if st.b("foregroundAgent") && st.arr("panes")[i].at("agent").is_object() {
+                    let a = st.arr("panes")[i].at("agent");
+                    if st.b("foregroundWindows") {
+                        json!({ "pid": a.i("pid"), "name": format!("{}.exe", a.t("kind")), "argv": [], "cwd": st.arr("panes")[i].t("cwd") })
+                    } else {
+                        json!({ "pid": a.i("pid"), "name": a.t("kind"), "argv": a.at("args"), "cwd": st.arr("panes")[i].t("cwd") })
+                    }
+                } else {
+                    st.arr("panes")[i].at("foreground").clone()
+                };
+                Ok(json!({ "foreground": fg }))
             }
             "agent.abandon" => {
                 let Some(i) = FakePeer::pane_index(&st, &pid) else { return Ok(json!({ "ok": true })); };

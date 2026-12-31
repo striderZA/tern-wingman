@@ -6,6 +6,7 @@ pub mod from;
 pub mod jobs;
 pub mod launch;
 pub mod ready;
+pub mod saved;
 pub mod rules;
 pub mod superpowers;
 pub mod worktree;

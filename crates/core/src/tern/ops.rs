@@ -6,20 +6,22 @@
 use super::cli::{err, TernRes};
 use super::fallback;
 use super::link::Link;
+use super::probe::{foreground_of, host_listed};
+pub use super::probe::prune_unlisted;
 use super::reg::Reg;
 use crate::clock::now;
 use crate::json::*;
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
-static GUARD: Mutex<()> = Mutex::new(());
+pub(super) static GUARD: Mutex<()> = Mutex::new(());
 /// A tab asks a window, which can take a moment longer than a host call.
 pub(super) fn layout_ms() -> u64 { std::env::var("TERN_WINGMAN_LAYOUT_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(8000) }
 /// When this serve process started. After a Tern restart or plugin reload the window restores panes in its own time
 /// (WNG-70 measured about 8 s), so a pane it does not list yet is unknown, not closed, during this grace.
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 /// How long after serve starts a missing pane is unknown rather than closed (tests set TERN_WINGMAN_PANE_GRACE_MS).
-fn pane_grace_ms() -> u64 { std::env::var("TERN_WINGMAN_PANE_GRACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(15_000) }
+pub fn pane_grace_ms() -> u64 { std::env::var("TERN_WINGMAN_PANE_GRACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(15_000) }
 /// Starts the restore grace now: called when this process becomes `serve`, so the grace is measured from its start
 /// and not from the first pane question it happens to be asked.
 pub fn mark_serve_start() { LazyLock::force(&STARTED); }
@@ -114,13 +116,26 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
             let real = p.s("real").to_string();
             if real.is_empty() { return Ok(json!({ "listed": Value::Null })); } // not open yet: nothing to ask
             if STARTED.elapsed().as_millis() < pane_grace_ms() as u128 { return Ok(json!({ "listed": Value::Null })); }
-            let r = link.request_for("layout.listed", &json!({ "pane": real }), layout_ms())?;
-            Ok(json!({ "listed": r.t("pane") == real }))
+            match link.request_for("layout.listed", &json!({ "pane": real }), layout_ms()) {
+                Ok(r) => Ok(json!({ "listed": r.t("pane") == real })),
+                // With no window, the host's own pane list can confirm a pane is there; leaving it out means only
+                // that it is not a running program there (an exited block is left out too), never "closed".
+                Err(e) if e.code == "no_window" => Ok(json!({ "listed": host_listed(link, &real)? })),
+                Err(e) => Err(e),
+            }
         }
         // The board forgets a pane Tern positively no longer lists: nothing can be resumed in it. An unknown pane is a no-op.
         "pane.forget" => { reg.drop_pane(pid); Ok(json!({ "ok": true })) }
         // What the window sees of the pane now: listed/exited, kind/program/busy/at_prompt, and its live agent rows.
         "pane.inspect" => super::spawn::pane(link, reg, pid),
+        // What Tern's public process list says runs in the block now: a foreground object, or a supported null when
+        // nothing runs; an unavailable probe is an error, never null.
+        "pane.foreground" => {
+            let p = pane_of(reg, pid)?;
+            let real = p.s("real").to_string();
+            if real.is_empty() { return Ok(json!({ "foreground": Value::Null })); }
+            foreground_of(link, &real)
+        }
         "pane.split" => {
             let p = pane_of(reg, pid)?;
             let id = reg.new_pane(p.s("workspace_id"), req.s("cwd"), p.s("label"), req.at("env"));
@@ -160,7 +175,17 @@ fn run(link: &Link, reg: &mut Reg, op: &str, req: &Value) -> TernRes<Value> {
             let target = req.s("target");
             let Some(p) = agent_pane(reg, target) else { return Err(err("agent_not_found", format!("agent {target} not found"))) };
             let mut typed = String::new();
-            for k in req.arr("keys") { typed.push_str(match k.as_str().unwrap_or("") { "esc" | "escape" => "\x1b", "enter" => "\r", "ctrl+c" => "\x03", other => return Err(err("unsupported_key", format!("the board cannot send the key {other} to Tern"))) }); }
+            for k in req.arr("keys") {
+                let raw = k.as_str().unwrap_or("");
+                typed.push_str(match raw {
+                    "esc" | "escape" | "Escape" => "\x1b",
+                    "enter" | "return" | "Enter" | "Return" | "KPEnter" | "kp_enter" | "numpad_enter" => "\r",
+                    "tab" | "Tab" | "KPTab" | "kp_tab" | "numpad_tab" => "\t",
+                    "space" | "Space" => " ",
+                    "ctrl+c" | "Ctrl+C" | "ctrl-c" => "\x03",
+                    other => return Err(err("unsupported_key", format!("the board cannot send the key {other} to Tern"))),
+                });
+            }
             write(link, &real_of(&p)?, &typed, false)
         }
         "pane.env" => {

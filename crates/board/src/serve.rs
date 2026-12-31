@@ -159,6 +159,8 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
     let renames = spawn_renamer(link.clone(), marks.clone());
     // When the window half last beat: Tern's live states are shown only while one is there to hear them.
     let mut window_heard: Option<Instant> = None;
+    let prune_at = Instant::now() + Duration::from_millis(ops::pane_grace_ms());
+    let mut pruned = false;
     let code = 'run: loop {
         let Ok(m) = rx.recv_timeout(Duration::from_secs(60)).or_else(|e| if e == RecvTimeoutError::Timeout { Ok(Msg::Tick) } else { Err(e) }) else { break 0 };
         // What changed the tasks or the boards: the repo sidebar is sent again then, when its data moved.
@@ -170,7 +172,14 @@ fn looping(link: &Arc<Link>, tx: &Sender<Msg>, rx: &Receiver<Msg>, o: &Opts) -> 
         match m {
             Msg::Eof => break 0,
             Msg::Bad(e) => eprintln!("tern-wingman serve: a bad line from the plugin: {e}"),
-            Msg::Tick => { ops::apply_relinks(); for (p, b) in &boards { read(p, b, tx); todo.push((p.clone(), vec![Event::Tick(tw_core::clock::now())], vec![])); } }
+            Msg::Tick => {
+                if !pruned && window_heard.is_some() && boards.is_empty() && Instant::now() >= prune_at {
+                    pruned = true;
+                    let l = link.clone();
+                    std::thread::spawn(move || { let _ = ops::prune_unlisted(&l); });
+                }
+                ops::apply_relinks(); for (p, b) in &boards { read(p, b, tx); todo.push((p.clone(), vec![Event::Tick(tw_core::clock::now())], vec![])); }
+            }
             Msg::Done(p, d) => todo.push((p, vec![Event::Done(d)], vec![])),
             Msg::Loaded(p, d) => todo.push((p, vec![Event::Loaded(d)], vec![])),
             Msg::In(In::Open { cwd, cols, pane, from, .. }) => {

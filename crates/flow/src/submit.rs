@@ -21,8 +21,11 @@ use std::sync::{LazyLock, Mutex};
 fn ms(name: &str, d: i64) -> i64 { std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
 /// How often enter is pressed again.
 pub const TRIES: i64 = 3;
-/// How long the agent gets to start before enter is pressed again: 5 seconds, then twice as long each time.
-fn wait_ms(m: Option<&Value>) -> i64 { ms("TERN_WINGMAN_SUBMIT_MS", 5000) * 2_i64.pow(m.map(|m| m.i("tries")).unwrap_or(0).clamp(0, 10) as u32) }
+/// How long the agent gets to start before enter is pressed again: 5 seconds, then twice as long each time, capped at
+/// a minute so a live but slow program keeps getting an enter until it takes the brief.
+fn wait_ms(m: Option<&Value>) -> i64 {
+    (ms("TERN_WINGMAN_SUBMIT_MS", 5000) * 2_i64.pow(m.map(|m| m.i("tries")).unwrap_or(0).clamp(0, 4) as u32)).min(60_000)
+}
 fn step_ms() -> i64 { ms("TERN_WINGMAN_READY_STEP_MS", 400) }
 const QUIET_MAX: i64 = 4000;
 
@@ -72,6 +75,7 @@ pub fn shown(kind: &str, file: Option<&Path>, session: &str, cwd: &Path, mark: &
     let since = if mark.b("typedAt") { mark.i("typedAt") } else { mark.i("at") };
     said_to(kind, file, session, cwd, text, since)
 }
+fn live_expired(mark: &Value) -> bool { mark.i("at") > 0 && now() - mark.i("at") >= ms("TERN_WINGMAN_SUBMIT_MAX_MS", 600_000) }
 /// The same for a task's agent, with the session found when the task has none yet.
 fn said_of(t: &Task, m: &Value) -> Option<bool> {
     let session = if t.b("session") { t.t("session") } else { crate::agents::adapter::find_session(t.s("agent"), &cwd_of(t), t.i("startedAgentAt"), &crate::delegate::task_line(t)).unwrap_or_default() };
@@ -107,8 +111,27 @@ pub fn took(mark: &Value, a: Option<&Value>, said: Option<bool>) -> Option<bool>
 /// One look at a prompt typed a while ago, for a sender that keeps the mark itself (the reviewer, the Coordinator):
 /// "took" | "unknown" | "wait" | "pressed" | "lost".
 pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
+    look_with(api, pane, mark, said, TRIES, false)
+}
+/// The same when Tern's process list confirms the intended program is still running: it keeps retrying enter (capped
+/// backoff, never retyping text) until the brief is taken, the process dies, or a total cap (10 min; review.timeout may
+/// end sooner) is reached. A foreground process is not proof the turn started: the conversation or agent state must prove it.
+pub fn look_alive(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>) -> &'static str {
+    look_with(api, pane, mark, said, i64::MAX / 2, true)
+}
+fn look_with(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> Option<bool>>, limit: i64, live: bool) -> &'static str {
     let Ok(a) = api.agent_get(pane) else { return "wait" };
     if mark.b("busy") { if let Some(a) = &a { *mark = rest(mark, a); return "wait"; } }
+    if a.is_none() {
+        if !live { return "unknown"; }
+        if said.and_then(|f| f()) == Some(true) { return "took"; }
+        let pressed = if mark.b("pressedAt") { mark.i("pressedAt") } else { mark.i("at") };
+        if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
+        if mark.i("tries") >= limit || live_expired(mark) { return "lost"; }
+        if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
+        let _ = api.agent_keys(pane, &["enter"]);
+        return "pressed";
+    }
     // Counters that moved alone are no proof: the conversation is read first (below) before they are believed.
     match took(mark, a.as_ref(), None) { Some(true) if !a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) => return "took", None => return "unknown", _ => {} }
     if a.as_ref().is_some_and(|a| unconfirmed::counters_only(mark, a)) && said.and_then(|f| f()) == Some(true) { return "took"; }
@@ -116,7 +139,7 @@ pub fn look(api: &Tern, pane: &str, mark: &mut Value, said: Option<&dyn Fn() -> 
     if now() - pressed < wait_ms(Some(mark)) { return "wait"; }
     let proof = said.and_then(|f| f());
     if took(mark, a.as_ref(), proof) == Some(true) { return "took"; }
-    if mark.i("tries") >= TRIES { return "lost"; }
+    if mark.i("tries") >= limit || live && live_expired(mark) { return "lost"; }
     if let Some(m) = mark.as_object_mut() { let n = m.i("tries") + 1; m.put("tries", n); m.put("pressedAt", now()); }
     let _ = api.agent_keys(pane, &["enter"]);
     "pressed"

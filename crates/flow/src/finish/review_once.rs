@@ -5,6 +5,7 @@
 use super::review::{close_reviewer, Cut, Reviewed};
 use super::review_brief::{review_brief, Brief};
 use super::review_exit::{self, Seen};
+use super::review_process::{lost_error, Watch};
 use super::review_screen::last_screen;
 use super::shared::{ms, review_until, timed_out};
 use crate::agents::{adapter, installed, start, start_failed};
@@ -120,6 +121,7 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
         let mut resumed = false; // the one guarded resume after a confirmed reviewer crash (WNG-64 P3)
         let mut tries_since = started_at; // events before a crash resume belong to the reviewed try before it
         let vread = review_exit::Verdict { file: &verdict_file, head: &head, earlier: earlier.as_deref(), used: &used };
+        let mut proc_cache = Watch::new();
         // The reviewer ended its turn with no verdict. Its saved conversation says why.
         let mut no_verdict = |ev: Option<&Value>, or: &str| -> String {
             let mut w = why_stopped(&get(id).unwrap_or(t.clone()), "reviewer", ev);
@@ -152,7 +154,13 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
                 error = no_verdict(Some(r), ""); ended = true; break;
             }
             let a = api.agent_get(&pane).ok().flatten();
-            if a.is_none() && sent {
+            if a.is_none() && !sent && crate::submit::shown(&rkind, None, &session, &folder, &json!({ "at": started_at }), &brief) == Some(true) {
+                // The intended reviewer already has this brief in its conversation (for example after a restored
+                // registry): never type it a second time.
+                sent = true; sent_at = started_at; comp_at_send = Value::Null;
+            }
+            let window_started = (mark_cell.borrow().is_some() || a.is_none()) && super::review_process::window_working(&api, &pane, &session);
+            if a.is_none() && sent && !window_started && !matches!(proc_cache.get(&api, &pane, &rkind, &session, true), super::review_process::Live::Ours) {
                 // Reconcile the exit with this attempt's verdict before deciding to restart (WNG-64 P3): a verdict
                 // already written, or arriving within the settle window, is processed once without rerunning review.
                 let mut seen = if verdict_file.exists() { sleep(every.min(300)); vread.check() } else { Seen::None };
@@ -207,15 +215,32 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
             }
             else if !blocked && cur.s("stage") == "reviewneeds" && !manual { g.set(|t| { t.put("stage", "reviewing"); t.put("msg", "Under review"); })?; g.allow(&["reviewneeds"]); }
             let at_rest = a.as_ref().map(|a| a.s("agent_status") == "idle" || a.s("agent_status") == "done").unwrap_or(false);
+            let mark_branch = mark_cell.borrow().is_some() && (a.is_some() || a.is_none() && matches!(proc_cache.get(&api, &pane, &rkind, &session, false), super::review_process::Live::Ours));
             if !sent && at_rest {
                 match crate::submit::hand(&api, &pane, &brief) { Ok(m) => { crate::store::said_by::note_board(id, &brief); comp_at_send = a.as_ref().map(|a| a.at("completion_seq").clone()).unwrap_or(Value::Null); *mark_cell.borrow_mut() = m; sent = true; sent_at = now(); } Err(e) => { if e.code != "agent_blocked" && e.code != "agent_not_ready" { sent = true; sent_at = now(); } } }
-            } else if mark_cell.borrow().is_some() && a.is_some() {
-                // The brief was typed: did the reviewer start on it? If not, enter is pressed again; never typed twice.
+            } else if mark_branch {
+                // Brief typed: Enter retries (never retyped) stay open while a live process runs until timeout/death; foreground alone is not proof.
+                if window_started { *mark_cell.borrow_mut() = None; sleep(every); continue; }
                 let mut m = mark_cell.borrow().clone().unwrap();
-                let r = crate::submit::look(&api, &pane, &mut m, Some(&brief_shown));
+                let extended = m.b("live");
+                let need_probe = !extended && (a.is_none() || m.i("tries") >= crate::submit::TRIES);
+                let live = if need_probe || extended { proc_cache.get(&api, &pane, &rkind, &session, false) } else { super::review_process::Live::Unavailable };
+                if extended && matches!(live, super::review_process::Live::NoProcess | super::review_process::Live::Other(_)) {
+                    error = lost_error(live);
+                    break;
+                }
+                let r = if extended || matches!(live, super::review_process::Live::Ours) {
+                    if !extended { if let Some(o) = m.as_object_mut() { o.put("live", true); } }
+                    crate::submit::look_alive(&api, &pane, &mut m, Some(&brief_shown))
+                } else {
+                    crate::submit::look(&api, &pane, &mut m, Some(&brief_shown))
+                };
                 *mark_cell.borrow_mut() = Some(m);
                 if r == "took" || r == "unknown" { *mark_cell.borrow_mut() = None; }
-                else if r == "lost" { error = "the reviewer did not start: its brief sits unsent in its box".into(); break; }
+                else if r == "lost" {
+                    error = lost_error(proc_cache.get(&api, &pane, &rkind, &session, true));
+                    break;
+                }
             } else if sent && !reads && at_rest && a.as_ref().map(|a| a.at("completion_seq") != &comp_at_send && !a.at("completion_seq").is_null()).unwrap_or(false) && now() - sent_at > ms("TERN_WINGMAN_ENDED_MS", 5000) {
                 // A program whose conversation the board does not read: Tern saw it finish a turn since the brief, and
                 // still no verdict 15 seconds later.
@@ -268,27 +293,8 @@ pub fn review_once(id: &str, g: &mut Guard, text: &str, change: Option<&Value>, 
     let _ = crate::util::copy_dir(&dir, &art);
     let _ = std::fs::remove_dir_all(&dir);
     let listed = rv.at("listed").clone();
-    let artifacts = if ch.b("review.evidence") { kept_evidence(&art, &listed) } else { vec![] };
+    let artifacts = if ch.b("review.evidence") { super::review_evidence::kept_evidence(&art, &listed) } else { vec![] };
     rv.put("artifacts", artifacts);
     rv.del("listed");
     Ok(Reviewed { review: Some(rv), by, ..Default::default() })
-}
-/// The evidence the reviewer named, as the task panel shows it: a URL to try, or a file in the task's artifacts folder.
-fn kept_evidence(art: &Path, listed: &Value) -> Vec<Value> {
-    let mut seen = std::collections::HashSet::new();
-    let clean = |v: &Value, max: usize| text(v).chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string();
-    listed.as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter().filter_map(|a| {
-        if !a.is_object() { return None; }
-        let (caption, detail) = (clean(a.at("caption"), 160), clean(a.at("detail"), 600));
-        let url = a.s("url");
-        if url.starts_with("http://") || url.starts_with("https://") {
-            if !seen.insert(url.to_string()) { return None; }
-            return Some(json!({ "url": url, "link": url, "caption": if caption.is_empty() { "Try the work".into() } else { caption }, "detail": detail }));
-        }
-        let file = a.s("file");
-        let plain = !file.is_empty() && !file.contains('/') && !file.contains('\\') && !file.starts_with('.') && !file.chars().any(|c| c.is_control());
-        let path = art.join(file);
-        if !plain || !path.is_file() || !seen.insert(path.display().to_string()) { return None; }
-        Some(json!({ "file": file, "link": path.display().to_string(), "caption": if caption.is_empty() { file.to_string() } else { caption }, "detail": detail }))
-    }).collect()
 }
