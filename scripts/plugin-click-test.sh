@@ -85,9 +85,9 @@ grep -q 'section\.tn-pane\.file' "$settings_shot" || fail "settings: the palette
 [ -n "$(focused_file_root "$settings_shot")" ] || fail "settings: the palette command did not focus the settings file"
 [ -f "$tmp/settings/home/settings/config.json" ] || fail "settings: the settings file was not created"
 grep -q '{}' "$tmp/settings/home/settings/config.json" || fail "settings: the created settings file is not empty JSON"
-# The same palette path with the file already there must focus it too, not open it in a background tab.
-run settings
-settings_existing=$(shot_of settings opened)
+# The scenario returns to the Default tab and runs the palette again with the file already there: it must focus it,
+# not leave it in a background tab.
+settings_existing=$(shot_of settings again)
 [ -n "$(focused_file_root "$settings_existing")" ] || fail "settings: the palette command did not focus an existing settings file"
 echo "plugin-click-test: settings: ok"
 
