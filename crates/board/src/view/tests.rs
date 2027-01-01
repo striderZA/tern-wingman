@@ -150,7 +150,7 @@ fn a_button_and_a_row_menu_entry_do_what_their_key_does() {
     let menu = view(&s);
     let rows = node(&menu["main"], "table")["p"]["rows"].as_array().unwrap().clone();
     let m: Vec<&str> = rows.iter().find(|r| r["id"] == "repo/4").unwrap()["menu"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
-    assert!(m.contains(&"Put an agent on it") && m.contains(&"Remove"), "{m:?}");
+    assert!(m.contains(&"Queue it") && m.contains(&"Remove"), "{m:?}");
     events(&mut s, json!({ "ev": "action", "id": "main.table", "act": "Remove", "item": "repo/4" }));
     assert_eq!(s.sel, "repo/4");
     assert!(s.ask.as_ref().is_some_and(|a| a.q.starts_with("Remove")));

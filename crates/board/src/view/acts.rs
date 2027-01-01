@@ -3,7 +3,7 @@
 //! the key does, so the business logic is the update's alone. The conditions are those of the hint line of v1.0.0.
 use crate::board::keys::{chord, name, K};
 use crate::board::state::State;
-use crate::board::update::actions::{attempt_now, choosing, has_agent};
+use crate::board::update::actions::{attempt_now, choosing, has_agent, running};
 use crate::json::*;
 use crate::shown::states::{can_send_error, failed_review, failure_for, in_review, is_agent, stuck_finishing};
 
@@ -83,11 +83,27 @@ pub fn acts(s: &State, r: &Obj) -> Vec<Act> {
     push(Act::new("Archive", K::Archive));
     v
 }
-/// The row's menu: every action by its label.
-pub fn menu_of(s: &State, r: &Obj) -> Vec<String> { let mut v: Vec<String> = acts(s, r).into_iter().map(|a| a.label).collect(); v.push("Whole task".into()); v.push("Settings".into()); v }
+/// The row's menu: every action by its label, with a task's delegate named Queue it and a running task's stop named
+/// Cancel it.
+pub fn menu_of(s: &State, r: &Obj) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for a in acts(s, r) {
+        let label = match a.k {
+            K::Delegate => "Queue it".to_string(),
+            K::Stop if running(r) && !r.b("archivedAt") && a.label != "Put back in to do" => "Cancel it".to_string(),
+            _ => a.label,
+        };
+        if !v.contains(&label) { v.push(label); }
+    }
+    v.push("Whole task".into());
+    v.push("Settings".into());
+    v
+}
 /// The key a label of a row's menu stands for.
 pub fn press_of(s: &State, r: &Obj, label: &str) -> Option<crate::board::keys::Press> {
     match label {
+        "Queue it" => Some(super::input::press_k(K::Delegate)),
+        "Cancel it" => Some(super::input::press_k(K::Stop)),
         "Whole task" => Some(crate::board::keys::Press::chord(&chord(K::Panel))),
         "Settings" => Some(crate::board::keys::Press::chord(&chord(K::Settings))),
         l => acts(s, r).into_iter().find(|a| a.label == l).map(|a| a.press()),

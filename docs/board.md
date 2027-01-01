@@ -43,6 +43,8 @@ Rows are grouped by status: **needs you**, **ready to approve**, **working**, **
 
 At most `board.agents` agents (default 4) work at once; the rest queue.
 
+Right-click a task row for its context menu, which also lists the row's other actions. **Queue it** puts an agent on a task that is waiting to start, the same as `Ctrl+S`: it starts now, or queues behind the running agents when the `board.agents` slots are full. **Cancel it** cancels a queued task from the queue or stops a running task's agent, the same as `Ctrl+X`. Choosing an entry selects that row first and then does what its key does; a click elsewhere or `Esc` closes the menu.
+
 ## Keys
 
 | Key | Does |
