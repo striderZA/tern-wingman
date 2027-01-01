@@ -8,7 +8,7 @@ The plugin adds nine commands to Tern itself, in the command palette and on thes
 
 | Chord | Command | Does |
 |---|---|---|
-| `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder |
+| `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder; if a board is already open, focuses it instead of opening another |
 | `Ctrl+Alt+E` | Open Wingman settings | opens `~/.tern-wingman/settings/config.json` in Tern's built-in editor (creating it first if needed); `board.editor` picks another editor command |
 | `Ctrl+Alt+A` | Approve the task of the focused agent | asks first, as `Ctrl+L` does, then approves the task whose agent tab is focused (not a one-key merge); "Focus a task's agent first" otherwise |
 | `Ctrl+Alt+K` | Go to the Wingman Coordinator | goes to the Coordinator's tab, starting it first when it is not running |
