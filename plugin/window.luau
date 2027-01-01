@@ -562,6 +562,100 @@ tern.route.link(function(link, cx)
 	return { handled = true }
 end)
 
+-- The Wingman home on this machine: the folder the installed package's `home.txt` names, or the environment when the
+-- package runs without that file (as the plugin tests do).
+local function wingman_home()
+	local ok, dir = pcall(tern.fs.read, "home.txt", 4096)
+	if ok and type(dir) == "string" then
+		dir = string.match(dir, "^%s*(.-)%s*$")
+		if dir ~= "" then
+			return dir
+		end
+	end
+	local env = tern.getenv("TERN_WINGMAN_HOME")
+	if env and env ~= "" then
+		return env
+	end
+	local user = tern.getenv("HOME") or tern.getenv("USERPROFILE")
+	if user and user ~= "" then
+		return user .. "/.tern-wingman"
+	end
+	return nil
+end
+
+-- The editor for the settings file: `tern` (Tern's own file block, the default) or the command line `board.editor` names,
+-- which gets the settings path appended.
+local function settings_editor(path)
+	local ok, text = pcall(tern.fs.read, path, 1048576)
+	if not ok or type(text) ~= "string" or text == "" then
+		return "tern"
+	end
+	local decoded, cfg = pcall(tern.json.decode, text)
+	if not decoded or type(cfg) ~= "table" then
+		return "tern"
+	end
+	local value
+	if type(cfg.board) == "table" then
+		value = cfg.board.editor
+	end
+	if value == nil then
+		value = cfg["board.editor"]
+	end
+	if type(value) ~= "string" then
+		return "tern"
+	end
+	local editor = string.match(value, "^%s*(.-)%s*$")
+	if editor == "" or string.lower(editor) == "tern" or string.lower(editor) == "none" then
+		return "tern"
+	end
+	return editor
+end
+
+local function quoted_path(path)
+	if tern.runtime.os == "windows" then
+		return '"' .. string.gsub(path, '"', "\\\"") .. '"'
+	end
+	return "'" .. string.gsub(path, "'", "'\\''") .. "'"
+end
+
+local function open_settings(cx)
+	local home = wingman_home()
+	if not home then
+		cx:toast("error", "Could not find the Wingman folder")
+		return
+	end
+	local path = home .. "/settings/config.json"
+	local function open(cx2)
+		local editor = settings_editor(path)
+		if editor == "tern" then
+			cx2:open(path, "tab")
+			return
+		end
+		cx2.layout:new_tab({ command = editor .. " " .. quoted_path(path), agent = false })
+	end
+	local exists_ok, exists = pcall(tern.fs.exists, path)
+	if exists_ok and exists then
+		open(cx)
+		return
+	end
+	local dir = string.match(path, "^(.*)[/\\][^/\\]*$")
+	if dir then
+		pcall(tern.fs.mkdir, dir)
+	end
+	local ok, await = pcall(tern.fs.write, path, "{}\n")
+	if not ok then
+		cx:toast("error", "Could not create the Wingman settings file", tostring(await))
+		return
+	end
+	await:next(function(_, err, cx2)
+		if err then
+			(cx2 or cx):toast("error", "Could not create the Wingman settings file", tostring(err))
+		else
+			open(cx2 or cx)
+		end
+	end)
+end
+
 tern.command({
 	id = "board",
 	title = "Open Wingman board",
@@ -664,6 +758,17 @@ tern.chrome.widget("panel", {
 	icon = "sparkle",
 	render = function(_pane)
 		return { text = "Wingman", title = "Open the Wingman panel", command = "plugin.wingman.show_panel" }
+	end,
+})
+
+tern.command({
+	id = "settings",
+	title = "Open Wingman settings",
+	description = "Opens Wingman's settings file (config.json) in a text editor: Tern's built-in editor, or the command `board.editor` names.",
+	icon = "gear",
+	keys = { "ctrl+alt+e" },
+	run = function(cx)
+		open_settings(cx)
 	end,
 })
 

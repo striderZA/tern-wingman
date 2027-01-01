@@ -20,10 +20,12 @@ trap 'rm -rf "$tmp"' EXIT
 # The package for case $1 in $tmp/$1/pkg; the scenario runs there with its shots in $tmp/$1/shots.
 prepare() {
   pkg="$tmp/$1/pkg"
-  mkdir -p "$pkg/tests" "$tmp/$1/shots"
+  mkdir -p "$pkg/tests" "$tmp/$1/shots" "$tmp/$1/home/settings"
   cp plugin/plugin.toml plugin/window.luau plugin/sidebar.luau plugin/sidebar.css "$pkg/"
   cp "tests/plugin_fixture/$1/host.luau" "$pkg/"
   cp "tests/plugin_fixture/$1/scenario.txt" "$pkg/tests/$1.txt"
+  case_dir=$(cd "$tmp/$1" && pwd -W 2>/dev/null || pwd)
+  printf '%s' "$case_dir/home" > "$pkg/home.txt"
 }
 
 # Runs case $1's scenario, failing with its log when the scenario fails.
@@ -61,6 +63,14 @@ prepare stale
 run stale
 grep -q 'div\.toast\.receipt' "$(shot_of stale stale)" || fail "stale: a task whose pane is closed shows no toast"
 echo "plugin-click-test: stale: ok"
+
+prepare settings
+run settings
+settings_shot=$(shot_of settings opened)
+grep -q 'section\.tn-pane\.file' "$settings_shot" || fail "settings: the palette command did not open a file block"
+[ -f "$tmp/settings/home/settings/config.json" ] || fail "settings: the settings file was not created"
+grep -q '{}' "$tmp/settings/home/settings/config.json" || fail "settings: the created settings file is not empty JSON"
+echo "plugin-click-test: settings: ok"
 
 prepare focus
 run focus

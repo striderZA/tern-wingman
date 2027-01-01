@@ -4,11 +4,12 @@ The board is a Tern block drawn by `tern-wingman serve`, which the plugin runs. 
 
 ## Tern shortcuts
 
-The plugin adds eight commands to Tern itself, in the command palette and on these chords (they work from any pane, not only in the board):
+The plugin adds nine commands to Tern itself, in the command palette and on these chords (they work from any pane, not only in the board):
 
 | Chord | Command | Does |
 |---|---|---|
 | `Ctrl+Alt+W` | Open Wingman board | opens the board beside the focused pane, half and half, in that pane's folder |
+| `Ctrl+Alt+E` | Open Wingman settings | opens `~/.tern-wingman/settings/config.json` in Tern's built-in editor (creating it first if needed); `board.editor` picks another editor command |
 | `Ctrl+Alt+A` | Approve the task of the focused agent | asks first, as `Ctrl+L` does, then approves the task whose agent tab is focused (not a one-key merge); "Focus a task's agent first" otherwise |
 | `Ctrl+Alt+K` | Go to the Wingman Coordinator | goes to the Coordinator's tab, starting it first when it is not running |
 | `Ctrl+Alt+N` | Go to the next task that needs you | moves the sidebar cursor to the most urgent task that needs you (a failed review or merge, then what waits for your yes, then a waiting agent) and focuses its agent's pane; again for the next one |
