@@ -273,23 +273,24 @@ local function show_sidebar(cx)
 	end
 end
 
--- The workspace and agent panel: a standalone native block (`wingman.panel`, drawn by the host half from the same data as the
--- sidebar). A repeat open focuses the panel pane that is already in the window, found from the session's panes by the block
--- kind each pane reports (`PaneInfo.block`), so it survives a restart or a plugin reload (no duplicates). Nothing here depends
--- on the sidebar being shown, and the tab orientation is never changed.
-local PANEL_KIND = "wingman.panel"
-
-local function find_panel(cx)
+-- Finds a block pane already in the window by its block kind (`PaneInfo.block`), so a repeat open focuses it instead of
+-- adding another, and it survives a restart or a plugin reload (no duplicates).
+local function find_block(cx, kind)
 	for _, p in ipairs(cx.session:panes()) do
-		if p.block == PANEL_KIND then
+		if p.block == kind then
 			return p.pane
 		end
 	end
 	return nil
 end
 
+-- The workspace and agent panel: a standalone native block (`wingman.panel`, drawn by the host half from the same data as the
+-- sidebar). A repeat open focuses the panel pane that is already in the window. Nothing here depends on the sidebar being
+-- shown, and the tab orientation is never changed.
+local PANEL_KIND = "wingman.panel"
+
 local function show_panel(cx)
-	local existing = find_panel(cx)
+	local existing = find_block(cx, PANEL_KIND)
 	if existing then
 		tern.timer(0, function(c)
 			c.layout:focus(existing)
@@ -581,16 +582,26 @@ tern.route.link(function(link, cx)
 	return { handled = true }
 end)
 
+local BOARD_KIND = "wingman.board"
+
 tern.command({
 	id = "board",
 	title = "Open Wingman board",
 	icon = "sparkle",
 	keys = { "ctrl+alt+w" },
 	run = function(cx)
-		-- Beside the pane it was asked from (the focused one): to its right, half and half, and the board takes the focus. The
-		-- repo it works in is that pane's folder, which the block starts in.
+		-- A board already open is focused, not duplicated (same lookup as the panel). Otherwise open one beside the pane it was
+		-- asked from (the focused one): to its right, half and half, and the board takes the focus. The repo it works in is
+		-- that pane's folder, which the block starts in.
+		local existing = find_block(cx, BOARD_KIND)
+		if existing then
+			tern.timer(0, function(c)
+				c.layout:focus(existing)
+			end)
+			return
+		end
 		local from = focused
-		cx:new_block("wingman.board", from and { "--from", tostring(from) } or {}, nil, { target = from, dir = "right", ratio = 0.5, focus = true })
+		cx:new_block(BOARD_KIND, from and { "--from", tostring(from) } or {}, nil, { target = from, dir = "right", ratio = 0.5, focus = true })
 	end,
 })
 
