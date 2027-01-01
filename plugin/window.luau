@@ -628,17 +628,21 @@ local function open_settings(cx)
 		return
 	end
 	local path = home .. "/settings/config.json"
-	local function open(cx2)
-		local editor = settings_editor(path)
-		if editor == "tern" then
-			cx2:open(path, "tab")
-			return
-		end
-		cx2.layout:new_tab({ command = editor .. " " .. quoted_path(path), agent = false })
+	-- Like focus_pane: the open must wait a turn, because a command's own focus is handed back to the pane when its
+	-- palette closes; opening synchronously would leave the file or terminal tab in the background.
+	local function open()
+		tern.timer(0, function(c)
+			local editor = settings_editor(path)
+			if editor == "tern" then
+				c:open(path, "tab")
+				return
+			end
+			c.layout:new_tab({ command = editor .. " " .. quoted_path(path), agent = false })
+		end)
 	end
 	local exists_ok, exists = pcall(tern.fs.exists, path)
 	if exists_ok and exists then
-		open(cx)
+		open()
 		return
 	end
 	local dir = string.match(path, "^(.*)[/\\][^/\\]*$")
@@ -654,7 +658,7 @@ local function open_settings(cx)
 		if err then
 			(cx2 or cx):toast("error", "Could not create the Wingman settings file", tostring(err))
 		else
-			open(cx2 or cx)
+			open()
 		end
 	end)
 end
