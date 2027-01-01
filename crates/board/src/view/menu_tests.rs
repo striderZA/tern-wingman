@@ -87,3 +87,43 @@ fn cancel_it_on_a_queued_task_stops_the_waiting_task() {
     assert!(s.ask.is_none(), "cancelling a queued task does not ask to remove it");
     assert!(matches!(ran(&fx).as_slice(), [Job::Stop { id, .. }] if id == "repo/6"), "{:?}", ran(&fx));
 }
+
+#[test]
+fn a_stale_menu_entry_does_nothing_when_its_task_changed() {
+    // The menu was opened on a running task; by the time Cancel it is chosen the task has stopped and its menu says
+    // Remove instead. The stale entry must not turn into a remove question.
+    let mut s = board();
+    for r in &mut s.data.items {
+        if r.s("id") == "repo/3" { let mut o = (**r).clone(); o.insert("state".into(), json!("idle")); o.insert("stage".into(), json!("stopped")); o.insert("msg".into(), json!("Stopped")); *r = Rec::new(o); }
+    }
+    relist(&mut s);
+    let before = s.sel.clone();
+    let fx = events(&mut s, json!({ "ev": "action", "id": "main.table", "act": "Cancel it", "item": "repo/3" }));
+    assert!(ran(&fx).is_empty(), "a stale Cancel it does nothing: {:?}", ran(&fx));
+    assert!(s.ask.is_none(), "a stale Cancel it does not ask to remove the task");
+    assert_eq!(s.sel, before, "a stale entry does nothing at all");
+    // A task opened under Queue it that has since finished does not start again from the stale entry.
+    let mut done = board();
+    for r in &mut done.data.items {
+        if r.s("id") == "repo/4" { let mut o = (**r).clone(); o.insert("state".into(), json!("idle")); o.insert("stage".into(), json!("done")); *r = Rec::new(o); }
+    }
+    relist(&mut done);
+    let fx = events(&mut done, json!({ "ev": "action", "id": "main.table", "act": "Queue it", "item": "repo/4" }));
+    assert!(ran(&fx).is_empty(), "a stale Queue it does nothing: {:?}", ran(&fx));
+}
+
+#[test]
+fn a_task_waiting_after_another_keeps_start_now() {
+    let mut s = board();
+    for r in &mut s.data.items {
+        if r.s("id") == "repo/4" { let mut o = (**r).clone(); o.insert("state".into(), json!("working")); o.insert("stage".into(), json!("after")); o.insert("queued".into(), json!(true)); *r = Rec::new(o); }
+    }
+    relist(&mut s);
+    let m = row_menu(&s, "repo/4");
+    assert!(m.iter().any(|x| x == "Start now"), "{m:?}");
+    assert!(!m.iter().any(|x| x == "Queue it"), "{m:?}");
+    assert!(m.iter().any(|x| x == "Cancel it"), "cancelling a task waiting after another stops the wait: {m:?}");
+    let _ = events(&mut s, json!({ "ev": "action", "id": "main.table", "act": "Start now", "item": "repo/4" }));
+    assert_eq!(s.sel, "repo/4");
+    assert!(s.ask.as_ref().is_some_and(|a| a.q.starts_with("Start ")), "{:?}", s.ask.as_ref().map(|a| &a.q));
+}

@@ -83,29 +83,32 @@ pub fn acts(s: &State, r: &Obj) -> Vec<Act> {
     push(Act::new("Archive", K::Archive));
     v
 }
-/// The row's menu: every action by its label, with a task's delegate named Queue it and a running task's stop named
-/// Cancel it.
+/// The label an action goes by in the row's menu: Queue it for a task waiting to start, Cancel it for a task whose
+/// agent or queue place is running, and its own label otherwise.
+fn menu_label(r: &Obj, a: &Act) -> String {
+    match a.k {
+        K::Delegate if a.label == "Put an agent on it" => "Queue it".to_string(),
+        K::Stop if running(r) && !r.b("archivedAt") && a.label != "Put back in to do" => "Cancel it".to_string(),
+        _ => a.label.clone(),
+    }
+}
+/// The row's menu: every action by its label.
 pub fn menu_of(s: &State, r: &Obj) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     for a in acts(s, r) {
-        let label = match a.k {
-            K::Delegate => "Queue it".to_string(),
-            K::Stop if running(r) && !r.b("archivedAt") && a.label != "Put back in to do" => "Cancel it".to_string(),
-            _ => a.label,
-        };
+        let label = menu_label(r, &a);
         if !v.contains(&label) { v.push(label); }
     }
     v.push("Whole task".into());
     v.push("Settings".into());
     v
 }
-/// The key a label of a row's menu stands for.
+/// The key a label of a row's menu stands for. A label the row no longer offers (the task changed while its menu was
+/// open) has no key, so a stale click does nothing.
 pub fn press_of(s: &State, r: &Obj, label: &str) -> Option<crate::board::keys::Press> {
     match label {
-        "Queue it" => Some(super::input::press_k(K::Delegate)),
-        "Cancel it" => Some(super::input::press_k(K::Stop)),
         "Whole task" => Some(crate::board::keys::Press::chord(&chord(K::Panel))),
         "Settings" => Some(crate::board::keys::Press::chord(&chord(K::Settings))),
-        l => acts(s, r).into_iter().find(|a| a.label == l).map(|a| a.press()),
+        l => acts(s, r).into_iter().find(|a| menu_label(r, a) == l).map(|a| a.press()),
     }
 }
