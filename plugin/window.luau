@@ -254,6 +254,25 @@ local function ensure_sidebar()
 	})
 end
 
+-- Tern's sidebar slot is the side-tab column: it is hidden with top tabs (`tabs` not "Vertical") and while Tern's Show/hide
+-- sidebar has it tucked away (`tabs_autohide`). A sidebar command is a request to see the column, so bring it up before acting
+-- and the cursor move, fold or focus is on screen. Tern's commands set these preferences at once; a failure says so and the
+-- action still runs on the rows.
+local function show_sidebar(cx)
+	ensure_sidebar()
+	local ok, err = pcall(function()
+		if tostring(cx.settings:get("tabs") or ""):lower() ~= "vertical" then
+			cx:command("tabs:vertical")
+		end
+		if cx.settings:get("tabs_autohide") == true then
+			cx:command("toggle_sidebar")
+		end
+	end)
+	if not ok then
+		cx:toast("warning", "Could not show the Wingman sidebar", tostring(err))
+	end
+end
+
 -- The workspace and agent panel: a standalone native block (`wingman.panel`, drawn by the host half from the same data as the
 -- sidebar). A repeat open focuses the panel pane that is already in the window, found from the session's panes by the block
 -- kind each pane reports (`PaneInfo.block`), so it survives a restart or a plugin reload (no duplicates). Nothing here depends
@@ -598,6 +617,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+m" },
 	run = function(cx)
+		show_sidebar(cx)
 		act("next")
 	end,
 })
@@ -609,6 +629,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+h" },
 	run = function(cx)
+		show_sidebar(cx)
 		act("prev")
 	end,
 })
@@ -620,6 +641,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+o" },
 	run = function(cx)
+		show_sidebar(cx)
 		act("fold")
 	end,
 })
@@ -631,6 +653,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+i" },
 	run = function(cx)
+		show_sidebar(cx)
 		act("open")
 	end,
 })
@@ -642,6 +665,7 @@ tern.command({
 	icon = "sparkle",
 	keys = { "ctrl+alt+n" },
 	run = function(cx)
+		show_sidebar(cx)
 		act("attention", nil, true)
 	end,
 })
