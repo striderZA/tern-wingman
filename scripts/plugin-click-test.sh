@@ -101,6 +101,24 @@ on_after=$(focused_pane "$after")
 [ "$on_before" != "$on_after" ] || fail "focus: the click did not move focus to the task's pane"
 echo "plugin-click-test: focus: ok"
 
+# The sidebar keys bring the sidebar up: from top tabs (the default) a row chord switches to vertical tabs and shows the
+# column before moving the cursor; with the sidebar hidden (autohide) the chord shows it again. Shot assertions read the
+# html class list and the cursor row's class, not the element text.
+prepare hotkey
+run hotkey
+before=$(shot_of hotkey before)
+after_key=$(shot_of hotkey after_key)
+hidden=$(shot_of hotkey hidden)
+after_hidden_key=$(shot_of hotkey after_hidden_key)
+grep -q '"htmlClass":"[^"]*tabs-h' "$before" || fail "hotkey: the case did not start with top tabs"
+grep -q '"htmlClass":"[^"]*tabs-v' "$after_key" || fail "hotkey: the next-row chord did not switch to vertical tabs"
+grep -q 'tabs-auto' "$after_key" && fail "hotkey: the next-row chord left the sidebar hidden"
+grep -q 'button\.wm-task\.wm-cursor' "$after_key" || fail "hotkey: the next-row chord did not move the cursor to the next row"
+grep -q 'tabs-auto' "$hidden" || fail "hotkey: the sidebar was not hidden for the second step"
+grep -q 'tabs-auto' "$after_hidden_key" && fail "hotkey: the previous-row chord left the sidebar hidden"
+grep -q 'button\.wm-repo\.wm-cursor' "$after_hidden_key" || fail "hotkey: the previous-row chord did not move the cursor back"
+grep -q 'div\.toast\.receipt' "$after_key" && fail "hotkey: showing the sidebar showed a toast"
+echo "plugin-click-test: hotkey: ok"
 # $1 case: checks the open added exactly one pane, the click moved focus away, and the repeat open neither added a pane
 # nor moved focus off the existing block.
 check_repeat_open() {
