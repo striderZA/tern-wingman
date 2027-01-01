@@ -7,7 +7,7 @@ tern-wingman unset <name> [same scopes]
 tern-wingman models omp                       the model names omp takes
 ```
 
-`Ctrl+E` on the board opens the selected task's settings. A work setting is looked up task → your entry for the repo → your own → the repo's `.tern-wingman.json` → built in; board settings are yours only. Your settings live in `~/.tern-wingman/settings/config.json`. The full list with explanations is `tern-wingman show`.
+`Ctrl+E` on the board opens the selected task's settings. In Tern, `Ctrl+Alt+E` (command palette: **Open Wingman settings**) opens the settings file itself in Tern's built-in editor; set `board.editor` to a command line (`code`, `zed`, `nvim`) to use another editor. A work setting is looked up task → your entry for the repo → your own → the repo's `.tern-wingman.json` → built in; board settings are yours only. Your settings live in `~/.tern-wingman/settings/config.json`. The full list with explanations is `tern-wingman show`.
 
 ## The ones you will change first
 
@@ -38,6 +38,7 @@ tern-wingman models omp                       the model names omp takes
 | `board.agents` | `4` | agents at once |
 | `board.notify` | `none` | `bell`, or a command run with `TERN_WINGMAN_ID`, `TERN_WINGMAN_TITLE`, `TERN_WINGMAN_EVENT` |
 | `board.keys` | `none` | your own chords, as `name=chord` pairs ([names and rules](keys.md)) |
+| `board.editor` | `tern` | the editor for **Open Wingman settings**: `tern` (built in) or a command line that gets the file path appended |
 
 ### Permissions
 
