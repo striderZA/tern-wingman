@@ -1,0 +1,14 @@
+size 1280 800
+tabs vertical
+wait 2500
+palette "Open Wingman settings"
+key Enter
+wait 1500
+shot opened
+# Back to the Default tab, then the same palette command with config.json now present.
+tab 1
+wait 800
+palette "Open Wingman settings"
+key Enter
+wait 1500
+shot again
