@@ -99,7 +99,7 @@ Stale comments to ignore: "crate sw-core", "sw-board" (leftovers from herdr-wing
 - `crates/core/src/err.rs`, `json.rs`: error and JSON helpers
 - `plugin/host.luau`, `plugin/plugin.toml`: Tern-side plugin (VERSION must match)
 - `deny.toml`, `about.toml`: license allow-list (MIT, Apache-2.0, BSD-2/3, ISC, Unicode-3.0, Unicode-DFS-2016, Zlib, CC0-1.0, 0BSD); wildcards denied
-- `.gitattributes`: forces `scripts/install/*.sh` to LF. Do not change this. CRLF breaks `install.sh`.
+- `.gitattributes`: forces every `scripts/**/*.sh` (including `scripts/install/*.sh`) to LF. Do not change this. CRLF breaks the scripts.
 - `.github/workflows/release.yml`: runs only on tags `v[0-9]+.[0-9]+.[0-9]+`. GitHub Actions is currently switched off, so releases follow `docs/releasing.md` by hand.
 
 ## Runtime/Tooling Preferences

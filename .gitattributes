@@ -1,4 +1,4 @@
-# The published install.sh is piped to a POSIX shell; CRLF breaks its shebang and
-# commands (bash: $'\r': command not found). Keep it LF in every checkout, even
-# with core.autocrlf=true on Windows.
-scripts/install/*.sh text eol=lf
+# The published install.sh and the repository's scripts are piped to a POSIX shell; CRLF breaks
+# their shebangs and commands (bash: $'\r': command not found). Keep every shell script under
+# scripts/ LF in every checkout, even with core.autocrlf=true on Windows.
+scripts/**/*.sh text eol=lf
