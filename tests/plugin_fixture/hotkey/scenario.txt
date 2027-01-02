@@ -1,0 +1,13 @@
+size 1280 800
+tabs horizontal
+wait 3000
+shot before
+key Meta+Alt+m
+wait 800
+shot after_key
+tabs autohide on
+wait 800
+shot hidden
+key Meta+Alt+h
+wait 800
+shot after_hidden_key
