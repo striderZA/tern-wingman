@@ -177,6 +177,7 @@ mod tests {
             std::env::set_var("TERN_WINGMAN_HOME", &home);
             std::env::set_var("TERN_WINGMAN_DATA_DIR", home.join("data"));
             std::env::set_var("TERN_WINGMAN_CONFIG_DIR", home.join("config"));
+            std::env::set_var("TERN_CONFIG_DIR", home.join("tern"));
         }
         assert_eq!(key_name("yes"), "ctrl+l");
         assert_eq!(pair(K::Up), "↑ ↓");

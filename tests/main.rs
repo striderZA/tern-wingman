@@ -118,6 +118,7 @@ mod pull_requests_link;
 mod pull_requests_repo;
 mod settings;
 mod settings_more;
+mod board_keys;
 mod store;
 mod tabs;
 mod stale_links;
