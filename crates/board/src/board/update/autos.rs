@@ -83,5 +83,5 @@ pub fn menu_items(s: &State, a: &Obj) -> Vec<Item> {
 }
 pub fn run_menu(s: &mut State, k: K, fx: &mut Vec<Effect>) {
     let Some(a) = s.auto().cloned() else { return };
-    match k { K::Delegate => fire(s, &a, fx), K::Stop => remove(s, &a), K::Settings => settings(s, &a), K::Panel => fold(s), K::Side => super::actions::toggle_side(s, fx), _ => super::keys::run(s, k, None, fx) }
+    match k { K::Talk => toggle(s, &a, fx), K::Delegate => fire(s, &a, fx), K::Stop => remove(s, &a), K::Settings => settings(s, &a), K::Panel => fold(s), K::Side => super::actions::toggle_side(s, fx), _ => super::keys::run(s, k, None, fx) }
 }

@@ -83,12 +83,11 @@ pub fn from_event(s: &State, ev: &Value) -> Vec<Event> {
             let id = ev.s("item");
             if id.is_empty() { return vec![]; }
             // A row's menu: the row is picked, then its entry does what its key does.
-            if let Some(a) = s.autos.iter().find(|a| a.s("row") == id) {
-                let _ = a;
-                return auto_label(act).map(|k| vec![Event::Pick(id.to_string()), Event::Key(press_k(k))]).unwrap_or_default();
+            if s.autos.iter().any(|a| a.s("row") == id) {
+                return auto_label(act).map(|k| vec![Event::RowMenu { id: id.to_string(), k }]).unwrap_or_default();
             }
             let Some(r) = s.items.iter().find(|r| r.s("id") == id) else { return vec![] };
-            acts::press_of(s, r, act).map(|p| vec![Event::Pick(id.to_string()), Event::Key(p)]).unwrap_or_default()
+            acts::key_of(s, r, act).map(|k| vec![Event::RowMenu { id: id.to_string(), k }]).unwrap_or_default()
         }
         _ => vec![],
     }

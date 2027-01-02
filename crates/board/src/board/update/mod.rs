@@ -7,7 +7,7 @@ pub mod list;
 
 use super::data::Data;
 use super::job::{Done, Job};
-use super::keys::Press;
+use super::keys::{K, Press};
 use super::state::State;
 
 #[derive(Clone, Debug)]
@@ -21,6 +21,9 @@ pub enum Event {
     Show(usize),
     /// A row of a page picked: a line of the `?` menu, a row of the settings page, a firing, a skill.
     At(String),
+    /// A row's menu entry chosen: the row it was opened for, and the key it stands for. Acts on that row even while
+    /// the text box holds a draft or Find is open.
+    RowMenu { id: String, k: K },
     Tick(i64),
     Loaded(Box<Data>),
     Done(Done),
@@ -64,6 +67,7 @@ pub fn update(s: &mut State, ev: Event) -> Vec<Effect> {
         Event::Activate(id) => mouse::open(s, &id, &mut fx),
         Event::Show(n) => mouse::show(s, n, &mut fx),
         Event::At(id) => mouse::at(s, &id),
+        Event::RowMenu { id, k } => mouse::menu(s, &id, k, &mut fx),
         Event::Tick(now) => beat::tick(s, now, &mut fx),
         Event::Loaded(d) => beat::loaded(s, *d, &mut fx),
         Event::Done(d) => done::apply(s, d, &mut fx),

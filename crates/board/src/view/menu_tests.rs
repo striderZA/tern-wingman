@@ -46,6 +46,10 @@ fn a_task_rows_context_menu_offers_queue_it_and_cancel_it() {
     let working = row_menu(&s, "repo/3");
     assert!(working.iter().any(|m| m == "Cancel it"), "{working:?}");
     assert!(!working.iter().any(|m| m == "Stop"), "{working:?}");
+    // A blocked agent task (here waiting at approval) also offers Cancel it, not Stop.
+    let blocked = row_menu(&s, "repo/2");
+    assert!(blocked.iter().any(|m| m == "Cancel it"), "{blocked:?}");
+    assert!(!blocked.iter().any(|m| m == "Stop"), "{blocked:?}");
     // A queued task cancels from the queue rather than offering to remove it.
     queued(&mut s, "6");
     let q = row_menu(&s, "repo/6");
@@ -110,6 +114,45 @@ fn a_stale_menu_entry_does_nothing_when_its_task_changed() {
     relist(&mut done);
     let fx = events(&mut done, json!({ "ev": "action", "id": "main.table", "act": "Queue it", "item": "repo/4" }));
     assert!(ran(&fx).is_empty(), "a stale Queue it does nothing: {:?}", ran(&fx));
+}
+
+#[test]
+fn row_menu_actions_act_on_the_row_while_a_draft_is_typed() {
+    let mut s = board();
+    for c in "hello".chars() { update(&mut s, Event::Key(Press::char(c))); }
+    assert_eq!(s.value(), "hello");
+    let fx = events(&mut s, json!({ "ev": "action", "id": "main.table", "act": "Queue it", "item": "repo/4" }));
+    assert_eq!(s.sel, "repo/4", "Queue it selects the right-clicked row");
+    assert_eq!(s.value(), "hello", "Queue it leaves the typed draft in the box");
+    assert!(matches!(ran(&fx).as_slice(), [Job::Delegate { id, now: false, .. }] if id == "repo/4"), "{:?}", ran(&fx));
+
+    let mut t = board();
+    for c in "hello".chars() { update(&mut t, Event::Key(Press::char(c))); }
+    let fx = events(&mut t, json!({ "ev": "action", "id": "main.table", "act": "Cancel it", "item": "repo/3" }));
+    assert_eq!(t.sel, "repo/3", "Cancel it selects the right-clicked row");
+    assert_eq!(t.value(), "hello", "Cancel it leaves the typed draft in the box");
+    assert!(matches!(ran(&fx).as_slice(), [Job::Stop { id, .. }] if id == "repo/3"), "{:?}", ran(&fx));
+}
+
+#[test]
+fn row_menu_actions_act_on_the_row_in_find_mode() {
+    let mut s = board();
+    update(&mut s, Event::Key(Press::chord("ctrl+f")));
+    for c in "Rename".chars() { update(&mut s, Event::Key(Press::char(c))); }
+    assert_eq!(s.mode, crate::board::state::Mode::Find);
+    let fx = events(&mut s, json!({ "ev": "action", "id": "main.table", "act": "Queue it", "item": "repo/4" }));
+    assert_eq!(s.sel, "repo/4", "Queue it selects the right-clicked row");
+    assert_eq!(s.mode, crate::board::state::Mode::Find, "Find stays open over the typed filter");
+    assert_eq!(s.value(), "Rename", "Find keeps the typed filter");
+    assert!(matches!(ran(&fx).as_slice(), [Job::Delegate { id, now: false, .. }] if id == "repo/4"), "{:?}", ran(&fx));
+
+    let mut t = board();
+    update(&mut t, Event::Key(Press::chord("ctrl+f")));
+    for c in "Tidy".chars() { update(&mut t, Event::Key(Press::char(c))); }
+    let fx = events(&mut t, json!({ "ev": "action", "id": "main.table", "act": "Cancel it", "item": "repo/3" }));
+    assert_eq!(t.sel, "repo/3", "Cancel it selects the right-clicked row");
+    assert_eq!(t.value(), "Tidy", "Find keeps the typed filter");
+    assert!(matches!(ran(&fx).as_slice(), [Job::Stop { id, .. }] if id == "repo/3"), "{:?}", ran(&fx));
 }
 
 #[test]

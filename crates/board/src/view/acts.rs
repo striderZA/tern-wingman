@@ -88,7 +88,7 @@ pub fn acts(s: &State, r: &Obj) -> Vec<Act> {
 fn menu_label(r: &Obj, a: &Act) -> String {
     match a.k {
         K::Delegate if a.label == "Put an agent on it" => "Queue it".to_string(),
-        K::Stop if running(r) && !r.b("archivedAt") && a.label != "Put back in to do" => "Cancel it".to_string(),
+        K::Stop if !r.b("archivedAt") && (a.label == "Stop" || (running(r) && a.label != "Put back in to do")) => "Cancel it".to_string(),
         _ => a.label.clone(),
     }
 }
@@ -105,10 +105,10 @@ pub fn menu_of(s: &State, r: &Obj) -> Vec<String> {
 }
 /// The key a label of a row's menu stands for. A label the row no longer offers (the task changed while its menu was
 /// open) has no key, so a stale click does nothing.
-pub fn press_of(s: &State, r: &Obj, label: &str) -> Option<crate::board::keys::Press> {
+pub fn key_of(s: &State, r: &Obj, label: &str) -> Option<K> {
     match label {
-        "Whole task" => Some(crate::board::keys::Press::chord(&chord(K::Panel))),
-        "Settings" => Some(crate::board::keys::Press::chord(&chord(K::Settings))),
-        l => acts(s, r).into_iter().find(|a| menu_label(r, a) == l).map(|a| a.press()),
+        "Whole task" => Some(K::Panel),
+        "Settings" => Some(K::Settings),
+        l => acts(s, r).into_iter().find(|a| menu_label(r, a) == l).map(|a| a.k),
     }
 }

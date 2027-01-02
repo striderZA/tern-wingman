@@ -3,6 +3,7 @@
 //! table scrolls itself. While the box holds words, who they are for is locked: a click then selects nothing and the board
 //! says why.
 use super::Effect;
+use crate::board::keys::{chord, K, Press};
 use crate::board::state::{Mode, State};
 use crate::json::*;
 use crate::shown::ink::Ink;
@@ -21,6 +22,22 @@ pub fn pick(s: &mut State, id: &str, fx: &mut Vec<Effect>) {
     s.sel = id.to_string();
     super::list::relist(s);
     super::list::sync_reply(s);
+}
+/// A row's menu entry chosen: the row is selected, then its key does what it does on that row. The menu always acts
+/// on the row it was opened for, even while the text box holds a draft or Find is open; those words stay in the box.
+pub fn menu(s: &mut State, id: &str, k: K, fx: &mut Vec<Effect>) {
+    if !free(s) { return; }
+    let task = s.items.iter().find(|r| r.s("id") == id).cloned();
+    let auto = s.autos.iter().any(|a| a.s("row") == id);
+    if task.is_none() && !auto { return; }
+    s.stick.clear();
+    s.sel = id.to_string();
+    super::list::relist(s);
+    super::list::sync_reply(s);
+    if auto { return super::autos::run_menu(s, k, fx); }
+    if let Some(r) = task.as_deref() {
+        super::keys::run_as(s, k, &Press::chord(&chord(k)), Some(r), fx);
+    }
 }
 /// A double click: the row's whole page, or an automation opened.
 pub fn open(s: &mut State, id: &str, fx: &mut Vec<Effect>) {
