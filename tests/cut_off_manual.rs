@@ -2,18 +2,9 @@
 //! interrupted tool. It leaves the task visibly waiting for manual resume, while a safe unfinished turn (no tool call
 //! in flight) still continues once as before.
 use crate::common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tw_flow::json::*;
 
-fn append(file: &std::path::Path, v: Value) {
-    use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
-    writeln!(f, "{v}").unwrap();
-}
-fn transcript_of(id: &str) -> std::path::PathBuf {
-    let t = task(id);
-    tw_flow::agents::adapter::transcript("omp", &t.t("session"), &tw_flow::store::repos::cwd_of(&t)).expect("the session file exists")
-}
 fn activation(file: &std::path::Path) { append(file, json!({ "type": "custom", "customType": "session_activation" })); }
 /// Put the restored agent at its prompt without waking the hook (the adapter's state after Tern restores a pane).
 fn rest_agent(w: &World, pane: &str) {

@@ -9,10 +9,6 @@ use serde_json::json;
 use tw_flow::json::*;
 use tw_flow::submit::{NOT_STARTED, TRIES};
 
-fn waits(ready: i64, submit: i64) { unsafe { std::env::set_var("TERN_WINGMAN_READY_MS", ready.to_string()); std::env::set_var("TERN_WINGMAN_SUBMIT_MS", submit.to_string()); } }
-fn pass(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
-fn count(w: &World, re: &str) -> usize { let r = regex::Regex::new(re).unwrap(); calls(w).iter().filter(|c| r.is_match(c)).count() }
-fn the_agent(w: &World, id: &str) -> serde_json::Value { agent_of(w, task(id).at("link").s("pane")) }
 /// A program at its prompt, with nothing in its box.
 const EMPTY_BOX: &str = "Claude Code v2.1.296\n\n╭──────────────────────────────╮\n│ >                            │\n╰──────────────────────────────╯\n  ? for shortcuts";
 /// The task's agent shows this on its screen; `moved`: it was drawn again with its box empty, which moves the agent's
@@ -27,11 +23,11 @@ fn shows(w: &World, id: &str, screen: &str, moved: bool) {
 /// A task whose agent's program lost its brief: typed, never in its box, and the screen drawn again.
 fn lost_brief(title: &str) -> (World, String, String) {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
-    waits(0, 0);
+    submit_waits(0, 0);
     w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); s["saves"] = json!(true); }); // the brief stays a draft: enter never gets through
     let id = w.add(title);
     delegate(&id);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     let typed = task(&id).at("sent").t("text");
     assert!(!typed.is_empty());
     shows(&w, &id, EMPTY_BOX, true);
@@ -42,22 +38,22 @@ fn lost_brief(title: &str) -> (World, String, String) {
 #[test]
 fn a_message_typed_into_a_running_turn_gets_its_enter_once_the_agent_rests_with_it_unsent() {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
-    waits(60000, 0);
+    submit_waits(60000, 0);
     w.script(json!({ "worker": [{ "status": "working" }, { "status": "working" }, { "status": "working" }] }));
     let id = w.add("Busy");
     delegate(&id);
     settle(&id);
-    assert_eq!(the_agent(&w, &id).s("status"), "working");
+    assert_eq!(agent_on_task(&w, &id).s("status"), "working");
     w.patch(|s| s["swallow"] = json!(1));
     tw_flow::actions::talk::tell(&id, "while you work", false).unwrap();
-    for _ in 0..3 { pass(&w); }
+    for _ in 0..3 { housekeep(&w); }
     assert!(task(&id).at("sent").b("busy"), "its working says nothing about the new text");
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 0);
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$"), 0);
     let rests = |w: &World| w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for p in s["panes"].as_array_mut().unwrap() { if p.at("agent").is_object() { p["agent"]["status"] = json!("idle"); p["agent"]["seq"] = json!(seq); p["agent"]["completion"] = json!(seq); } } });
     rests(&w);
-    for _ in 0..4 { pass(&w); settle(&id); }
-    let a = the_agent(&w, &id);
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 1);
+    for _ in 0..4 { housekeep(&w); settle(&id); }
+    let a = agent_on_task(&w, &id);
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$"), 1);
     assert!(a.at("box").is_null());
     assert_eq!(a.arr("prompts").iter().filter(|x| text(x).contains("while you work")).count(), 1);
     assert_eq!((task(&id).t("stage"), task(&id).at("sent").is_null(), a.t("status")), ("working".into(), true, "working".into()));
@@ -65,33 +61,33 @@ fn a_message_typed_into_a_running_turn_gets_its_enter_once_the_agent_rests_with_
     w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); });
     tw_flow::actions::talk::tell(&id, "REFUSED WHILE BUSY", false).unwrap();
     rests(&w);
-    for _ in 0..(TRIES + 3) { pass(&w); settle(&id); }
+    for _ in 0..(TRIES + 3) { housekeep(&w); settle(&id); }
     assert_eq!((task(&id).t("stage"), row(&id).t("note"), task(&id).at("sent").is_null()), ("failed".into(), NOT_STARTED.to_string(), true));
     assert!(task(&id).at("unsent").s("text").contains("REFUSED WHILE BUSY"));
-    assert!(the_agent(&w, &id).s("box").contains("REFUSED WHILE BUSY"));
+    assert!(agent_on_task(&w, &id).s("box").contains("REFUSED WHILE BUSY"));
     w.patch(|s| s["deaf"] = json!(0));
     tw_flow::actions::finish_line::retry(&id).unwrap();
     settle(&id);
-    assert_eq!(count(&w, r"^agent start"), 2);
-    assert_eq!(the_agent(&w, &id).arr("prompts").iter().filter(|x| text(x).contains("REFUSED WHILE BUSY")).count(), 1, "handed to the new program, once");
+    assert_eq!(call_count(&w, r"^agent start"), 2);
+    assert_eq!(agent_on_task(&w, &id).arr("prompts").iter().filter(|x| text(x).contains("REFUSED WHILE BUSY")).count(), 1, "handed to the new program, once");
     assert!(!task(&id).b("unsent") && task(&id).at("failure").s("stage") != "send");
 }
 
 #[test]
 fn an_agent_that_never_starts_is_shown_as_not_started_and_retry_starts_it_again_with_the_same_text() {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
-    waits(0, 0);
+    submit_waits(0, 0);
     w.patch(|s| { s["slowStart"] = json!(99); s["deaf"] = json!(99); s["pids"] = json!(true); });
     let id = w.add("Never starts");
     delegate(&id);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
-    let typed = the_agent(&w, &id).t("box");
+    drain_jobs();
+    let typed = agent_on_task(&w, &id).t("box");
     assert_eq!((task(&id).t("stage"), row(&id).t("note")), ("working".into(), "Has not started yet: pressing enter again".into()));
     shows(&w, &id, &format!("╭──────────╮\n│ > {} │\n╰──────────╯\n  ? for shortcuts", typed.lines().last().unwrap_or("")), false);
-    for _ in 0..(TRIES + 2) { pass(&w); }
+    for _ in 0..(TRIES + 2) { housekeep(&w); }
     let c = task(&id); let r = row(&id);
-    assert_eq!(count(&w, r"^agent send-keys .* enter$") as i64, TRIES, "a few tries, then no more");
-    assert_eq!(count(&w, r"^agent prompt"), 1);
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$") as i64, TRIES, "a few tries, then no more");
+    assert_eq!(call_count(&w, r"^agent prompt"), 1);
     assert_eq!((c.t("stage"), r.t("state"), r.t("note")), ("failed".into(), "error".into(), NOT_STARTED.to_string()));
     assert_eq!(c.at("failure").s("title"), "The agent has not started on its instructions");
     assert!(c.at("failure").s("next").starts_with(&format!("Retry ({}) starts the agent's program again", tw_flow::board::keys::key_name("yes"))));
@@ -102,7 +98,7 @@ fn an_agent_that_never_starts_is_shown_as_not_started_and_retry_starts_it_again_
     settle(&id);
     let c = task(&id);
     let ps: Vec<String> = calls(&w).into_iter().filter(|x| x.starts_with("agent prompt")).collect();
-    assert_eq!(count(&w, r"^agent start"), 2);
+    assert_eq!(call_count(&w, r"^agent start"), 2);
     assert_eq!(ps.len(), 2); assert_eq!(ps[1], ps[0]);
     assert!(!c.b("unsent") && !c.b("sent") && c.at("failure").s("stage") != "send" && c.s("stage") != "failed");
 }
@@ -111,17 +107,17 @@ fn an_agent_that_never_starts_is_shown_as_not_started_and_retry_starts_it_again_
 fn a_draft_a_fresh_omp_never_submitted_gets_enter_a_bounded_number_of_times_and_is_then_not_started() {
     // Tern's counters moved as omp drew its screen, and omp has no session file: nothing proves the text taken.
     let (w, id, typed) = lost_brief("Never reached");
-    for _ in 0..(TRIES + 3) { pass(&w); }
+    for _ in 0..(TRIES + 3) { housekeep(&w); }
     let c = task(&id);
     assert_eq!((c.t("stage"), row(&id).t("note"), c.at("failure").t("stage")), ("failed".into(), NOT_STARTED.to_string(), "send".into()));
     assert_eq!((c.at("unsent").t("text"), c.at("unsent").b("typed")), (typed, true));
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), TRIES as usize, "enter, a bounded number of times, and never the text again");
-    assert_eq!(count(&w, r"^agent prompt"), 1);
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$"), TRIES as usize, "enter, a bounded number of times, and never the text again");
+    assert_eq!(call_count(&w, r"^agent prompt"), 1);
     tw_flow::clock::set(None);
     tw_flow::actions::finish_line::retry(&id).unwrap();
     settle(&id);
     let ps: Vec<String> = calls(&w).into_iter().filter(|x| x.starts_with("agent prompt")).map(|x| x.splitn(4, ' ').nth(3).unwrap_or("").to_string()).collect();
-    assert_eq!((count(&w, r"^agent start"), ps.len()), (2, 2));
+    assert_eq!((call_count(&w, r"^agent start"), ps.len()), (2, 2));
     assert_eq!(ps[1], ps[0], "the same text, handed to the new program");
     assert!(!task(&id).b("unsent") && task(&id).at("failure").s("stage") != "send");
 }
@@ -132,10 +128,10 @@ fn a_start_whose_saved_conversation_holds_the_brief_is_not_failed_though_only_th
     let file = w.base.join("conversation.jsonl");
     std::fs::write(&file, format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": typed }, "timestamp": tw_flow::clock::iso(tw_flow::clock::now()) }))).unwrap();
     tw_flow::store::tasks::patch(&id, |t| { t.put("transcript", file.display().to_string()); }).unwrap();
-    pass(&w);
+    housekeep(&w);
     assert!(task(&id).at("unconfirmed").is_null() && !task(&id).b("sent"), "its saved conversation proves it took the text");
     tw_flow::clock::set(Some(tw_flow::clock::now() + 600_000));
-    for _ in 0..2 { pass(&w); }
+    for _ in 0..2 { housekeep(&w); }
     let c = task(&id);
     assert_eq!((c.t("stage"), c.b("unsent"), c.at("failure").s("stage") == "send"), ("working".into(), false, false));
 }

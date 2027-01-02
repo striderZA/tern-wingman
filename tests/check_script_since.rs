@@ -1,14 +1,14 @@
 //! [real programs] What the shorter check of a fix round runs (`scripts/changed-tests.sh`, for `check.sh --since`):
 //! the test files a change since a commit reaches, by their names or by naming its module, or `all` where it cannot
 //! tell: a file every test shares, one no test names, one that is not code or a page, a commit the branch lost.
+use crate::common;
 use std::path::{Path, PathBuf};
 
 /// A small repo laid out as this one is, with the script, and a first commit to pick from.
 struct Repo { dir: PathBuf, first: String }
 impl Repo {
     fn new() -> Repo {
-        let dir = std::env::temp_dir().join(format!("sw-changed-tests-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = common::fresh_dir("sw-changed-tests");
         let mut r = Repo { dir, first: String::new() };
         for f in ["tests/main.rs", "tests/sync.rs", "tests/sync_conflict.rs", "tests/board_keys.rs", "tests/remote_board.rs", "tests/guard.rs", "tests/common/mod.rs",
             "tests/far/mod.rs", "src/lib.rs", "crates/flow/src/lib.rs", "crates/flow/src/sync/conflict.rs", "crates/flow/src/finish/wrapup.rs", "crates/flow/src/board/keys.rs", "crates/board/src/board/view/panel/mod.rs", "docs/keys.md", "Cargo.toml"] { r.write(f, "x\n"); }

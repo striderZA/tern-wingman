@@ -11,11 +11,6 @@ use tw_flow::json::*;
 use tw_flow::store::settings::{change::set_value, lookup::Scope};
 use tw_flow::store::tasks::{update, Change};
 
-pub fn pr_world(more: Value) -> World {
-    let mut s = json!({ "review.when": "never" });
-    for (k, v) in more.as_object().cloned().unwrap_or_default() { s[k] = v; }
-    world_with(Opts { repo: true, origin: true, settings: s, ..Default::default() })
-}
 pub fn view(head: &str, check: Value) -> Value { json!({ "state": "OPEN", "headRefOid": head, "statusCheckRollup": [check], "comments": [], "reviews": [], "author": { "login": "me" } }) }
 pub fn none(head: &str) -> Value { json!({ "state": "OPEN", "headRefOid": head, "statusCheckRollup": [], "comments": [], "reviews": [], "author": { "login": "me" } }) }
 pub fn running(head: &str) -> Value { view(head, json!({ "__typename": "CheckRun", "name": "build", "status": "IN_PROGRESS", "conclusion": "" })) }
@@ -26,7 +21,6 @@ pub const LOG: &str = "build\tRun tests\t2026-10-14T10:00:00.0000000Z running 3 
 pub fn origin(w: &World) -> String { w.base.join("origin.git").display().to_string() }
 pub fn rollup(view: Value) -> Value { view["statusCheckRollup"].clone() }
 pub fn merged(w: &World) -> bool { gh_log(w).lines().any(|l| l.starts_with("pr merge")) }
-pub fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
 /// What a merge that waits for GitHub's checks says (how far they are) and which it waits for, each once.
 #[track_caller]
 pub fn waits(t: &Obj, says: &str, names: &str) {

@@ -90,4 +90,4 @@ pub fn summary(s: &State) -> (String, Value) {
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -10,16 +10,8 @@ use tw_flow::json::*;
 fn line(file: &Path, o: Value) { use std::io::Write; let mut f = std::fs::OpenOptions::new().create(true).append(true).open(file).unwrap(); writeln!(f, "{o}").unwrap(); }
 fn iso(at: i64) -> String { tw_flow::clock::iso(at) }
 fn prompt(file: &Path, at: i64, text: &str) { line(file, json!({ "type": "user", "uuid": format!("u{at}"), "timestamp": iso(at), "message": { "role": "user", "content": text } })); }
-fn says(file: &Path, at: i64, text: &str) { line(file, json!({ "type": "assistant", "uuid": format!("a{at}"), "timestamp": iso(at), "message": { "id": format!("msg_{at}"), "role": "assistant", "stop_reason": "end_turn", "content": [{ "type": "text", "text": text }] } })); }
-fn pane(w: &World, id: &str, status: &str, complete: bool) {
-    let p = task(id).at("link").t("pane");
-    w.patch(|s| { let seq = s.i("seq") + 1; s["seq"] = json!(seq); for x in s["panes"].as_array_mut().unwrap() { if x.s("pane_id") == p { x["agent"]["status"] = json!(status); x["agent"]["seq"] = json!(seq); if complete { x["agent"]["completion"] = json!(seq); } } } });
-    on_pane(w, &p);
-}
-fn reported(id: &str, file: &Path) { tw_flow::turn::turn_ended(id, "agent", "tok", 0, &[json!({ "session_id": "s1", "transcript_path": file.display().to_string() }).to_string()]); }
 fn ask(id: &str, msg: &str) { tw_flow::actions::filing::report(id, tw_flow::actions::filing::Report { state: "blocked".into(), kind: "question".into(), msg: msg.into(), own: "agent", ..Default::default() }).unwrap(); }
 fn say(id: &str, state: &str, own: &'static str) -> Result<tw_flow::store::tasks::Task, String> { tw_flow::actions::filing::report(id, tw_flow::actions::filing::Report { state: state.into(), msg: "all done".into(), own, ..Default::default() }).map_err(|e| e.msg) }
-fn reviewers(w: &World) -> usize { let r = regex::Regex::new(r"-r(-\d+)?$").unwrap(); w.state().arr("panes").iter().filter(|p| r.is_match(p.at("agent").s("name"))).count() }
 fn at_work(w: &World, research: bool) -> (String, PathBuf) {
     w.script(json!({ "worker": [{ "status": "working" }] }));
     let id = tw_flow::actions::filing::add(&w.root, "Interview the human", tw_flow::actions::filing::AddOpts { research: Some(research), ..Default::default() }).unwrap().t("id");

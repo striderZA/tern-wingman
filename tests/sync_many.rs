@@ -9,8 +9,6 @@ use tw_flow::actions::{finish_line, talk};
 use tw_flow::json::*;
 use tw_flow::store::tasks::{update, Change};
 
-fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
 /// Someone else pushes to `branch` at the remote: what they pushed.
 fn they_push(w: &World, branch: &str, file: &str) -> String {
     let other = w.base.join("other");

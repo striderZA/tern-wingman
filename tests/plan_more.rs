@@ -6,11 +6,6 @@ use common::*;
 use serde_json::json;
 use tw_flow::json::*;
 use tw_flow::plan as P;
-use tw_flow::store::settings::change::{set_value, unset_value};
-use tw_flow::store::settings::lookup::{lookup, setting, Scope};
-
-fn from(name: &str, t: &Obj) -> String { lookup(name, &Scope::task(t), &tw_flow::store::settings::places::yours()).unwrap().from }
-
 
 #[test]
 fn what_the_plans_writer_the_builder_and_the_reviewer_are_told() {

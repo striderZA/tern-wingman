@@ -1,20 +1,18 @@
 //! What the tests share: a world of their own (a temporary board folder, a git repo, a fake Tern plugin answering in the
 //! test's thread, a fake gh and opener), and running what would have been detached runners until nothing moves. No model
 //! calls, no real Tern, no real board.
-#![allow(dead_code)]
-pub mod fixtures;
 pub mod gh;
-pub mod opener;
 pub mod origin;
 pub mod peer;
-pub mod pipe;
 pub mod probe;
 pub mod plugin;
 pub mod procs;
+pub mod recovery;
 pub mod script;
 pub mod template;
 pub mod worktrees;
 pub use origin::{reach, reach_push, ORIGIN_URL};
+pub use recovery::*;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,16 +20,32 @@ use std::sync::{Mutex, MutexGuard};
 use tw_flow::json::*;
 
 /// A world sets this process's environment, which every test file shares (they are one test program): one test at a
-/// time in all of them. A test that sets the environment without a world takes the same turn (`one_at_a_time`).
+/// time in all of them.
 static ONE: Mutex<()> = Mutex::new(());
-pub fn one_at_a_time() -> MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
+fn one_at_a_time() -> MutexGuard<'static, ()> { ONE.lock().unwrap_or_else(|e| e.into_inner()) }
 static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// The flow still takes a socket argument: it names the Tern session the board is for (tern::cli::current_session).
 const SOCKET: &str = "default";
-pub struct World { pub base: PathBuf, pub root: PathBuf, pub peer: Rc<peer::FakePeer>, pub gh: Rc<gh::FakeGh>, pub opener: Rc<opener::FakeOpener>, pub socket: String, _one: MutexGuard<'static, ()> }
+pub struct World { pub base: PathBuf, pub root: PathBuf, pub peer: Rc<peer::FakePeer>, pub gh: Rc<gh::FakeGh>, pub socket: String, _one: MutexGuard<'static, ()> }
 #[derive(Default)]
 pub struct Opts { pub repo: bool, pub settings: Value, pub repo_settings: Option<Value>, pub origin: bool }
 pub fn git(cwd: &Path, a: &[&str]) -> String { worktrees::git(cwd, a).unwrap_or_else(|e| panic!("git {a:?}: {e}")) }
+/// A path as a POSIX shell sees it: forward slashes on Windows, unchanged on Unix.
+pub fn sh_path(p: &Path) -> String { p.display().to_string().replace('\\', "/") }
+#[cfg(unix)]
+pub fn executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+#[cfg(not(unix))]
+pub fn executable(_path: &Path) {}
+/// A fresh temp folder for a script test, removed if it already existed from an earlier run.
+pub fn fresh_dir(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
 fn set(k: &str, v: &str) { unsafe { std::env::set_var(k, v) } }
 /// Makes every file and folder under `p` writable, so it can be removed (a read-only file cannot be, on Windows).
 /// Links are not followed: a link's target is not the world's to change.
@@ -48,6 +62,14 @@ fn clear_read_only(p: &Path) {
     }
 }
 pub fn world() -> World { world_with(Opts { repo: true, ..Default::default() }) }
+/// A world without a repo: enough for tests of settings and pure code, without copying a template repo.
+pub fn bare_world() -> World { world_with(Opts::default()) }
+/// A world with an origin and no automatic review, for pull-request tests; `more` adds settings.
+pub fn pr_world(more: Value) -> World {
+    let mut s = json!({ "review.when": "never" });
+    for (k, v) in more.as_object().cloned().unwrap_or_default() { s[k] = v; }
+    world_with(Opts { repo: true, origin: true, settings: s, ..Default::default() })
+}
 pub fn world_with(o: Opts) -> World {
     let one = one_at_a_time();
     tw_flow::clock::set(None);
@@ -99,10 +121,9 @@ pub fn world_with(o: Opts) -> World {
     // gh too: never the real program, never the network.
     let gh = Rc::new(gh::FakeGh::default());
     { let g = gh.clone(); tw_flow::flow::git::set_fake_gh(Some(Rc::new(move |a: &[String]| g.run(a)))); }
-    // And the browser's opener: a link opened is only logged.
-    let opener = Rc::new(opener::FakeOpener::default());
-    { let o = opener.clone(); tw_flow::opener::set_fake(Some(Rc::new(move |l: &str| o.run(l)))); }
-    World { base, root, peer, gh, opener, socket: SOCKET.into(), _one: one }
+    // And the browser's opener: no test launches a real browser.
+    tw_flow::opener::set_fake(Some(Rc::new(|_| Ok(()))));
+    World { base, root, peer, gh, socket: SOCKET.into(), _one: one }
 }
 impl Drop for World {
     // Out of the world's folder before it goes (a test may have gone into it): the other tests run in this same
@@ -116,8 +137,6 @@ impl World {
     pub fn patch(&self, f: impl FnOnce(&mut Value)) { f(&mut self.peer.st.borrow_mut()); }
     pub fn pane_of(&self, t: &Obj) -> Value { self.state().arr("panes").iter().find(|p| p.s("pane_id") == t.at("link").s("pane")).cloned().unwrap_or(Value::Null) }
     pub fn root_str(&self) -> String { self.root.display().to_string() }
-    /// The rest of a scripted turn, now (peer.rs: the agent script player).
-    pub fn go_on(&self, t: &Obj) { self.peer.go_on(t.at("link").s("pane")); }
     /// What the fake gh answers from now on (gh.rs).
     pub fn gh_says(&self, c: Value) { *self.gh.cfg.borrow_mut() = c; }
     pub fn add(&self, title: &str) -> String { tw_flow::actions::filing::add(&self.root, title, Default::default()).unwrap().t("id") }
@@ -125,11 +144,26 @@ impl World {
 /// A task as the board names it in words: its repo's key and its number (`PRJ-1` for proj/1).
 pub fn short(id: &str) -> String { tw_flow::store::keys::say_id(id, &tw_flow::store::keys::repo_keys()) }
 pub fn task(id: &str) -> Obj { tw_flow::store::tasks::get(id).unwrap_or_else(|| panic!("no task {id}")) }
+/// One forced housekeeping pass, as the keeper or any hook runs it.
+pub fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
+/// Run the jobs that would have been detached runners, once.
+pub fn drain_jobs() { tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); }); }
+/// Whether `sha` is in `dir`'s HEAD history.
+pub fn holds(dir: &Path, sha: &str) -> bool { worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
+/// A task's worktree folder.
+pub fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
+/// Commit `files` to main in the world's repo and return the new commit.
+pub fn main_moves(w: &World, files: &[(&str, &str)]) -> String {
+    for (f, body) in files { std::fs::write(w.root.join(f), body).unwrap(); }
+    git(&w.root, &["add", "-A"]);
+    git(&w.root, &["commit", "-qm", "main moves"]);
+    git(&w.root, &["rev-parse", "HEAD"])
+}
 /// Run the jobs that would have been detached runners, until nothing moves.
 pub fn settle(id: &str) -> Obj {
     let seen = || { let t = tw_flow::store::tasks::get(id).unwrap_or_default(); let mut h = t.at("handled").clone(); if let Some(o) = h.as_object_mut() { o.remove("at"); } let mut l = t.at("last").clone(); if let Some(o) = l.as_object_mut() { o.remove("at"); } json!([t.at("stage"), h, t.at("armedAt"), l]).to_string() };
     for _ in 0..12 {
-        tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+        drain_jobs();
         let before = seen();
         // The hook looks at the task's pane between the jobs, as the board's own tick does (v1.0.0 common/mod.rs settle).
         let pane = task(id).at("link").s("pane").to_string();
@@ -154,14 +188,29 @@ pub fn row(id: &str) -> Obj {
 /// The rows of every task on the board, as `row` reads them.
 pub fn board_rows() -> Vec<Obj> { tw_flow::store::tasks::shared(tw_flow::store::tasks::ListOpts { include_archived: true, ..Default::default() }).iter().map(|t| row(&t.s("id"))).collect() }
 pub fn delegate(id: &str) { tw_flow::actions::start::delegate(id, vec![]).unwrap_or_else(|e| panic!("delegate {id}: {}", e.msg)); }
-/// v1.0.0's fake wrote its deferred notes here. The Tern fake has none: a note is written where the test says it is.
-pub fn flush() {}
 pub fn read(p: &Path) -> String { std::fs::read_to_string(p).unwrap_or_default() }
-/// The folder pi keeps a working folder's conversations in, under its sessions: named after its path (`--home-me-app--`).
-pub fn pi_folder(cwd: &Path) -> String { let p = cwd.display().to_string(); format!("--{}--", p.strip_prefix('/').unwrap_or(&p).replace(['/', '\\', ':'], "-")) }
 /// The pane's agent, as the fake Tern plugin has it now.
 pub fn agent_of(w: &World, pane: &str) -> Value { w.state().arr("panes").iter().find(|p| p.s("pane_id") == pane).map(|p| p.at("agent").clone()).unwrap_or(Value::Null) }
 pub fn prompts(w: &World, pane: &str) -> Vec<String> { agent_of(w, pane).arr("prompts").iter().map(text).collect() }
+pub fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
+pub fn agent_on_task(w: &World, id: &str) -> Value { agent_of(w, task(id).at("link").s("pane")) }
+pub fn said_times(w: &World, id: &str, words: &str) -> usize { agent_on_task(w, id).arr("prompts").iter().filter(|x| text(x).contains(words)).count() }
+pub fn matching_calls(w: &World, re: &str) -> Vec<String> { let r = regex::Regex::new(re).unwrap(); calls(w).into_iter().filter(|c| r.is_match(c)).collect() }
+pub fn call_count(w: &World, re: &str) -> usize { matching_calls(w, re).len() }
+pub fn submit_waits(ready: i64, submit: i64) { unsafe { std::env::set_var("TERN_WINGMAN_READY_MS", ready.to_string()); std::env::set_var("TERN_WINGMAN_SUBMIT_MS", submit.to_string()); } }
+pub fn submit_tell(id: &str, words: &str) { tw_flow::actions::talk::tell(id, words, false).unwrap(); }
+pub fn first_agent(w: &World, f: impl FnOnce(&mut Value)) { w.patch(|s| { if let Some(p) = s["panes"].as_array_mut().unwrap().iter_mut().find(|p| p.at("agent").is_object()) { f(&mut p["agent"]); } }); }
+pub fn kept(t: &Obj) -> String { t.arr("kept").first().map(text).unwrap_or_default() }
+pub fn workspace_open(w: &World, t: &Obj) -> bool { w.state().arr("workspaces").iter().any(|x| x.s("workspace_id") == t.at("link").s("workspace")) }
+/// One housekeeping pass and the clean-up jobs it starts for this task.
+pub fn cleanup_pass(w: &World, id: &str) -> usize {
+    let _ = std::fs::remove_dir_all(tw_flow::store::files::data_dir().join("stamps"));
+    tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
+    housekeep(w);
+    let jobs: Vec<(String, String, Vec<String>)> = tw_flow::runner::JOBS.with(|j| std::mem::take(&mut *j.borrow_mut())).into_iter().filter(|(job, i, _)| job == "cleanup" && i == id).collect();
+    for (_, _, extra) in &jobs { tw_flow::land::cleanup_job(id, if extra.iter().any(|e| e == "--merged") { "merged" } else { "always" }); }
+    jobs.len()
+}
 /// The agent's program in the pane exits with `status`, as Tern reports it: the pane stays listed with its exit
 /// recorded and no agent on it.
 pub fn pane_exit(w: &World, pane: &str, status: i64) {
@@ -196,7 +245,7 @@ pub fn to_approval(w: &World, title: &str) -> String {
 /// finished ones) runs between the rounds.
 pub fn settle_all(id: &str) -> Obj {
     for _ in 0..30 {
-        tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+        drain_jobs();
         tw_flow::housekeeping::housekeeping(SOCKET, tw_flow::housekeeping::Force::Yes);
         if tw_flow::runner::JOBS.with(|j| j.borrow().is_empty()) { break; }
     }
@@ -206,6 +255,15 @@ pub fn kids(id: &str) -> Vec<Obj> { tw_flow::store::attempts::attempts_of(&task(
 pub fn kid(id: &str, letter: &str) -> Obj { kids(id).into_iter().find(|c| c.s("letter") == letter).unwrap_or_default() }
 pub fn step(n: i64) -> Value { json!({ "files": { "f.txt": format!("v{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
 pub fn delegate_with(id: &str, asked: Value) -> Obj { tw_flow::actions::start::delegate(id, asked.as_object().cloned().unwrap_or_default().into_iter().collect()).unwrap_or_else(|e| panic!("delegate {id}: {}", e.msg)) }
+/// A task at work for a limits test, with a passing reviewer script and its token counter armed.
+pub fn limits_at_work(w: &World, settings: Value) -> String {
+    w.script(json!({ "worker": vec![json!({ "status": "working" }); 6], "reviewer": [{ "verdict": { "meets": true, "text": "Looked at it.", "findings": [] } }] }));
+    let id = w.add("Long work");
+    delegate_with(&id, settings);
+    assert_eq!(settle(&id).s("stage"), "working");
+    tw_flow::store::marks::set_token(&id, "agent", "tok", 0).unwrap();
+    id
+}
 /// A world whose waits are short and whose agents are processes of their own that the board can end.
 pub fn cut_world(waits: &str, settings: Value) -> World {
     let w = world_with(Opts { repo: true, settings, ..Default::default() });

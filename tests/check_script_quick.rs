@@ -1,27 +1,17 @@
 //! [real programs] The local edit/test path's profile choice (`scripts/check.sh --quick`, `scripts/check-sharded.sh --quick`):
 //! --quick puts `--profile quick` on every cargo call; without it the dev profile stays the final gate; the test-name filter
 //! is passed through. A fake cargo records its arguments. Runs on Windows (git-bash) and Linux.
+use crate::common;
+use common::{executable, fresh_dir, sh_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-#[cfg(unix)]
-fn executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-#[cfg(not(unix))]
-fn executable(_path: &Path) {}
-
-/// A path as a POSIX shell sees it: forward slashes on Windows, unchanged on Unix.
-fn sh_path(p: &Path) -> String { p.display().to_string().replace('\\', "/") }
 
 /// A worktree laid out as this one is, with the check scripts and a fake cargo that logs each call.
 struct Repo { dir: PathBuf, log: PathBuf }
 
 impl Repo {
     fn new() -> Repo {
-        let dir = std::env::temp_dir().join(format!("tw-check-quick-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = fresh_dir("tw-check-quick");
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));

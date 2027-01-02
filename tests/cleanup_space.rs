@@ -8,9 +8,7 @@ use tw_flow::actions::{archive, filing, finish_line, talk};
 use tw_flow::json::*;
 
 fn done(id: &str) { filing::report(id, filing::Report { state: "done".into(), ..Default::default() }).unwrap(); }
-fn kept(t: &Obj) -> String { t.arr("kept").first().map(text).unwrap_or_default() }
 fn ws_ids(w: &World) -> Vec<String> { w.state().arr("workspaces").iter().map(|x| x.t("workspace_id")).collect() }
-fn open(w: &World, t: &Obj) -> bool { w.state().arr("workspaces").iter().any(|x| x.s("workspace_id") == t.at("link").s("workspace")) }
 fn busy(w: &World, pane: &str) { w.patch(|s| { for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["busy"] = json!(true); } } }); }
 fn ready(w: &World, n: i64) -> Obj {
     w.script(json!({ "worker": [{ "files": { format!("g{n}.txt"): "x\n" }, "commit": format!("g{n}"), "note": "Did it." }] }));
@@ -109,7 +107,7 @@ fn clean_up_closes_no_space_with_something_of_yours_running_in_it_nor_one_herdr_
     done(t.s("id"));
     let t = settle(t.s("id"));
     // the space in use is the reason it is kept: Tern does not say what runs in the other pane, so it is kept whole
-    assert!(t.arr("kept").iter().any(|k| text(k).contains("its space is in use in another of its panes")), "{:?}", t.at("kept")); assert!(open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
+    assert!(t.arr("kept").iter().any(|k| text(k).contains("its space is in use in another of its panes")), "{:?}", t.at("kept")); assert!(workspace_open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
     assert!(w.state().arr("panes").iter().any(|p| p.s("pane_id") == mine));
     // the same after a merge: the worktree is not pulled from under your command
     let t = ready(&w, 2);
@@ -118,7 +116,7 @@ fn clean_up_closes_no_space_with_something_of_yours_running_in_it_nor_one_herdr_
     finish_line::approve(t.s("id"), None, false).unwrap();
     let t = settle(t.s("id"));
     assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
-    assert!(kept(&t).contains("its space is in use"), "{}", kept(&t)); assert!(open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
+    assert!(kept(&t).contains("its space is in use"), "{}", kept(&t)); assert!(workspace_open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
     // Tern does not answer whether the agent works: unknown is not "nobody there"
     let t = ready(&w, 3);
     tw_flow::store::tasks::update(t.s("id"), |c| { c.put("stage", "done"); Ok(tw_flow::store::tasks::Change::Write) }).unwrap();
@@ -126,5 +124,5 @@ fn clean_up_closes_no_space_with_something_of_yours_running_in_it_nor_one_herdr_
     tw_flow::land::cleanup_job(t.s("id"), "merged");
     w.patch(|s| s["agentGetFails"] = json!(false));
     let t = task(t.s("id"));
-    assert!(kept(&t).contains("its space is in use"), "{}", kept(&t)); assert!(open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
+    assert!(kept(&t).contains("its space is in use"), "{}", kept(&t)); assert!(workspace_open(&w, &t)); assert!(Path::new(t.s("worktree")).exists());
 }

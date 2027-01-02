@@ -11,6 +11,7 @@ use tw_flow::store::settings::lookup::Scope;
 
 fn from(v: &str) { set_value("workspace.from", &json!(v), &Scope::you()).unwrap(); }
 fn started(w: &World, title: &str) -> Obj { w.script(json!({ "worker": [{ "status": "working" }] })); let id = w.add(title); delegate(&id); settle(&id) }
+
 fn head(dir: &Path) -> String { git(dir, &["rev-parse", "HEAD"]) }
 /// A commit of your own in your checkout, not pushed anywhere: the commit's sha.
 fn local_commit(w: &World, file: &str) -> String {

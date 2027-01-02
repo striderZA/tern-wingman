@@ -3,7 +3,7 @@
 //! restarted without gh's login it says it cannot read them, and goes on once gh reads again; names remembered for an
 //! earlier commit, or read another way, never hold it.
 use crate::common;
-use crate::pull_requests_checks::{merged, none, pr_world, waits};
+use crate::pull_requests_checks::{merged, none, waits};
 use common::*;
 use serde_json::{json, Value};
 use tw_flow::actions::finish_line;

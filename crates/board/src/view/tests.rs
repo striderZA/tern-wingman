@@ -4,12 +4,13 @@
 use super::input::from_event;
 use super::view;
 use crate::board::data::Data;
+use crate::board::job::Job;
 use crate::board::keys::Press;
 use crate::board::state::{Ctx, Rec, State};
 use crate::board::update::{list::relist, update, Effect, Event};
 use crate::json::*;
 
-const NOW: i64 = 1_000_000_000;
+pub(super) const NOW: i64 = 1_000_000_000;
 pub fn home() {
     static HOME: std::sync::Once = std::sync::Once::new();
     HOME.call_once(|| {
@@ -49,7 +50,7 @@ pub fn board() -> State {
 }
 fn key(s: &mut State, c: &str) -> Vec<Effect> { update(s, Event::Key(Press::chord(c))) }
 fn typed(s: &mut State, text: &str) { for c in text.chars() { update(s, Event::Key(Press::char(c))); } }
-fn events(s: &mut State, ev: Value) -> Vec<Effect> { from_event(s, &ev).into_iter().flat_map(|e| update(s, e)).collect() }
+pub(super) fn events(s: &mut State, ev: Value) -> Vec<Effect> { from_event(s, &ev).into_iter().flat_map(|e| update(s, e)).collect() }
 
 /// The snapshot `name`: compared with its file; written when `UPDATE_SNAPSHOTS` is set or the file is not there yet in a
 /// local run (never in CI).
@@ -61,12 +62,12 @@ fn snap(name: &str, v: &Value) {
     assert!(want.replace("\r\n", "\n") == now, "the view `{name}` changed: UPDATE_SNAPSHOTS=1 cargo test writes it, and the diff of {} is read before it is kept", path.display());
 }
 /// Every node of a view, to look things up in it.
-fn find<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
+pub(super) fn find<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
     if v.get("k").and_then(|k| k.as_str()).is_some() && v.pointer("/p/key").and_then(|k| k.as_str()) == Some(key) { out.push(v); }
     for c in v.get("c").and_then(|c| c.as_array()).into_iter().flatten() { find(c, key, out); }
 }
-fn node<'a>(v: &'a Value, key: &str) -> &'a Value { let mut o = vec![]; find(v, key, &mut o); o.into_iter().next().unwrap_or_else(|| panic!("no node keyed {key}")) }
-fn has(v: &Value, key: &str) -> bool { let mut o = vec![]; find(v, key, &mut o); !o.is_empty() }
+pub(super) fn node<'a>(v: &'a Value, key: &str) -> &'a Value { let mut o = vec![]; find(v, key, &mut o); o.into_iter().next().unwrap_or_else(|| panic!("no node keyed {key}")) }
+pub(super) fn has(v: &Value, key: &str) -> bool { let mut o = vec![]; find(v, key, &mut o); !o.is_empty() }
 
 #[test]
 fn the_list_page_is_a_table_of_every_row_with_tabs_and_the_selected_card() {
@@ -83,7 +84,7 @@ fn the_list_page_is_a_table_of_every_row_with_tabs_and_the_selected_card() {
     assert_eq!(tabs["p"]["items"].as_array().unwrap().len(), 8);
     assert_eq!(tabs["p"]["items"][1]["label"], "Needs you 1");
     let detail = node(&v["main"], "detail");
-    assert_eq!(detail["p"]["head"], "#2  Fix the login".replace("#2", "#2"));
+    assert_eq!(detail["p"]["head"], "#2  Fix the login");
     assert!(has(detail, "bar"), "the card has its buttons");
 }
 #[test]
@@ -194,13 +195,13 @@ fn enter_adds_a_task_from_the_dock_and_the_box_empties() {
     let mut s = board();
     typed(&mut s, "write the notes");
     let fx = key(&mut s, "enter");
-    assert!(fx.iter().any(|f| matches!(f, Effect::Run(crate::board::job::Job::Add { text, .. }) if text == "write the notes")), "{fx:?}");
+    assert!(fx.iter().any(|f| matches!(f, Effect::Run(Job::Add { text, .. }) if text == "write the notes")), "{fx:?}");
     assert!(s.value().is_empty());
 }
 #[test]
 fn the_settings_page_lists_rows_and_a_click_picks_one() {
     let mut s = board();
-    let mut r = (*s.items.iter().find(|r| r.s("id") == "repo/3").unwrap().clone()).clone();
+    let mut r = (**s.items.iter().find(|r| r.s("id") == "repo/3").unwrap()).clone();
     r.insert("snap".into(), json!({ "settings": [
         { "name": "worker.agent", "kind": "work", "value": "omp", "own": false, "from": "built in", "note": "" },
         { "name": "review.rounds", "kind": "work", "value": 5, "own": true, "from": "task", "note": "" },
@@ -264,12 +265,11 @@ fn every_button_in_every_state_names_a_key_of_the_board() {
 }
 
 // ---- the coordinators: the dock is the quick-ask ----------------------------------------------------------------------
-fn ran(fx: &[Effect]) -> Vec<crate::board::job::Job> { fx.iter().filter_map(|f| if let Effect::Run(j) = f { Some(j.clone()) } else { None }).collect() }
+pub(super) fn ran(fx: &[Effect]) -> Vec<Job> { fx.iter().filter_map(|f| if let Effect::Run(j) = f { Some(j.clone()) } else { None }).collect() }
 fn line(to: &str, state: &str, said: &str) -> crate::board::data::CoLine { crate::board::data::CoLine { to: to.into(), name: if to.is_empty() { "Coordinator".into() } else { "repo coordinator".into() }, state: state.into(), said: said.into(), ..Default::default() } }
 
 #[test]
 fn enter_asks_the_coordinator_with_where_you_were_and_ctrl_s_asks_it_to_start_what_it_adds() {
-    use crate::board::job::Job;
     let mut s = board();
     s.data.ready = true;
     s.data.repo_root = "/work/repo".into();
@@ -290,7 +290,6 @@ fn enter_asks_the_coordinator_with_where_you_were_and_ctrl_s_asks_it_to_start_wh
 
 #[test]
 fn with_no_coordinator_on_the_words_are_a_new_task() {
-    use crate::board::job::Job;
     let mut s = board();
     s.data.ready = false;
     typed(&mut s, "write the notes");
@@ -302,7 +301,6 @@ fn with_no_coordinator_on_the_words_are_a_new_task() {
 
 #[test]
 fn space_on_a_projects_heading_talks_to_its_coordinator_follows_the_headings_and_goes_back_to_the_top() {
-    use crate::board::job::Job;
     let mut s = board();
     s.data.ready = true;
     s.by_repo = true;

@@ -3,16 +3,11 @@
 use crate::common;
 use common::*;
 use serde_json::json;
-use std::path::Path;
 use tw_flow::actions::{finish_line, talk};
 use tw_flow::json::*;
 use tw_flow::sync::conflict_log::{conflict_found, conflict_log, conflict_logged, conflict_repaired, conflicts};
 
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
-fn main_moves(w: &World, file: &str, body: &str) -> String { std::fs::write(w.root.join(file), body).unwrap(); git(&w.root, &["add", "-A"]); git(&w.root, &["commit", "-qm", &format!("main: {file}")]); git(&w.root, &["rev-parse", "HEAD"]) }
 fn asking(w: &World, title: &str) -> String { let id = w.add(title); delegate(&id); assert_eq!(settle(&id).s("stage"), "asks"); id }
-fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
-fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
 /// The agent's turn ends by hand: a closing note, and Tern says done.
 fn end_turn(w: &World, t: &Obj, text: &str) {
     let note = tw_flow::flow::task::note_file(t);
@@ -29,7 +24,7 @@ fn a_conflict_with_main_goes_to_the_agent_by_itself_before_any_approval_and_the_
     let w = world();
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "a.txt": "from the agent\n" }, "commit": "agent", "note": "Changed a.txt." }, { "note": null, "status": "working" }] }));
     let id = asking(&w, "Conflict");
-    let target = main_moves(&w, "a.txt", "from main\n");
+    let target = main_moves(&w, &[("a.txt", "from main\n")]);
     talk::tell(&id, "The first one.", false).unwrap();
     let t = settle(&id);
     // rolled back, sent, and nothing to approve
@@ -69,7 +64,7 @@ fn conflict_repairs_are_capped_after_rounds_tries_in_a_row_the_human_is_asked_wi
     // the "repair" changes the file again without bringing main in
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "a.txt": "from the agent\n" }, "commit": "agent", "note": "Changed a.txt." }, { "files": { "a.txt": "still mine\n" }, "commit": "again", "note": "Resolved." }] }));
     let id = asking(&w, "Capped");
-    main_moves(&w, "a.txt", "from main\n");
+    main_moves(&w, &[("a.txt", "from main\n")]);
     talk::tell(&id, "The first one.", false).unwrap();
     let mut t = settle(&id);
     for _ in 0..2 { if t.s("stage") != "asks" { t = settle(&id); } }
@@ -89,7 +84,7 @@ fn after_an_approval_the_sync_is_the_last_safety_net_a_conflict_there_goes_to_th
     let id = w.add("Late");
     delegate(&id);
     assert_eq!(settle(&id).s("stage"), "approval");
-    let target = main_moves(&w, "a.txt", "from main\n"); // main moves and you approve before the board has looked
+    let target = main_moves(&w, &[("a.txt", "from main\n")]); // main moves and you approve before the board has looked
     w.script(json!({ "worker": [{ "merge": target, "files": { "a.txt": "merged\n" }, "commit": "resolve", "note": "Resolved." }] }));
     finish_line::approve(&id, None, false).unwrap();
     let mut t = settle(&id);
@@ -103,7 +98,7 @@ fn after_an_approval_the_sync_is_the_last_safety_net_a_conflict_there_goes_to_th
 
 #[test]
 fn the_record_of_conflicts_a_repair_that_conflicts_again_is_one_conflict_the_minutes_run_to_the_repair_and_nothing_is_written_before_it() {
-    let _w = world();
+    let _w = bare_world();
     let mut t = obj(json!({ "id": "proj/7" }));
     let t0 = chrono::DateTime::parse_from_rfc3339("2026-10-13T10:00:00Z").unwrap().timestamp_millis();
     let at = |ms: i64| tw_flow::clock::set(Some(ms));

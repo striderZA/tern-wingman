@@ -10,7 +10,6 @@ use tw_flow::json::*;
 
 /// The fake plugin, with a look at every operation first (`look`: what you do in the middle of a step, at the same time).
 fn hooked(w: &World) -> Rc<common::peer::Looked> { common::peer::looked(&w.peer, None, None) }
-fn open(w: &World, t: &Obj) -> bool { w.state().arr("workspaces").iter().any(|x| x.s("workspace_id") == t.at("link").s("workspace")) }
 fn set_agent(st: &mut Value, pane: &str, status: &str, done: bool) {
     let seq = st.i("seq") + 1; st["seq"] = json!(seq);
     for p in st["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"]["status"] = json!(status); p["agent"]["seq"] = json!(seq); if done { p["agent"]["completion"] = json!(seq); } } }
@@ -37,7 +36,7 @@ fn clean_up_never_takes_work_that_arrives_while_it_runs_a_reply_waits_and_a_late
     assert!(t.arr("kept")[0].as_str().unwrap().contains("new work arrived during clean-up"), "{}", t.at("kept"));
     assert!(Path::new(t.s("worktree")).join("late.txt").exists());
     assert_eq!(git(&w.root, &["log", "-1", "--format=%s", t.s("branch")]), "late");
-    assert!(!open(&w, &t), "its space still left the sidebar");
+    assert!(!workspace_open(&w, &t), "its space still left the sidebar");
     // the reply goes through afterwards and continues in that worktree
     w.script(json!({ "worker": [{ "files": { "m.txt": "m\n" }, "commit": "m", "note": "Did m." }] }));
     let said = tw_flow::actions::talk::tell(&id, "one more thing", false).unwrap().msg;
@@ -63,7 +62,7 @@ fn a_turn_started_in_the_agents_own_terminal_during_clean_up_keeps_its_terminal_
     assert!(t.arr("kept")[0].as_str().unwrap().contains("its space is in use: a turn in its agent's terminal"), "{}", t.at("kept"));
     assert!(Path::new(t.s("worktree")).exists());
     assert!(!git(&w.root, &["branch", "--list", t.s("branch")]).is_empty());
-    assert!(open(&w, &t), "not closed under its agent");
+    assert!(workspace_open(&w, &t), "not closed under its agent");
     assert!(w.pane_of(&t).at("agent").is_object());
 }
 
@@ -94,7 +93,7 @@ fn a_terminal_turn_that_starts_before_clean_up_and_ends_during_its_first_wait_st
         tw_flow::land::cleanup_job(&id, "merged");
         *h.look.borrow_mut() = None;
         let t = task(&id);
-        let o = open(&w, &t);
+        let o = workspace_open(&w, &t);
         (t, o)
     };
     let kept = |t: &Obj| t.arr("kept").first().map(text).unwrap_or_default();

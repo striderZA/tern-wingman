@@ -5,22 +5,13 @@ use common::*;
 use serde_json::json;
 use tw_flow::json::*;
 
-fn at_work(w: &World, settings: serde_json::Value) -> String {
-    w.script(json!({ "worker": [{ "status": "working" }, { "status": "working" }, { "status": "working" }, { "status": "working" }, { "status": "working" }, { "status": "working" }], "reviewer": [{ "verdict": { "meets": true, "text": "Looked at it.", "findings": [] } }] }));
-    let id = w.add("Long work");
-    delegate_with(&id, settings);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "working");
-    tw_flow::store::marks::set_token(&id, "agent", "tok", 0).unwrap();
-    id
-}
-fn tick(w: &World, now: i64) { let carry = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, Some(&carry)); }
+fn tick(_w: &World, now: i64) { let carry = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, Some(&carry)); }
 fn pane(w: &World, id: &str, status: &str) { set_status(w, task(id).at("link").s("pane"), status); }
 
 #[test]
 fn limit_time_stops_a_run_once_keeps_its_work_and_continue_or_a_higher_limit_carry_on() {
     let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself" }), ..Default::default() });
-    let id = at_work(&w, json!({ "limit.time": "2h" }));
+    let id = limits_at_work(&w, json!({ "limit.time": "2h" }));
     std::fs::write(std::path::Path::new(task(&id).s("worktree")).join("half.txt"), "half done\n").unwrap();
     let t0 = tw_flow::store::runs::run_began(&task(&id));
     assert_eq!(tw_flow::limits::shown::limits_of(&task(&id), t0 + 30 * 60000), Some(json!({ "time": { "limit": "2h", "used": 30 * 60000 } })));

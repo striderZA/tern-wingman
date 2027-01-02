@@ -19,7 +19,7 @@ fn at_most_board_agents_work_at_once_and_a_freed_slot_is_reused() {
     assert_eq!(row(&b).s("note"), "Waiting for a free slot");
     settle(&a);
     assert_eq!(task(&a).s("stage"), "approval", "waiting for approval holds no slot");
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     assert_eq!(settle(&b).s("stage"), "working");
 }
 

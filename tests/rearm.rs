@@ -30,7 +30,7 @@ fn quiet_passes(w: &World, id: &str) -> Obj {
     let t = task(id);
     assert!(tw_flow::flow::chat::held(&t), "waits for you: {} {}", t.s("stage"), t.at("chat"));
     tw_flow::clock::advance(61_000);
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     settle(id)
 }
 

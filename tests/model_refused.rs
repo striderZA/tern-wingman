@@ -4,7 +4,7 @@
 //! for every kind. The error is omp's: an assistant entry of its session file (tests/common/script.rs, `ends`).
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tw_flow::agents::model_refused::{read, Refused};
 use tw_flow::json::*;
 use tw_flow::store::settings::change::set_value;

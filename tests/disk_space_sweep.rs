@@ -40,7 +40,7 @@ fn old_build_output_goes_from_a_kept_worktree_of_a_done_task_after_board_old_bui
 
 #[test]
 fn the_board_sweeps_when_it_opens_after_an_hour_and_from_the_housekeeping_pass_once_a_day() {
-    let _w = world();
+    let _w = bare_world();
     unsafe { std::env::remove_var("TERN_WINGMAN_NO_SWEEP") };
     let sweeps = || tw_flow::runner::JOBS.with(|j| { let n = j.borrow().iter().filter(|(job, _, _)| job == "sweep").count(); j.borrow_mut().clear(); n });
     tw_flow::leftovers::sweep::at_start();

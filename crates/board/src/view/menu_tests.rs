@@ -1,30 +1,18 @@
 //! A task row's right-click menu: the actions of that row, with Queue it naming the delegate key and Cancel it the stop
 //! key; choosing an entry selects that row first, then does what its key does.
-use super::input::from_event;
+use super::tests::{board, events, node, ran, NOW};
 use super::view;
-use super::tests::board;
 use crate::board::job::Job;
 use crate::board::keys::Press;
 use crate::board::state::Rec;
-use crate::board::update::{list::relist, update, Effect, Event};
+use crate::board::update::{list::relist, update, Event};
 use crate::json::*;
 
-const NOW: i64 = 1_000_000_000;
-
-fn events(s: &mut crate::board::state::State, ev: Value) -> Vec<Effect> {
-    from_event(s, &ev).into_iter().flat_map(|e| update(s, e)).collect()
-}
-fn ran(fx: &[Effect]) -> Vec<Job> { fx.iter().filter_map(|f| if let Effect::Run(j) = f { Some(j.clone()) } else { None }).collect() }
-fn find<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
-    if v.pointer("/p/key").and_then(|k| k.as_str()) == Some(key) { out.push(v); }
-    for c in v.get("c").and_then(|c| c.as_array()).into_iter().flatten() { find(c, key, out); }
-}
 /// The menu entries the row `id` offers on a right click.
 fn row_menu(s: &crate::board::state::State, id: &str) -> Vec<String> {
     let v = view(s);
-    let mut tables = vec![];
-    find(&v["main"], "table", &mut tables);
-    let rows = tables[0]["p"]["rows"].as_array().unwrap();
+    let table = node(&v["main"], "table");
+    let rows = table["p"]["rows"].as_array().unwrap();
     let row = rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("no row {id}"));
     row.get("menu").and_then(|m| m.as_array()).map(|m| m.iter().map(|x| x.as_str().unwrap().to_string()).collect()).unwrap_or_default()
 }

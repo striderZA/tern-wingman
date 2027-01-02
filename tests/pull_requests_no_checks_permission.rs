@@ -3,7 +3,7 @@
 //! with their logs) and commit statuses. Passed, failed, still running, no CI at all; what cannot be read is said on the
 //! task, and nothing asks you for a login.
 use crate::common;
-use crate::pull_requests_checks::{merged, none, pane_prompts, pr_world, LOG, waits};
+use crate::pull_requests_checks::{merged, none, LOG, waits};
 use common::*;
 use serde_json::{json, Value};
 use tw_flow::actions::finish_line;

@@ -7,14 +7,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use tw_flow::json::*;
 
-fn work(n: i64) -> Value { json!({ "files": { "f.txt": format!("v{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
 fn tabs_of(w: &World, t: &Obj) -> Vec<String> { w.state().arr("tabs").iter().filter(|x| x.s("workspace_id") == t.at("link").s("workspace")).map(|x| x.t("label")).collect() }
 fn count(w: &World, op: &str) -> usize { calls(w).iter().filter(|c| c.as_str() == op).count() }
 
 #[test]
 fn each_review_opens_a_tab_named_after_its_round_unfocused_and_closes_it_again() {
     let w = world();
-    w.script(json!({ "worker": [work(1), work(2)], "reviewer": [{ "verdict": { "meets": false, "findings": [], "text": "Not it." } }, { "verdict": { "meets": true, "findings": [], "text": "Fine." } }] }));
+w.script(json!({ "worker": [step(1), step(2)], "reviewer": [{ "verdict": { "meets": false, "findings": [], "text": "Not it." } }, { "verdict": { "meets": true, "findings": [], "text": "Fine." } }] }));
     let id = w.add("Fix it");
     delegate(&id);
     let mut t = settle(&id);
@@ -35,7 +34,7 @@ fn each_review_opens_a_tab_named_after_its_round_unfocused_and_closes_it_again()
 #[test]
 fn a_review_under_way_the_reviewer_sits_in_its_own_tab_the_agents_tab_keeps_its_one_pane_and_stop_closes_the_tab() {
     let w = world();
-    w.script(json!({ "worker": [work(1)], "reviewer": [{ "status": "working", "screen": "● Reading the diff\n" }] })); // a reviewer that is still at it
+    w.script(json!({ "worker": [step(1)], "reviewer": [{ "status": "working", "screen": "● Reading the diff\n" }] })); // a reviewer that is still at it
     let id = w.add("Long review");
     // what you see while the review runs, looked at once the reviewer has its brief; then you stop the task
     let seen: Rc<RefCell<Option<(Obj, Value, Vec<String>, String, String)>>> = Rc::default();
@@ -71,7 +70,7 @@ fn a_review_under_way_the_reviewer_sits_in_its_own_tab_the_agents_tab_keeps_its_
 #[test]
 fn a_reviewer_left_over_from_before_a_restart_is_closed_its_tab_or_from_before_reviewers_had_tabs_only_its_pane() {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
-    w.script(json!({ "worker": [work(1)] }));
+    w.script(json!({ "worker": [step(1)] }));
     let id = w.add("Left over");
     delegate(&id);
     let t = settle(&id);

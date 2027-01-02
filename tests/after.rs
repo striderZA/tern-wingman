@@ -19,7 +19,6 @@ pub fn other_repo(w: &World) -> PathBuf {
 }
 /// A command as typed: what it answers, or why it was refused.
 pub fn run(a: &[&str]) -> Result<(Value, String), String> { command(a[0], &parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())).map_err(|e| e.msg) }
-fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 
 #[test]
 fn a_task_waits_for_one_of_another_repo_starts_when_that_merges_and_is_told_what_landed() {

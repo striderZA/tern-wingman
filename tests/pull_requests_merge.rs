@@ -13,7 +13,6 @@ use tw_flow::store::settings::change::set_value;
 use tw_flow::store::settings::lookup::Scope;
 use tw_flow::store::tasks::{update, Change};
 
-fn pr_world() -> World { world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
 fn view(head: &str, state: &str) -> Value {
     let check = if state == "PENDING" { json!({ "name": "build", "state": state }) } else { json!({ "name": "build", "conclusion": state }) };
     json!({ "state": "OPEN", "headRefOid": head, "statusCheckRollup": [check], "comments": [], "reviews": [], "author": { "login": "me" } })
@@ -23,7 +22,7 @@ fn in_sidebar(w: &World, t: &tw_flow::json::Obj) -> bool { w.state().arr("worksp
 
 #[test]
 fn a_pull_request_only_merges_at_the_commit_that_was_reviewed_a_commit_pushed_from_elsewhere_stops_it_also_the_auto_merge() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let id = to_approval(&w, "With a PR");
     let t = task(&id);
     let reviewed = git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]);
@@ -82,7 +81,7 @@ fn a_pull_request_only_merges_at_the_commit_that_was_reviewed_a_commit_pushed_fr
 
 #[test]
 fn a_pull_request_that_github_only_queued_is_not_taken_for_merged_nothing_is_cleaned_up_until_github_says_so() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let id = to_approval(&w, "With a PR");
     let head = task(&id).t("prHead");
     // a repo with a merge queue: gh pr merge answers fine, the pull request stays open
@@ -105,7 +104,7 @@ fn a_pull_request_that_github_only_queued_is_not_taken_for_merged_nothing_is_cle
 
 #[test]
 fn a_queued_pull_request_that_is_closed_without_merging_stops_waiting_and_says_so() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let id = to_approval(&w, "With a PR");
     let head = task(&id).t("prHead");
     w.gh_says(json!({ "queue": true, "view": plain(&head, "OPEN") }));
@@ -170,7 +169,7 @@ fn merging_by_itself_main_merged_in_after_the_review_passed_is_pushed_to_the_pul
     // Its turn: main is merged in (B), the check passes, B is pushed and merges, the review standing for it.
     update(&ahead, |t| { t.put("stage", "done"); t.put("runner", Value::Null); Ok(Change::Write) }).unwrap();
     tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     settle(&id);
     let head = merged_at(&w, &id);
     assert_ne!(head, reviewed); assert!(holds(&w, &head, &main) && holds(&w, &head, &reviewed));
@@ -183,7 +182,7 @@ fn main_merged_in_while_it_waits_for_your_yes_is_pushed_and_the_approval_merges_
     let id = to_approval(&w, "Waits");
     let reviewed = task(&id).t("reviewedHead");
     let main = main_moves(&w, "other.txt", "main\n");
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure")); assert!(holds(&w, t.s("reviewedHead"), &main));
     assert_eq!(at_origin(&w, t.s("branch")), t.t("reviewedHead"), "pushed as soon as it was merged in");

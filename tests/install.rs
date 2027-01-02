@@ -88,7 +88,7 @@ fn a_newer_schema_backs_the_data_up_and_an_older_program_restores_it() {
 
 #[test]
 fn newer_data_with_no_backup_is_refused_and_left_as_it_is() {
-    let _w = world();
+    let _w = bare_world();
     let data = tw_flow::store::files::data_dir();
     schema::write(3, "0.3.0").unwrap();
     std::fs::write(data.join("note.txt"), "v3").unwrap();
@@ -120,7 +120,7 @@ fn install_keeps_the_program_and_its_matching_plugin_in_the_home() {
 
 #[test]
 fn a_link_that_fails_says_how_to_do_it_by_hand() {
-    let _w = world();
+    let _w = bare_world();
     let (code, said) = run(&["install"]);
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("the files are in place, link them with: tern plugin link"), "{said}");
@@ -165,7 +165,7 @@ fn update_keeps_a_checked_archive_and_runs_its_own_install() {
 #[test]
 fn a_new_version_that_fails_to_install_leaves_the_installed_one_in_place() {
     use std::os::unix::fs::PermissionsExt;
-    let _w = world();
+    let _w = bare_world();
     assert_eq!(run(&["install", "--no-link"]).0, 0);
     let bad = layout::exe("99.0.0");
     std::fs::create_dir_all(bad.parent().unwrap()).unwrap();

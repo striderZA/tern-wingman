@@ -39,7 +39,7 @@ fn watching(id: &str, f: impl FnOnce() -> Obj) -> (Obj, Vec<String>) {
 
 #[test]
 fn the_wait_grows_a_few_times_says_why_and_when_and_holds_only_where_it_was_set() {
-    let _w = world();
+    let _w = bare_world();
     assert_eq!(retry_waits(), vec![60000, 120000, 240000, 480000]);
     let now = 1000000;
     assert_eq!(wait_line(&json!({ "who": "reviewer", "reason": "model is at capacity", "until": now + 120000 }), now), "Reviewer's model is at capacity, trying again in 2m");

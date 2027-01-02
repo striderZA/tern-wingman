@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tw_flow::json::*;
 
-fn text_of(v: &Value) -> String { v.as_str().unwrap_or("").to_string() }
 fn write(path: &Path, body: &str) { if let Some(d) = path.parent() { let _ = std::fs::create_dir_all(d); } let _ = std::fs::write(path, body); }
 fn task_dir(id: &str) -> PathBuf { let mut p = tw_flow::store::files::data_dir().join("tasks"); for part in id.split('/') { p.push(part); } p }
 /// The task the agent was told it is on (its first prompt's task line), if that task has a folder on the board.
@@ -87,7 +86,6 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
         if step.at("note").is_string() {
             let latest = st["panes"][pn]["agent"].arr("prompts").last().map(text).unwrap_or_default();
             let file = match (note_path(&latest), &mine) {
-                _ if step.b("oldNote") => dir.join(".tern-wingman").join("closing-note.md"),
                 (Some(p), _) => p,
                 (None, Some(m)) => m.join("closing-note.md"),
                 (None, None) => dir.join(".tern-wingman").join("closing-note.md"),
@@ -129,7 +127,6 @@ fn run(st: &mut Value, pn: usize, prompt: &str, step: Value) {
     else if step.at("ends").is_object() { ends_write(st, pn, &first, prompt, &role_of(&name), &step); }
     // `saves`: a program that saves its conversation (omp) has a session file once it has taken a prompt.
     else if st.b("saves") { if let Some((file, _)) = session_of(st, pn) { session_write(&file, prompt, None, None); } }
-    if step.b("session") { st["panes"][pn]["agent"]["session"] = step.at("session").clone(); }
     if step.b("screen") { st["panes"][pn]["agent"]["screen"] = step.at("screen").clone(); }
     if step.at("then").is_object() { let a = &mut st["panes"][pn]["agent"]; a["then"] = step.at("then").clone(); a["thenIn"] = json!(if step.at("after").is_number() { step.i("after") } else { 3 }); }
     // `exit: 2` also records the pane exit (status and time), as Tern reports a killed program; `exit: true` leaves it unset.

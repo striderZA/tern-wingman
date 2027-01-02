@@ -41,7 +41,7 @@ fn a_look_at_every_task_parses_only_the_task_files_changed_since_the_last_look()
 
 #[test]
 fn a_long_history_is_read_on_several_threads_once_and_then_only_what_changed() {
-    let _w = world();
+    let _w = bare_world();
     let many = 60;
     for n in 1..=many {
         let t = json!({ "id": format!("proj/{n}"), "repo": "proj", "n": n, "title": format!("Task {n}"), "stage": "todo", "created": n, "at": n, "archivedAt": if n % 2 == 0 { json!(n) } else { json!(null) } });

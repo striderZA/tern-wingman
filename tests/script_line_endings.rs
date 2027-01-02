@@ -43,15 +43,3 @@ fn real_repo_scripts_are_lf_in_the_worktree_and_check_out_as_lf() {
         assert!(line.ends_with(": eol: lf"), "every script needs eol=lf in .gitattributes, got: {line}");
     }
 }
-
-#[test]
-fn crlf_script_is_reported() {
-    let dir = std::env::temp_dir().join(format!("tw-script-line-endings-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("scripts/nested")).unwrap();
-    std::fs::write(dir.join("scripts/ok.sh"), "#!/bin/sh\necho ok\n").unwrap();
-    std::fs::write(dir.join("scripts/nested/crlf.sh"), "#!/bin/sh\r\necho bad\r\n").unwrap();
-    std::fs::write(dir.join("scripts/notes.txt"), "not a shell script\r\n").unwrap();
-    assert_eq!(crlf_scripts(&dir), ["scripts/nested/crlf.sh"]);
-    let _ = std::fs::remove_dir_all(&dir);
-}

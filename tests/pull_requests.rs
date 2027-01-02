@@ -11,13 +11,6 @@ use tw_flow::housekeeping::poll_prs;
 use tw_flow::json::*;
 use tw_flow::store::tasks::{update, Change};
 
-fn pr_world(more: serde_json::Value) -> World {
-    let mut s = json!({ "review.when": "never" });
-    for (k, v) in more.as_object().cloned().unwrap_or_default() { s[k] = v; }
-    world_with(Opts { repo: true, origin: true, settings: s, ..Default::default() })
-}
-fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
-
 #[test]
 fn pull_requests_pushed_as_a_draft_merged_through_gh_on_approval_remembered_when_checks_are_pending_watched() {
     let w = pr_world(json!({}));

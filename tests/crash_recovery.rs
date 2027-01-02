@@ -4,56 +4,12 @@
 //! Clean exits, dispose and signal markers, a close, a board stop and missing evidence stay manual; a second exit
 //! fails the task.
 use crate::common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tw_flow::json::*;
 use tw_flow::store::tasks::patch;
-use tw_flow::tern::Tern;
 
-const SET: &str = "worker.crashRecovery";
-/// Stands in a verified or unverified platform on this test's thread and clears it on drop (None: the real platform).
-struct Platform;
-impl Platform {
-    fn set(on: bool) -> Self { tw_flow::hook::crash::set_platform_verified(Some(on)); Platform }
-}
-impl Drop for Platform { fn drop(&mut self) { tw_flow::hook::crash::set_platform_verified(None); } }
-fn api(w: &World) -> Tern { Tern::new(Some(w.socket.clone())) }
-fn reconcile_now(w: &World, id: &str) { tw_flow::hook::reconcile(&task(id), &api(w)); }
-fn worker_starts(w: &World) -> usize { starts(w).len() }
-fn prompt_calls(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("agent prompt ")).count() }
 fn tab_calls(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("tab.create") || c.starts_with("workspace.create")).count() }
-fn gate_world(on: bool) -> World {
-    let settings = if on { json!({ SET: true }) } else { json!({}) };
-    let w = world_with(Opts { repo: true, settings, ..Default::default() });
-    // The first turn stays open (Tern working) and its saved conversation ends in a tool call: an interrupted turn.
-    w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
-    w
-}
-fn verified_world(on: bool) -> (World, Platform) { let p = Platform::set(true); (gate_world(on), p) }
-fn working(w: &World, title: &str) -> (String, String) {
-    let id = w.add(title);
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
-    (id, t.at("link").t("pane"))
-}
-fn crash_at(w: &World, pane: &str, status: i64) {
-    tw_flow::clock::set(Some(tw_flow::clock::now()));
-    pane_exit(w, pane, status);
-    on_pane(w, pane);
-}
-fn after_settle(w: &World, id: &str) {
-    tw_flow::clock::advance(6_000);
-    reconcile_now(w, id);
-}
-fn transcript_of(id: &str) -> std::path::PathBuf {
-    let t = task(id);
-    tw_flow::agents::adapter::transcript("omp", &t.t("session"), &tw_flow::store::repos::cwd_of(&t)).expect("the session file exists")
-}
-fn append(file: &std::path::Path, v: Value) {
-    use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
-    writeln!(f, "{v}").unwrap();
-}
+fn verified_world(on: bool) -> (World, Platform) { let p = Platform::set(true); (crash_world(on), p) }
 
 #[test]
 fn recovery_is_off_by_default_and_leaves_a_crash_manual() {
@@ -126,7 +82,7 @@ fn a_second_exit_after_one_recovery_fails_the_task() {
 #[test]
 fn an_unverified_platform_stays_manual_even_with_the_setting_on() {
     let _p = Platform::set(false);
-    let w = gate_world(true);
+    let w = crash_world(true);
     let (id, pane) = working(&w, "Unverified platform");
     crash_at(&w, &pane, 1);
     after_settle(&w, &id);
@@ -240,7 +196,7 @@ fn a_confirmed_close_fails_the_task_clears_its_pane_and_frees_the_slot_without_r
 
 #[test]
 fn a_close_is_confirmed_only_when_tern_answers_and_unknown_evidence_changes_nothing() {
-    let w = gate_world(false);
+    let w = crash_world(false);
     let (id, pane) = working(&w, "Unknown close");
     w.patch(|s| {
         if let Some(p) = s["panes"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p.s("pane_id") == pane)) { p["unlisted"] = json!(true); }
@@ -254,7 +210,7 @@ fn a_close_is_confirmed_only_when_tern_answers_and_unknown_evidence_changes_noth
     // Tern itself unreachable: nothing is cleared or failed either.
     w.patch(|s| { s["sessionListFails"] = json!(true); });
     reconcile_now(&w, &id);
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     assert_eq!(task(&id).s("stage"), "working");
     assert!(w.pane_of(&task(&id)).is_object());
     // Once Tern and its window answer that the pane is gone, the close is confirmed: failed, mapping cleared, no restart.
@@ -286,7 +242,7 @@ fn a_closed_worker_pane_outside_working_only_drops_its_mapping() {
 }
 #[test]
 fn a_closed_task_is_started_again_by_a_reply_in_a_new_pane() {
-    let w = gate_world(false);
+    let w = crash_world(false);
     w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }, { "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
     let (id, pane) = working(&w, "Closed then replied");
     w.patch(|s| {

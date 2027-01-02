@@ -5,22 +5,17 @@
 use crate::common;
 use common::*;
 use serde_json::json;
-use std::path::Path;
 use tw_flow::actions::{finish_line, talk};
 use tw_flow::json::*;
 use tw_flow::store::tasks::{update, Change};
 
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
-fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
 fn sync_jobs() -> usize { tw_flow::runner::JOBS.with(|j| j.borrow().iter().filter(|(job, _, _)| job == "sync").count()) }
-fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 fn clear_jobs() { tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear()); }
 fn last_prompt(w: &World, id: &str) -> String { prompts(w, task(id).at("link").s("pane")).last().cloned().unwrap_or_default() }
 fn place(t: &Obj) -> String { tw_flow::shown::states::who_stands(&tw_flow::shown::states::as_row(&row(&t.s("id")))).1 }
 /// The remote, and a place where no remote is.
 fn remote(w: &World) -> (String, String) { (w.base.join("origin.git").display().to_string(), w.base.join("gone.git").display().to_string()) }
 fn head(t: &Obj) -> String { git(tree(t), &["rev-parse", "HEAD"]) }
-fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
 /// What the task's branch holds at the remote.
 fn pushed(w: &World, t: &Obj) -> String { git(&w.root, &["ls-remote", "--heads", "origin", t.s("branch")]).split('\t').next().unwrap_or("").to_string() }
 /// Someone else pushes to main at the remote: what they pushed.

@@ -6,7 +6,7 @@ use common::*;
 use serde_json::{json, Value};
 use tw_flow::actions::settings::{settings_command, Where};
 use tw_flow::board::remap;
-use tw_flow::store::settings::lookup::{setting, Scope};
+use tw_flow::store::settings::lookup::setting;
 use tw_flow::store::settings::places::yours;
 
 fn you() -> Where { Where { task: None, repo: None, automation: None, coord: None } }
@@ -33,7 +33,7 @@ fn row<'a>(shown: &'a Value, name: &str) -> Option<&'a Value> {
 
 #[test]
 fn set_board_keys_refuses_unknown_names_fixed_keys_plain_characters_and_bad_chords_without_changing_your_settings() {
-    let _w = world();
+    let _w = bare_world();
     let before = std::fs::read(config()).unwrap();
     for (value, want) in [
         ("bogus=ctrl+g", "no key is called bogus"),
@@ -50,7 +50,7 @@ fn set_board_keys_refuses_unknown_names_fixed_keys_plain_characters_and_bad_chor
 
 #[test]
 fn set_board_keys_refuses_clashes_between_moved_keys_and_with_built_in_chords() {
-    let _w = world();
+    let _w = bare_world();
     let e = set_keys("menu=ctrl+l").unwrap_err().msg;
     assert!(e.contains("menu=ctrl+l: ctrl+l is yes's key already"), "{e}");
     assert!(e.contains("Nothing was changed"), "{e}");

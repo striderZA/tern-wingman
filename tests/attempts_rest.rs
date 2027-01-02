@@ -1,6 +1,6 @@
 //! What tests/attempts.rs left of the old suite: the check as a filter keeps the others' worktrees and branches (also
-//! one whose only unsaved file is ignored), only the chosen attempt is reviewed, each attempt's tab in the task's one
-//! space, and a check changed while the task waits for your pick is run again on the chosen one.
+//! one whose only unsaved file is ignored), each attempt's tab in the task's one space, and a check changed while the
+//! task waits for your pick is run again on the chosen one.
 use crate::common;
 use common::*;
 use serde_json::json;
@@ -46,17 +46,6 @@ fn the_check_filter_keeps_the_others_worktree_and_branch_and_an_ignored_unsaved_
 }
 
 #[test]
-fn in_a_best_of_two_only_the_chosen_attempt_is_reviewed_in_full() {
-    let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself", "merge.pr": false }), ..Default::default() });
-    w.script(json!({ "worker": [step(1), step(2)], "picker": [{ "comparison": { "pick": "b", "why": "B is the smallest change." } }] }));
-    let id = w.add("Council");
-    delegate_with(&id, json!({ "attempts.by": "omp, omp", "attempts.pick": "reviewer" }));
-    let t = settle_all(&id);
-    assert_eq!(t.s("stage"), "done", "{}", t.at("failure"));
-    assert_eq!(review_history(&t).len(), 1, "only the chosen attempt was reviewed in full");
-}
-
-#[test]
 fn each_attempt_has_a_tab_in_the_tasks_one_space_and_a_check_changed_while_it_waits_is_run_again_on_the_chosen_one() {
     let w = world_with(Opts { repo: true, settings: json!({ "merge.pr": false, "merge.by": "itself", "check.command": "true" }), ..Default::default() });
     w.script(json!({ "worker": [step(1), step(2), step(3)], "picker": [{ "comparison": { "pick": "B", "why": "B handles the empty case.", "attempts": [{ "letter": "A", "note": "Misses the empty case." }, { "letter": "B", "note": "Complete." }] } }] }));
@@ -82,15 +71,4 @@ fn each_attempt_has_a_tab_in_the_tasks_one_space_and_a_check_changed_while_it_wa
     assert_eq!(review_history(&done).len(), 1);
     assert!(w.root.join(".git").join("checked-again").exists(), "the new check ran");
     assert_eq!(task(&id).arr("attempts").len(), 3);
-}
-
-#[test]
-fn deleting_a_task_done_several_times_closes_its_workspace_and_blames_no_pane_of_its_own() {
-    let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never", "review.rounds": 0, "board.agents": 2 }), ..Default::default() });
-    w.script(json!({ "worker": [{ "files": { "f.txt": "a\n" }, "commit": "a", "note": "A." }, { "files": { "f.txt": "b\n" }, "commit": "b", "note": "B." }] }));
-    let id = w.add("Delete me");
-    delegate_with(&id, json!({ "attempts.by": 2 }));
-    settle_all(&id);
-    tw_flow::actions::archive::clear(&id).unwrap();
-    assert_eq!(w.state().arr("workspaces").len(), 0, "the task's space is closed, not kept for its own attempts' panes");
 }

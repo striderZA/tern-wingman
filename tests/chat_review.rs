@@ -12,7 +12,6 @@ use tw_flow::json::*;
 
 fn tell(id: &str, words: &str) -> String { tw_flow::actions::talk::reply(id, words, "you").unwrap_or_else(|e| panic!("tell: {}", e.msg)).msg }
 fn reviews_started(w: &World) -> usize { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c)).count() }
-fn housekeeping(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 fn says(id: &str) -> String { tw_flow::shown::row_says::sentence(&row(id)).text() }
 /// The board's clock stands still from here: the quiet time passes only when the test moves it.
 fn hold_clock() { tw_flow::clock::set(Some(tw_flow::clock::now())); }
@@ -38,7 +37,7 @@ fn a_chat_that_changes_no_code_keeps_the_stage_and_the_review_and_runs_nothing()
     assert!(kept.len() == 1 && kept[0].b("chat"), "{kept:?}");
     assert_eq!(tw_flow::store::reviews::kept_words(&kept[0], 1), "a chat changed no code, review 1 still stands");
     // and nothing waits to run: no quiet time, no review later
-    tw_flow::clock::advance(10 * 60_000); housekeeping(&w);
+    tw_flow::clock::advance(10 * 60_000); housekeep(&w);
     let t = settle(&id);
     assert_eq!((t.s("stage"), reviews_started(&w)), ("approval".into(), 1));
     // the next message starts a chat of its own: the line goes until it ends
@@ -59,9 +58,9 @@ fn a_chat_that_changes_the_code_is_reviewed_once_after_the_quiet_time() {
     assert_eq!(row(&id).s("msg"), "Changes made · review starts when you're done");
     assert_eq!(reviews_started(&w), 1, "no review yet");
     // not yet quiet long enough
-    tw_flow::clock::advance(59_000); housekeeping(&w); settle(&id);
+    tw_flow::clock::advance(59_000); housekeep(&w); settle(&id);
     assert_eq!((task(&id).s("stage"), reviews_started(&w)), ("working".into(), 1));
-    tw_flow::clock::advance(2_000); housekeeping(&w);
+    tw_flow::clock::advance(2_000); housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert_eq!((reviews_started(&w), t.i("reviewRound")), (2, 2));
@@ -78,18 +77,18 @@ fn several_messages_in_a_row_get_one_review_and_leaving_the_chat_starts_it() {
     hold_clock();
     w.script(json!({ "worker": [{ "files": { "f.txt": "v2\n" }, "note": "v2." }, { "files": { "f.txt": "v3\n" }, "note": "v3." }, { "note": "Yes, v3 is final." }] }));
     tell(&id, "Make it v2"); settle(&id);
-    tw_flow::clock::advance(90_000); housekeeping(&w); settle(&id);
+    tw_flow::clock::advance(90_000); housekeep(&w); settle(&id);
     tell(&id, "No, v3"); settle(&id);
-    tw_flow::clock::advance(90_000); housekeeping(&w); settle(&id);
+    tw_flow::clock::advance(90_000); housekeep(&w); settle(&id);
     tell(&id, "Is that final?"); settle(&id);
-    tw_flow::clock::advance(90_000); housekeeping(&w);
+    tw_flow::clock::advance(90_000); housekeep(&w);
     let t = settle(&id);
     assert_eq!((t.s("stage"), reviews_started(&w)), ("working".into(), 1), "each message starts the quiet time again");
     assert_eq!(row(&id).s("msg"), "Changes made · review starts when you're done");
     // you select another task on the board: you are done with this chat (the board's selection calls this)
     tw_flow::finish::chat::left(&id);
     assert!(task(&id).at("chat").b("left"), "{}", task(&id).at("chat"));
-    housekeeping(&w);
+    housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert_eq!((reviews_started(&w), t.i("reviewRound")), (2, 2), "one review for all three messages");
@@ -148,7 +147,7 @@ fn a_review_under_way_goes_on_through_a_chat_that_changes_no_code() {
     assert_eq!((reviews_started(&w), t.i("reviewRound")), (1, 1), "the one review, finished");
     assert!(!t.at("review").b("stale") && !t.b("chat") && !t.b("requireApproval"), "{}", t.at("chat"));
     assert!(says(&id).ends_with("Chatting · no changes, review kept"), "{}", says(&id));
-    tw_flow::clock::advance(10 * 60_000); housekeeping(&w);
+    tw_flow::clock::advance(10 * 60_000); housekeep(&w);
     assert_eq!((settle(&id).s("stage"), reviews_started(&w)), ("approval".into(), 1));
 }
 
@@ -167,7 +166,7 @@ fn a_chat_that_changes_the_code_under_review_is_reviewed_again_once_you_are_done
     assert_eq!(read(&tree.join("f.txt")), "v2\n");
     assert_eq!(t.s("stage"), "working", "{}", t.at("failure")); assert!(t.at("chat").b("held") && t.at("review").b("stale"), "{}", t.at("chat"));
     assert_eq!(reviews_started(&w), 1);
-    tw_flow::clock::advance(61_000); housekeeping(&w);
+    tw_flow::clock::advance(61_000); housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert_eq!((reviews_started(&w), t.i("reviewRound")), (2, 2));
@@ -194,16 +193,16 @@ fn an_approved_task_whose_code_changes_loses_its_approval_and_never_merges_unrev
     assert_eq!(t.s("stage"), "working", "{}", t.at("failure")); assert!(t.at("chat").b("held"), "{}", t.at("chat"));
     assert_eq!((t.i("reviewRound"), reviews_started(&w)), (1, 1), "no review yet");
     assert_eq!(row(&id).s("msg"), "Changes made · review starts when you're done");
-    tw_flow::clock::advance(59_000); housekeeping(&w); settle(&id);
+    tw_flow::clock::advance(59_000); housekeep(&w); settle(&id);
     assert_eq!((task(&id).s("stage"), reviews_started(&w)), ("working".into(), 1));
-    tw_flow::clock::advance(2_000); housekeeping(&w);
+    tw_flow::clock::advance(2_000); housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert!(t.i("reviewRound") == 2 && reviews_started(&w) == 2 && !t.at("review").b("stale"), "the change is reviewed, once");
     // GitHub's checks pass now: still nothing merges without your new yes
     let new_head = task(&id).t("prHead");
     w.gh_says(json!({ "view": { "state": "OPEN", "headRefOid": new_head, "statusCheckRollup": [{ "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS" }], "comments": [], "reviews": [], "author": { "login": "me" } } }));
-    tw_flow::housekeeping::poll_prs(); housekeeping(&w);
+    tw_flow::housekeeping::poll_prs(); housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval"); assert!(!gh_log(&w).lines().any(|l| l.starts_with("pr merge") && !l.contains("--disable-auto")), "{}", gh_log(&w));
 }
