@@ -35,6 +35,7 @@ mod check_script_since;
 mod check_script_quick;
 mod target_dir_script;
 mod package_smoke;
+mod script_line_endings;
 mod gate;
 mod gate_more;
 mod gate_rounds;
