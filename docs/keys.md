@@ -16,9 +16,9 @@ A chord is a key (a letter, `f1` to `f12`, `up`, `enter`, `space`, …) after `c
 1. the name must be one in the table below (names are not case sensitive);
 2. `newline` is the text box's own key and cannot be moved;
 3. a plain character with no `ctrl` or `alt` is refused, because it would be typed into the text box (the exception is `menu`, `talk`, `sayYes` and `sayNo`, which are typed characters already);
-4. two keys cannot share a chord, and a chord that is already another key's built-in chord needs that key moved too. Avoid the chord that opens the board in Tern (`Ctrl+Alt+W` by default).
+4. two keys cannot share a chord, and a chord that is already another key's built-in chord needs that key moved too. The chord Tern uses to open the board, and its keymap prefix when that shortcut is a prefix chord, are not available either; the plugin's default `Ctrl+Alt+W` stays unavailable unless Tern's settings bind it to something else.
 
-In this build `tern-wingman set` and `show` do not report a pair that was left out (they accept `bogus=ctrl+g` without a word), so after changing the setting press `?` on the board and check the key shows where you put it.
+`tern-wingman set board.keys` refuses a value that breaks one of these rules with the reason and changes nothing. A value edited into the config by hand that breaks one is left out (the key keeps its own chord), and `tern-wingman show` lists it under "Your keys not counted". The active overrides are shown by `show` in the `board.keys` row and by `?` on the board.
 
 | Name | Built-in | Does | Movable |
 |---|---|---|---|

@@ -26,8 +26,8 @@ pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Valu
             crate::fail!("No repo \"{}\" on the board. Known: {}.", scope.repo, if names.is_empty() { "none yet".into() } else { names.join(", ") });
         }
         let list: Vec<Value> = rows(&scope).iter().map(|r| r.json()).collect();
-        // Your keys are checked against the keys' table, which the settings' own check cannot see.
-        let keys: Vec<String> = vec![];
+        // Your keys are checked against the keys' table and Tern's board opener, which the settings' own check cannot see.
+        let keys: Vec<String> = remap::problems_with(&remap::openers());
         let mut bad = problems(task.as_ref());
         bad.extend(keys.iter().cloned());
         let more = if keys.is_empty() { String::new() } else { format!("\n\nYour keys not counted (the key keeps its own chord):\n{}", keys.iter().map(|k| format!("  {k}")).collect::<Vec<_>>().join("\n")) };
@@ -35,10 +35,10 @@ pub fn settings_command(cmd: &str, pos: &[String], w: &Where, value: Option<Valu
     }
     let Some(name) = pos.get(1) else { crate::fail!("{cmd} needs a setting's name. `tern-wingman show` lists them all.") };
     let r = if cmd == "set" {
-        let Some(v) = value else { crate::fail!("set needs a value: tern-wingman set {name} <value>. To take your answer away: tern-wingman unset {name}") };
-        if name == remap::SETTING && scope.task.is_none() && scope.repo.is_empty() {
-            let kept = check(name, &v, "")?;
-
+        let Some(mut v) = value else { crate::fail!("set needs a value: tern-wingman set {name} <value>. To take your answer away: tern-wingman unset {name}") };
+        if name == remap::SETTING && scope.task.is_none() && scope.repo.is_empty() && scope.coord.is_none() {
+            v = check(name, &v, "")?;
+            if let Some(why) = remap::refusal_with(&v, &remap::openers()) { crate::refuse!("{why}"); }
         }
         set_value(name, &v, &scope)?
     } else { unset_value(name, &scope)? };
