@@ -9,7 +9,7 @@ rev="$1"
 git rev-parse -q --verify "$rev^{commit}" >/dev/null 2>&1 || all "$rev is no commit here."
 git merge-base --is-ancestor "$rev" HEAD 2>/dev/null || all "the branch no longer holds $rev."
 # What changed: committed since, not committed yet, and new files.
-changed=$( { git diff --name-only "$rev" -- && git ls-files --others --exclude-standard; } | sort -u)
+changed=$( { git diff --name-only "$rev" -- && git ls-files --others --exclude-standard; } | awk '!seen[$0]++')
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT
 count() { echo $(( $(wc -l < "$out") )); }
@@ -41,7 +41,11 @@ for f in $changed; do
     *) all "$f is not a test, the program or a page: what it reaches is not known." ;;
   esac
 done
-total=$(ls tests/*.rs | grep -vc '^tests/main.rs$')
-picked=$(sort -u "$out")
-[ "$(printf '%s\n' "$picked" | grep -c .)" -lt "$total" ] || all "the change reaches every test file."
-printf '%s\n' "$picked" | grep . || true
+total=0 picked=0
+for t in tests/*.rs; do
+  m=$(basename "$t" .rs)
+  [ "$m" = main ] && continue
+  total=$((total + 1))
+  if grep -qxF -- "$m" "$out"; then printf '%s\n' "$m"; picked=$((picked + 1)); fi
+done
+[ "$picked" -lt "$total" ] || all "the change reaches every test file."
