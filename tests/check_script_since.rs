@@ -29,8 +29,9 @@ impl Repo {
     }
     /// The pick from `since` for the folder as it stands, as one line, and what it said on stderr.
     fn pick(&self, since: &str) -> (String, String) {
-        let o = std::process::Command::new("/bin/sh").args(["scripts/changed-tests.sh", since]).current_dir(&self.dir).output().unwrap();
-        assert!(o.status.success());
+        let o = std::process::Command::new("sh").args(["scripts/changed-tests.sh", since]).current_dir(&self.dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap();
+        assert!(o.status.success(), "sh scripts/changed-tests.sh {since}: {}", String::from_utf8_lossy(&o.stderr));
         (String::from_utf8_lossy(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "), String::from_utf8_lossy(&o.stderr).trim().to_string())
     }
     /// Each change alone, from the first commit: a fresh start for the next.
@@ -39,8 +40,7 @@ impl Repo {
 impl Drop for Repo { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.dir); } }
 
 #[test]
-// Runs a script through /bin/sh: Unix-only (Windows has no /bin/sh).
-#[cfg(unix)]
+// Runs the script through sh: needs sh on PATH (git-bash on Windows).
 fn real_programs_the_shorter_check_picks_the_test_files_a_change_reaches_and_all_where_it_cannot_tell() {
     let r = Repo::new();
     assert_eq!(r.pick(&r.first).0, "", "nothing changed: no test file");
