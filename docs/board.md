@@ -44,6 +44,8 @@ Rows are grouped by status: **needs you**, **ready to approve**, **working**, **
 
 At most `board.agents` agents (default 4) work at once; the rest queue.
 
+Right-click a task row for its context menu, which also lists the row's other actions. The menu acts on the row it was opened on. **Queue it** puts an agent on a task that is waiting to start, the same as `Ctrl+S`: it starts now, or queues behind the running agents when the `board.agents` slots are full. **Cancel it** cancels a queued task from the queue or stops a running task's agent, the same as `Ctrl+X`. Choosing an entry selects that row and then does what its key does; a click elsewhere or `Esc` closes the menu. Tern 1.0.8 gives the board no event when a row's menu opens, so the selection highlight moves to the row only when an entry is chosen (closing the menu without choosing leaves the selection unchanged).
+
 ## Keys
 
 | Key | Does |

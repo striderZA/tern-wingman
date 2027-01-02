@@ -310,7 +310,7 @@
                   },
                   "menu": [
                     "Answer it",
-                    "Stop",
+                    "Cancel it",
                     "Pin",
                     "Archive",
                     "Whole task",
@@ -376,7 +376,7 @@
                   },
                   "menu": [
                     "Approve",
-                    "Stop",
+                    "Cancel it",
                     "Pin",
                     "Archive",
                     "Whole task",
@@ -436,7 +436,7 @@
                     }
                   },
                   "menu": [
-                    "Stop",
+                    "Cancel it",
                     "Pin",
                     "Archive",
                     "Whole task",
@@ -490,7 +490,7 @@
                     }
                   },
                   "menu": [
-                    "Put an agent on it",
+                    "Queue it",
                     "Remove",
                     "Pin",
                     "Archive",
