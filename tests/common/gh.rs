@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use tw_flow::flow::git::GhOut;
 use tw_flow::json::*;
 
-/// What gh answers, as the old test/fake-gh.js: `user`, `createFail`, `head`, `disableFail`, `autoOk`, `mergeFail`,
+/// What gh answers, as the old test/fake-gh.js: `user`, `createFail`, `head`, `disableFail`, `mergeFail`,
 /// `queue` (accepted, only lined up to merge later), `view` (what `pr view` gives), `late: { head, times }` (the first
 /// `times` looks at the pull request still name `head`, the commit before a push), `log` (what `run view --log-failed`
 /// prints of a failed job), `base` and `baseFail` (the checks of the branch it merges into, asked through `api`), `required` (the checks it requires), `runs` (a commit's workflow runs), `others`
@@ -60,7 +60,6 @@ impl FakeGh {
                 let at = if c.b("origin") { self.pushed(&c) } else { c.t("head") };
                 if !at.is_empty() && !only.is_empty() && only != at && !has("--disable-auto") { return fail("Head branch was modified. Review and try the merge again."); }
                 if has("--disable-auto") { return if c.b("disableFail") { fail("could not disable auto-merge") } else { ok("") }; }
-                if has("--auto") { return if c.b("autoOk") { ok("") } else { fail("auto-merge is not allowed") }; }
                 if c.b("mergeFail") { return fail(c.s("mergeFail")); }
                 if !c.b("queue") { self.merged.set(true); }
                 ok("")

@@ -8,15 +8,7 @@ use tw_flow::json::*;
 use tw_flow::limits::run::ran_for;
 use tw_flow::store::runs::run_began;
 
-fn at_work(w: &World, settings: serde_json::Value) -> String {
-    w.script(json!({ "worker": vec![json!({ "status": "working" }); 6], "reviewer": [{ "verdict": { "meets": true, "text": "Looked at it.", "findings": [] } }] }));
-    let id = w.add("Long work");
-    delegate_with(&id, settings);
-    assert_eq!(settle(&id).s("stage"), "working");
-    tw_flow::store::marks::set_token(&id, "agent", "tok", 0).unwrap();
-    id
-}
-fn tick(w: &World, now: i64) { let carry = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, Some(&carry)); }
+fn tick(_w: &World, now: i64) { let carry = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, Some(&carry)); }
 fn reviewers(w: &World) -> usize { let r = regex::Regex::new(r"-r(-\d+)?$").unwrap(); w.state().arr("panes").iter().filter(|p| r.is_match(p.at("agent").s("name"))).count() }
 fn said(argv: &[&str]) -> String { let a = tern_wingman::cli::flags::parse(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>()); tern_wingman::cli::tasks::command(&a.pos[0], &a).map(|(_, s)| s).unwrap_or_else(|e| panic!("{argv:?}: {}", e.msg)) }
 fn began(id: &str) -> i64 { run_began(&task(id)) }
@@ -24,7 +16,7 @@ fn began(id: &str) -> i64 { run_began(&task(id)) }
 #[test]
 fn limit_time_a_stop_is_needs_you_nothing_is_reviewed_meanwhile_and_every_way_on_carries_on() {
     let w = world_with(Opts { repo: true, settings: json!({ "merge.by": "itself" }), ..Default::default() });
-    let id = at_work(&w, json!({ "limit.time": "2h" }));
+    let id = limits_at_work(&w, json!({ "limit.time": "2h" }));
     let tree = std::path::PathBuf::from(task(&id).s("worktree"));
     std::fs::write(tree.join("half.txt"), "half done\n").unwrap();
     let t0 = began(&id);
@@ -37,7 +29,7 @@ fn limit_time_a_stop_is_needs_you_nothing_is_reviewed_meanwhile_and_every_way_on
     // it never fires again by itself, and nothing is checked, reviewed or merged meanwhile
     let at = task(&id).at("limitStop").at("at").clone();
     for m in [141, 200, 900] { tick(&w, t0 + m * 60000); }
-    settle(&id); tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    settle(&id); housekeep(&w);
     assert_eq!((task(&id).t("stage"), task(&id).at("limitStop").at("at").clone(), reviewers(&w)), ("stopped".into(), at, 0));
     // a higher limit carries on by itself, from the time the run had taken
     tw_flow::store::settings::change::set_value("limit.time", &json!("3h"), &tw_flow::store::settings::lookup::Scope::task(&task(&id))).unwrap();

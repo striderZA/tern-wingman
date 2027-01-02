@@ -8,7 +8,6 @@ use serde_json::{json, Value};
 use std::path::Path;
 use tw_flow::json::*;
 
-fn pr_world() -> World { world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
 fn says(id: &str) -> String { tw_flow::shown::row_says::sentence(&row(id)).text() }
 fn pushed(w: &World, branch: &str) -> bool { !git(&w.root, &["ls-remote", "--heads", "origin", branch]).is_empty() }
 fn on_main(w: &World) -> String { git(&w.root, &["ls-remote", "origin", "refs/heads/main"]).split('\t').next().unwrap_or("").to_string() }
@@ -29,7 +28,7 @@ fn archivable(w: &World) -> Value {
 
 #[test]
 fn a_pull_request_the_agent_opened_itself_is_taken_on_and_merged_as_usual() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let url = "https://github.com/o/r/pull/9";
     w.gh_says(json!({ "createFail": "a pull request for branch \"tw/1-own-pr\" into branch \"main\" already exists:\nhttps://github.com/o/r/pull/9", "prs": [{ "number": 9, "url": url, "state": "OPEN" }] }));
     let id = to_approval(&w, "Own PR");
@@ -45,7 +44,7 @@ fn a_pull_request_the_agent_opened_itself_is_taken_on_and_merged_as_usual() {
 
 #[test]
 fn a_pull_request_the_agent_opened_itself_gets_the_closes_lines_it_lacks() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let url = "https://github.com/o/r/pull/9";
     w.gh_says(json!({ "createFail": "a pull request for branch \"tw/1-own-pr\" into branch \"main\" already exists", "prs": [{ "number": 9, "url": url, "state": "OPEN" }],
         "view": { "state": "OPEN", "body": "Mine. Fixes #4", "statusCheckRollup": [], "comments": [], "reviews": [], "author": { "login": "me" } } }));
@@ -64,7 +63,7 @@ fn a_pull_request_the_agent_opened_itself_gets_the_closes_lines_it_lacks() {
 
 #[test]
 fn a_task_with_nothing_to_change_is_done_without_a_pull_request() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     w.script(json!({ "worker": [{ "note": "Nothing needed changing." }] }));
     let id = w.add("Nothing to do");
     delegate(&id);
@@ -81,7 +80,7 @@ fn a_task_with_nothing_to_change_is_done_without_a_pull_request() {
 
 #[test]
 fn work_the_agent_put_on_main_itself_is_done_saying_so() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     w.script(json!({ "worker": [work(json!([["push", "-q", "origin", "HEAD:main"]]))] }));
     let id = w.add("Straight to main");
     delegate(&id);
@@ -94,7 +93,7 @@ fn work_the_agent_put_on_main_itself_is_done_saying_so() {
 
 #[test]
 fn work_the_agent_merged_in_its_own_pull_request_is_done_naming_it() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     w.gh_says(json!({ "prs": [{ "number": 133, "url": "https://github.com/o/r/pull/133", "state": "MERGED" }] }));
     w.script(json!({ "worker": [work(squash_to_main())] }));
     let id = w.add("Release");
@@ -110,7 +109,7 @@ fn work_the_agent_merged_in_its_own_pull_request_is_done_naming_it() {
 
 #[test]
 fn work_the_agent_merged_itself_closes_the_issues_of_merge_closes() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     w.gh_says(json!({ "prs": [{ "number": 133, "url": "https://github.com/o/r/pull/133", "state": "MERGED" }] }));
     w.script(json!({ "worker": [work(squash_to_main())] }));
     let id = tw_flow::actions::filing::add(&w.root, "Release", tw_flow::actions::filing::AddOpts { settings: vec![("merge.closes".into(), json!("12"))], ..Default::default() }).unwrap().t("id");
@@ -123,7 +122,7 @@ fn work_the_agent_merged_itself_closes_the_issues_of_merge_closes() {
 
 #[test]
 fn work_that_is_not_on_main_is_never_done_whatever_was_merged_before() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     // An older pull request of the branch was merged; the work since is not on main: a new one is opened.
     w.gh_says(json!({ "prs": [{ "number": 133, "url": "https://github.com/o/r/pull/133", "state": "MERGED" }] }));
     let id = to_approval(&w, "More after the merge");
@@ -135,7 +134,7 @@ fn work_that_is_not_on_main_is_never_done_whatever_was_merged_before() {
 
 #[test]
 fn a_repo_the_task_archived_is_not_pushed_to() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     // HSW-219: the work went to main, then the repo was archived. Done, and nothing is pushed.
     let archive = archivable(&w);
     w.gh_says(json!({ "archived": true }));
@@ -150,7 +149,7 @@ fn a_repo_the_task_archived_is_not_pushed_to() {
 
 #[test]
 fn work_that_cannot_land_because_the_repo_is_archived_fails_saying_so() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let archive = archivable(&w);
     w.gh_says(json!({ "archived": true }));
     w.script(json!({ "worker": [work(json!([archive]))] }));

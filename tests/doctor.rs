@@ -214,7 +214,7 @@ fn a_task_at_work_must_have_its_worktree_and_nothing_is_changed() {
 
 #[test]
 fn omp_must_be_installed_and_new_enough() {
-    let _w = world();
+    let _w = bare_world();
     use agents::Sign;
     let p = |found: bool, v: &str, late: bool| agents::Prog { kind: "omp".into(), named_by: vec!["worker.agent".into()], found, version: v.into(), late, sign: Sign::Unknown };
     assert_eq!(agents::check(&[p(true, "19.7.1", false)]), [Found::ok("omp 19.7.1 (worker.agent)")]);
@@ -229,7 +229,7 @@ fn omp_must_be_installed_and_new_enough() {
 
 #[test]
 fn a_version_command_that_hangs_is_said_from_what_the_last_ask_found() {
-    let _w = world();
+    let _w = bare_world();
     let f = tw_flow::store::files::data_dir().join("versions.json");
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
     v["omp"] = json!({ "v": "", "at": tw_flow::clock::now(), "found": true, "late": true });
@@ -242,7 +242,7 @@ fn a_version_command_that_hangs_is_said_from_what_the_last_ask_found() {
 
 #[test]
 fn a_disk_low_on_space_is_a_problem() {
-    let _w = world();
+    let _w = bare_world();
     let gb = 1_000_000_000u64;
     let d = |free: u64| disk::Disk { mount: "/".into(), free, total: 100 * gb, holds: vec!["the board's data".into(), "worktrees".into()], waiting: vec![] };
     assert_eq!(disk::check(&[d(16 * gb)]), [Found::ok("16 GB free of 100 GB on / (the board's data, worktrees)")]);

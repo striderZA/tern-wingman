@@ -20,7 +20,7 @@ fn key(w: &Wire, name: &str, text: Option<&str>) { w.send(json!({ "t": "key", "k
 
 #[test]
 fn the_handshake_tells_each_side_the_others_protocol_and_version() {
-    let _w = world();
+    let _w = bare_world();
     let (mut p, h) = start(opts(false));
     let a = hello(&mut p);
     assert_eq!((a.i("protocol") as u32, a.s("binary")), (tw_core::tern::wire::PROTOCOL, "9.9.9"));
@@ -29,7 +29,7 @@ fn the_handshake_tells_each_side_the_others_protocol_and_version() {
 }
 #[test]
 fn a_plugin_of_another_protocol_is_refused_and_serve_ends_without_going_on() {
-    let _w = world();
+    let _w = bare_world();
     let (mut p, h) = start(opts(false));
     p.send(json!({ "t": "hello", "protocol": 99, "plugin": "7.0.0" }));
     let r = p.until("refuse", 5000).expect("refused");
@@ -43,7 +43,7 @@ fn a_plugin_of_another_protocol_is_refused_and_serve_ends_without_going_on() {
 }
 #[test]
 fn a_second_serve_for_one_home_says_so_and_ends() {
-    let _w = world();
+    let _w = bare_world();
     let (mut a, ha) = start(opts(false));
     hello(&mut a);
     let (mut b, hb) = start(opts(false));
@@ -152,7 +152,7 @@ fn closing_a_board_asks_for_its_own_pane_even_when_another_board_opened_later() 
 }
 #[test]
 fn requests_wait_for_their_own_answer_whatever_the_order() {
-    let _w = world();
+    let _w = bare_world();
     let h = host(|op, _| { if op == "slow" { std::thread::sleep(std::time::Duration::from_millis(200)); } Ok(json!({ "op": op })) });
     let (l1, l2) = (h.link.clone(), h.link.clone());
     let a = std::thread::spawn(move || l1.request("slow", &json!({})));
@@ -163,7 +163,7 @@ fn requests_wait_for_their_own_answer_whatever_the_order() {
 }
 #[test]
 fn a_request_times_out_and_a_late_answer_is_dropped_and_a_closed_wire_fails_those_waiting() {
-    let _w = world();
+    let _w = bare_world();
     let h = host(|op, _| { std::thread::sleep(std::time::Duration::from_millis(300)); if op == "bad" { Err(err("pane_not_found", "no such pane")) } else { Ok(json!({})) } });
     let e = h.link.request_for("x", &json!({}), 40).unwrap_err();
     assert_eq!(e.code, "timeout");

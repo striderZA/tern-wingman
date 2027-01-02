@@ -101,7 +101,7 @@ fn the_record_of_a_serve_that_is_gone_is_a_leftover_and_a_live_one_is_not() {
 
 #[test]
 fn nothing_to_clean_is_one_line_and_many_end_in_a_count() {
-    let _w = world();
+    let _w = bare_world();
     assert_eq!(check(&[]), [tw_flow::doctor::Found::ok("No leftover worktrees or build caches to clean")]);
     let many: Vec<Left> = (0..SHOWN + 3).map(|i| Left { path: format!("/w/{i}").into(), repo: "/r".into(), why: Why::OldBuild, bytes: 1_000_000_000, more: false }).collect();
     let f = check(&many);

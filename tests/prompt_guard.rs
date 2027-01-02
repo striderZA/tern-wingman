@@ -42,7 +42,7 @@ fn started(h: &Host, w: &World, name: &str) -> (String, String) {
 
 #[test]
 fn a_print_mode_or_prompt_launch_spec_is_refused_on_a_first_run_and_on_a_restore() {
-    let _w = world();
+    let _w = bare_world();
     for bad in [
         vec!["-p", "List all .ts files"],
         vec!["--print", "do it"],

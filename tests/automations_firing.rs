@@ -51,7 +51,7 @@ fn its_own_settings_arrive_on_the_task_and_an_edit_applies_from_the_next_firing(
 
 #[test]
 fn a_tick_missed_while_the_machine_or_the_keeper_was_off_is_skipped_never_caught_up() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     fixed();
     let a = add(&w, "Hourly", "Look.", parse_schedule("every 1h").unwrap());
     tw_flow::clock::advance(7 * 24 * HOUR + 20 * MIN); // a week off
@@ -65,7 +65,7 @@ fn a_tick_missed_while_the_machine_or_the_keeper_was_off_is_skipped_never_caught
 
 #[test]
 fn a_board_event_fires_in_its_own_repo_or_in_every_repo_and_the_new_task_is_told_what_happened() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     fixed();
     let look = || { tw_flow::clock::advance(3000); tick() };
     let old = w.add("Was here before"); tw_flow::store::tasks::patch(&old, |t| { t.put("stage", "done"); t.put("mergedAt", tw_flow::clock::now() - 5000); }).unwrap();
@@ -98,7 +98,7 @@ fn a_board_event_fires_in_its_own_repo_or_in_every_repo_and_the_new_task_is_told
 
 #[test]
 fn no_loops_an_event_of_a_task_an_automation_made_or_of_a_task_that_task_added_never_fires_it() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     fixed();
     let look = || { tw_flow::clock::advance(3000); tick() };
     let a = add(&w, "On every new task", "Triage it.", parse_event("added", false).unwrap());
@@ -125,7 +125,7 @@ fn no_loops_an_event_of_a_task_an_automation_made_or_of_a_task_that_task_added_n
 
 #[test]
 fn one_at_a_time_a_firing_while_its_last_task_is_worked_on_is_skipped_and_waiting_for_you_holds_nothing_back() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     let a = add(&w, "Often", "Do it.", parse_schedule("every 1m").unwrap());
     let first = fire(a.s("id"), Cause::Run, 1000).unwrap();
     assert_eq!(task(first.s("task")).s("stage"), "starting");
@@ -142,7 +142,7 @@ fn one_at_a_time_a_firing_while_its_last_task_is_worked_on_is_skipped_and_waitin
 
 #[test]
 fn a_runaway_stops_itself_more_firings_in_an_hour_than_the_fixed_number_turns_it_off_and_says_why() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     let a = add(&w, "Too eager", "Again.", parse_event("needs-you", true).unwrap());
     let t0 = 10 * HOUR;
     for n in 0..RUNAWAY { let f = fire(a.s("id"), Cause::Run, t0 + n as i64 * MIN).unwrap(); stage(f.s("task"), "approval"); }

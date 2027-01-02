@@ -5,47 +5,11 @@
 use crate::common::*;
 use serde_json::{json, Value};
 use tw_flow::json::*;
-use tw_flow::tern::Tern;
 
-const SET: &str = "worker.crashRecovery";
-struct Platform;
-impl Platform {
-    fn set(on: bool) -> Self { tw_flow::hook::crash::set_platform_verified(Some(on)); Platform }
-}
-impl Drop for Platform { fn drop(&mut self) { tw_flow::hook::crash::set_platform_verified(None); } }
-fn api(w: &World) -> Tern { Tern::new(Some(w.socket.clone())) }
-fn reconcile_now(w: &World, id: &str) { tw_flow::hook::reconcile(&task(id), &api(w)); }
-fn worker_starts(w: &World) -> usize { starts(w).len() }
-fn reviewer_starts(w: &World) -> usize { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c)).count() }
-fn prompt_calls(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("agent prompt ")).count() }
 fn ms(name: &str, v: i64) { unsafe { std::env::set_var(name, v.to_string()) } }
 fn launch_waits(ms_total: i64, step: i64) { ms("TERN_WINGMAN_LAUNCH_MS", ms_total); ms("TERN_WINGMAN_LAUNCH_STEP_MS", step); }
-fn gate_world() -> World {
-    let w = world_with(Opts { repo: true, settings: json!({ SET: true }), ..Default::default() });
-    w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
-    w
-}
-fn working(w: &World, title: &str) -> (String, String) {
-    let id = w.add(title);
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
-    (id, t.at("link").t("pane"))
-}
-fn crash_at(w: &World, pane: &str, status: i64) {
-    tw_flow::clock::set(Some(tw_flow::clock::now()));
-    pane_exit(w, pane, status);
-    on_pane(w, pane);
-}
-fn after_settle(w: &World, id: &str) {
-    tw_flow::clock::advance(6_000);
-    reconcile_now(w, id);
-}
+fn gate_world() -> World { crash_world(true) }
 fn recovery_starts(w: &World) -> Vec<String> { calls(w).into_iter().filter(|c| c.starts_with("agent start") && c.contains("--resume")).collect() }
-fn transcript_of(id: &str) -> std::path::PathBuf {
-    let t = task(id);
-    tw_flow::agents::adapter::transcript("omp", &t.t("session"), &tw_flow::store::repos::cwd_of(&t)).expect("the session file exists")
-}
 
 #[test]
 fn a_recovery_launch_that_never_produces_an_agent_retries_once_in_a_fresh_tab_then_fails_with_a_reason() {

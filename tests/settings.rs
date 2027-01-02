@@ -15,7 +15,7 @@ pub fn saved() -> Value { serde_json::from_str(&read(&config())).unwrap() }
 pub fn has(text: &str, re: &str) -> bool { regex::Regex::new(re).unwrap().is_match(text) }
 pub fn refused<T: std::fmt::Debug>(r: tw_flow::err::Res<T>, re: &str) { let e = r.unwrap_err(); assert!(has(&e.msg, re), "{re}: {}", e.msg); }
 pub fn at(name: &str, scope: &Scope) -> (Value, String) { let f = lookup(name, scope, &yours()).unwrap(); (f.value, f.from) }
-fn you() -> Scope<'static> { Scope::you() }
+pub fn you() -> Scope<'static> { Scope::you() }
 /// A task as it stands after its worktree started: it took the repo's file from that commit.
 pub fn started(w: &World, id: &str) { let (facts, refused) = repo_file(&w.root, Some("HEAD")); tw_flow::store::tasks::patch(id, |t| { t.put("repoFile", facts); t.put("repoRefused", refused); }).unwrap(); }
 

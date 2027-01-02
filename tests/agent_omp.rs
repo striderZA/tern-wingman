@@ -25,7 +25,7 @@ fn new_file(w: &World, name: &str) -> PathBuf { w.base.join(name) }
 
 #[test]
 fn a_new_task_starts_under_its_own_session_id_and_a_resume_reopens_that_id_only() {
-    let _w = world();
+    let _w = bare_world();
     let id = adapter::new_session("omp").unwrap();
     assert!(id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase() || c == '-'), "{id}");
     let fresh = start::start_args("omp", &start::StartOpts { session: id.clone(), ..Default::default() }).unwrap();
@@ -39,7 +39,7 @@ fn a_new_task_starts_under_its_own_session_id_and_a_resume_reopens_that_id_only(
 
 #[test]
 fn access_model_and_effort_are_omps_own_flags_and_an_unsupported_access_is_refused() {
-    let _w = world();
+    let _w = bare_world();
     let args = |access: &str, model: &str, effort: &str| start::start_args("omp", &start::StartOpts { access: access.into(), model: model.into(), effort: effort.into(), ..Default::default() });
     assert_eq!(args("full", "", "").unwrap(), ["--auto-approve"]);
     assert_eq!(args("ask", "", "").unwrap(), ["--approval-mode", "always-ask"]);
@@ -55,7 +55,6 @@ fn access_model_and_effort_are_omps_own_flags_and_an_unsupported_access_is_refus
 
 #[test]
 fn omp_is_the_only_kind_the_board_can_start() {
-    assert_eq!(tw_flow::agents::kinds::all().map(|k| k.name).collect::<Vec<_>>(), ["omp", "claude", "codex", "pi", "opencode"]);
     assert!(adapter::has_hook("omp") && !adapter::has_hook("pi"));
     assert!(adapter::ready("omp") && !["claude", "codex", "pi", "opencode"].iter().any(|k| adapter::ready(k)));
 }

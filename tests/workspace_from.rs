@@ -5,7 +5,6 @@
 use crate::common;
 use common::*;
 use serde_json::{json, Value};
-use std::path::Path;
 use tw_flow::actions::{finish_line, talk};
 use tw_flow::json::*;
 use tw_flow::store::settings::change::set_value;
@@ -14,7 +13,6 @@ use tw_flow::store::settings::lookup::Scope;
 /// With no pull request: a push to that branch at origin.
 mod push;
 
-fn pr_world() -> World { world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() }) }
 /// Someone else pushes a commit to a branch at the remote (made from main when it is new there): the commit.
 pub fn they_push(w: &World, branch: &str, file: &str, body: &str) -> String {
     let n = std::fs::read_dir(&w.base).map(|d| d.count()).unwrap_or(0);
@@ -24,15 +22,13 @@ pub fn they_push(w: &World, branch: &str, file: &str, body: &str) -> String {
     std::fs::write(other.join(file), body).unwrap(); git(&other, &["add", "-A"]); git(&other, &["commit", "-qm", &format!("{branch}: {file}")]); git(&other, &["push", "-q", "origin", branch]);
     git(&other, &["rev-parse", "HEAD"])
 }
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
-fn tree(t: &Obj) -> &Path { Path::new(t.s("worktree")) }
 fn from(v: &str) { set_value("workspace.from", &json!(v), &Scope::you()).unwrap(); }
 fn started(w: &World, title: &str) -> Obj { w.script(json!({ "worker": [{ "status": "working" }] })); let id = w.add(title); delegate(&id); settle(&id) }
 fn refused(t: &Obj, words: &str) { assert_eq!((t.s("stage"), t.at("failure").s("title")), ("failed", "Could not start from that branch"), "{}", t.at("failure")); assert!(t.at("failure").s("detail").contains(words), "{}", t.at("failure")); assert!(!t.b("worktree")); }
 
 #[test]
 fn a_named_branch_is_fetched_on_every_start_and_the_worktree_starts_from_it() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let d1 = they_push(&w, "develop", "d.txt", "one\n");
     from("develop");
     let t = started(&w, "On develop");
@@ -47,7 +43,7 @@ fn a_named_branch_is_fetched_on_every_start_and_the_worktree_starts_from_it() {
 
 #[test]
 fn an_unknown_branch_or_no_remote_is_refused_with_the_reason_merge_pr_off_is_not() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     from("nope");
     refused(&started(&w, "Nowhere"), "origin has no branch nope");
     they_push(&w, "develop", "d.txt", "one\n");
@@ -67,7 +63,7 @@ fn an_unknown_branch_or_no_remote_is_refused_with_the_reason_merge_pr_off_is_not
 
 #[test]
 fn a_conflict_with_that_branch_goes_to_the_agent_naming_it() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     they_push(&w, "develop", "d.txt", "one\n");
     from("develop");
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "a.txt": "from the agent\n" }, "commit": "agent", "note": "Changed a.txt." }, { "note": null, "status": "working" }] }));
@@ -84,7 +80,7 @@ fn a_conflict_with_that_branch_goes_to_the_agent_naming_it() {
 
 #[test]
 fn the_agents_own_pull_request_is_taken_only_when_it_merges_into_that_branch() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     they_push(&w, "develop", "d.txt", "one\n");
     from("develop");
     w.gh_says(json!({ "prs": [{ "number": 9, "url": "https://github.com/o/r/pull/9", "state": "OPEN", "baseRefName": "main" }] }));
@@ -104,7 +100,7 @@ fn the_agents_own_pull_request_is_taken_only_when_it_merges_into_that_branch() {
 
 #[test]
 fn with_merge_pr_turned_off_after_the_start_it_lands_by_a_push_not_locally() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     they_push(&w, "develop", "d.txt", "one\n");
     from("develop");
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }] }));
@@ -126,7 +122,7 @@ fn with_merge_pr_turned_off_after_the_start_it_lands_by_a_push_not_locally() {
 }
 #[test]
 fn it_keeps_up_with_that_branch_opens_its_pull_request_into_it_merges_there_and_cleans_up() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     they_push(&w, "develop", "d.txt", "one\n");
     from("develop");
     let id = to_approval(&w, "On develop");
@@ -138,7 +134,7 @@ fn it_keeps_up_with_that_branch_opens_its_pull_request_into_it_merges_there_and_
     let m2 = they_push(&w, "main", "m.txt", "main\n");
     tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
     tw_flow::housekeeping::poll_prs();
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
     assert!(holds(tree(&t), &d2) && !holds(tree(&t), &m2)); assert_eq!(t.s("syncedTo"), d2);

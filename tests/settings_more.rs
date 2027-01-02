@@ -2,6 +2,7 @@
 //! refused delegate changes nothing and a task in no repo skips the repo places; a task's work settings travel to
 //! another machine and board settings stay; and what a task holds is checked too.
 use crate::common;
+use crate::settings::{at, config, has, refused, you};
 use common::*;
 use serde_json::{json, Value};
 use tw_flow::json::*;
@@ -10,12 +11,7 @@ use tw_flow::store::settings::lookup::{lookup, setting, to_send, Scope};
 use tw_flow::store::settings::places::yours;
 use tw_flow::store::settings::show::{problems, show_text};
 
-fn config() -> std::path::PathBuf { tw_flow::store::files::config_dir().join("config.json") }
 fn write(v: Value) { std::fs::write(config(), v.to_string()).unwrap(); }
-fn has(text: &str, re: &str) -> bool { regex::Regex::new(re).unwrap().is_match(text) }
-fn refused<T: std::fmt::Debug>(r: tw_flow::err::Res<T>, re: &str) { let e = r.unwrap_err(); assert!(has(&e.msg, re), "{re}: {}", e.msg); }
-fn at(name: &str, scope: &Scope) -> (Value, String) { let f = lookup(name, scope, &yours()).unwrap(); (f.value, f.from) }
-fn you() -> Scope<'static> { Scope::you() }
 fn delegate(id: &str, asked: Value) -> tw_flow::err::Res<Obj> { tw_flow::actions::start::delegate(id, asked.as_object().cloned().unwrap_or_default().into_iter().collect()) }
 
 #[test]
@@ -46,7 +42,6 @@ fn a_refused_delegate_changes_nothing_on_the_task_a_task_in_no_repo_skips_the_re
     let id = w.add("One");
     refused(delegate(&id, json!({ "reviewer.agent": "omp", "merge.by": "sometimes" })), r#"merge\.by must be you, itself, not "sometimes""#);
     assert_eq!(task(&id).at("settings"), &json!({})); assert_eq!(task(&id).s("stage"), "todo"); // not even the option that was right
-assert_eq!(task(&id).at("settings"), &json!({}));
     refused(delegate(&id, json!({ "agent": "omp" })), r#"Unknown setting "agent"\. Did you mean worker\.agent\?"#);
     delegate(&id, json!({ "reviewer.agent": "omp", "merge.by": "itself", "worker.agent": "omp/gpt-5.5", "worker.effort": "high" })).unwrap();
     assert_eq!(task(&id).at("settings"), &json!({ "reviewer.agent": "omp", "merge.by": "itself", "worker.agent": "omp/gpt-5.5", "worker.effort": "high" })); assert_eq!(task(&id).s("agent"), "omp");

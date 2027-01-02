@@ -8,56 +8,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tw_flow::json::*;
 use tw_flow::store::reviews::{review_history, review_round};
-use tw_flow::tern::cli::{Peer, TernRes};
+use tw_flow::tern::cli::TernRes;
 
 const SET: &str = "worker.crashRecovery";
-struct Platform;
-impl Platform {
-    fn set(on: bool) -> Self { tw_flow::hook::crash::set_platform_verified(Some(on)); Platform }
-}
-impl Drop for Platform { fn drop(&mut self) { tw_flow::hook::crash::set_platform_verified(None); } }
-fn settle_ms(ms: i64) { unsafe { std::env::set_var("TERN_WINGMAN_CRASH_SETTLE_MS", ms.to_string()) } }
-fn work(n: i64) -> Value { json!({ "files": { "f.txt": format!("{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
-fn reviewer_starts(w: &World) -> usize { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c)).count() }
-fn prompt_calls(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("agent prompt ")).count() }
-fn resume_starts(w: &World) -> Vec<String> { calls(w).iter().filter(|c| regex::Regex::new(r"^agent start \S+-r ").unwrap().is_match(c) && c.contains("--resume")).cloned().collect() }
-fn has_resume(req: &Value) -> bool { req.at("args").as_array().is_some_and(|a| a.iter().any(|x| x.as_str() == Some("--resume"))) }
 fn stale_verdict(meets: bool, text: &str) -> Value { json!({ "commit": "deadbeef0123", "meets": meets, "text": text, "findings": [] }) }
-/// Writes a verdict as a reviewer does, naming the worktree's current head unless the verdict names a commit itself.
-fn write_verdict(id: &str, v: &Value) {
-    let t = task(id);
-    let head = git(std::path::Path::new(&t.s("worktree")), &["rev-parse", "HEAD"]);
-    let mut v = v.clone();
-    if v.s("commit") == "HEAD" { v["commit"] = json!(head); }
-    let dir = tw_flow::flow::task::review_dir(&t);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("verdict.json"), v.to_string()).unwrap();
-}
-fn briefed(fake: &Rc<peer::FakePeer>, pane: &str) -> bool { fake.st.borrow().arr("calls").iter().any(|c| text(c).starts_with(&format!("agent prompt {pane} "))) }
 
-/// The fake Tern peer with a look before and after each answer, so a test can act while a review runs.
-struct Hooked { inner: Rc<peer::FakePeer>, after: RefCell<Option<Box<dyn FnMut(&str, &Value, &TernRes<Value>)>>>, busy: Cell<bool> }
-impl Peer for Hooked {
-    fn answer(&self, op: &str, args: &[String], input: &str) -> TernRes<Value> {
-        let req: Value = serde_json::from_str(input).unwrap_or(json!({}));
-        let out = self.inner.answer(op, args, input);
-        if !self.busy.get() {
-            self.busy.set(true);
-            if let Some(f) = self.after.borrow_mut().as_mut() { f(op, &req, &out); }
-            self.busy.set(false);
-        }
-        out
-    }
-    fn kids(&self, pid: i64) -> Vec<i64> { self.inner.kids(pid) }
-    fn alive(&self, pid: i64) -> Option<bool> { self.inner.alive(pid) }
-    fn wired_to(&self, pid: i64, group: &[i64]) -> Option<bool> { self.inner.wired_to(pid, group) }
-    fn wiring(&self, pid: i64, group: &[i64]) -> tw_flow::tern::procs::Wiring { self.inner.wiring(pid, group) }
-    fn command(&self, pid: i64) -> Option<String> { self.inner.command(pid) }
-    fn kill(&self, pid: i64) { self.inner.kill(pid); }
-}
-fn hooked(w: &World, after: Box<dyn FnMut(&str, &Value, &TernRes<Value>)>) -> Rc<Hooked> {
-    Rc::new(Hooked { inner: w.peer.clone(), after: RefCell::new(Some(after)), busy: Cell::new(false) })
-}
+fn work(n: i64) -> Value { json!({ "files": { "f.txt": format!("{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
 
 #[test]
 fn a_delayed_verdict_from_the_round_before_is_ignored_while_the_next_reviewer_works() {

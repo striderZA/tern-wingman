@@ -15,7 +15,6 @@ fn coord_world() -> World {
     unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", &home); std::env::remove_var(tw_flow::coordinator::requests::ENV); }
     w
 }
-fn drain() { tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); }); }
 fn agents(w: &World) -> Vec<Value> { w.state().arr("panes").iter().filter(|p| p.at("agent").is_object()).cloned().collect() }
 fn starts_of(w: &World) -> usize { calls(w).iter().filter(|c| c.starts_with("agent start tw-coordinator")).count() }
 fn session_of(w: &World) -> String { let a = agents(w); let args = strings(a[0].at("agent").at("args")); args.windows(2).find(|x| x[0] == "--session-id" || x[0] == "--resume").map(|x| x[1].clone()).unwrap_or_default() }
@@ -32,7 +31,7 @@ fn the_first_message_starts_the_coordinator_in_a_tab_of_its_own_and_goes_in_word
     w.script(json!({ "coordinator": [{ "said": "Added proj/1." }] }));
     assert_eq!(look(&so).state, "none", "nothing runs before the first message");
     send(&w.root, "build a login page", false, "", &so).unwrap();
-    drain();
+    drain_jobs();
     let a = agents(&w);
     assert_eq!(a.len(), 1, "one coordinator");
     assert_eq!(a[0].at("agent").s("name"), "tw-coordinator");
@@ -65,8 +64,8 @@ fn one_coordinator_serves_every_message_and_a_second_start_is_never_made() {
     let w = coord_world();
     let so = w.socket.clone();
     w.script(json!({ "coordinator": [{ "said": "One." }, { "said": "Two." }] }));
-    send(&w.root, "first", false, "", &so).unwrap(); drain();
-    send(&w.root, "second", false, "", &so).unwrap(); drain();
+    send(&w.root, "first", false, "", &so).unwrap(); drain_jobs();
+    send(&w.root, "second", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 1);
     assert_eq!(prompts(&w, agents(&w)[0].s("pane_id")), vec!["first".to_string(), "second".to_string()]);
     assert_eq!(look(&so).said, "Two.");
@@ -78,32 +77,32 @@ fn restart_keeps_the_conversation_new_starts_a_fresh_one_and_stop_closes_it_for_
     let w = coord_world();
     let so = w.socket.clone();
     w.script(json!({ "coordinator": [{ "said": "Hello." }, { "said": "Fresh." }, { "said": "Back." }] }));
-    send(&w.root, "hi", false, "", &so).unwrap(); drain();
+    send(&w.root, "hi", false, "", &so).unwrap(); drain_jobs();
     let first = session_of(&w);
     assert!(!first.is_empty());
     // restart: the program started again, in the same conversation, nothing said to it
-    restart(&so).unwrap(); drain();
+    restart(&so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 2);
     assert_eq!(session_of(&w), first);
     assert!(strings(agents(&w)[0].at("agent").at("args")).windows(2).any(|x| x[0] == "--resume" && x[1] == first), "reopened, not begun");
     assert!(prompts(&w, agents(&w)[0].s("pane_id")).is_empty(), "nothing was said again");
     assert_eq!(look(&so).said, "Hello.", "its saved conversation is the same one");
     // new: a fresh conversation
-    fresh(None, &so).unwrap(); drain();
+    fresh(None, &so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 3);
     assert_ne!(session_of(&w), first);
     assert!(state::get(&so).unwrap().arr("where").is_empty(), "where you were belongs to the old conversation");
-    send(&w.root, "new start", false, "", &so).unwrap(); drain(); // a conversation with something in it can be reopened
+    send(&w.root, "new start", false, "", &so).unwrap(); drain_jobs(); // a conversation with something in it can be reopened
     // stop: its tab is closed, never the others, and stays closed
-    stop(&so).unwrap(); drain();
+    stop(&so).unwrap(); drain_jobs();
     assert!(agents(&w).is_empty());
     assert!(!w.state().arr("workspaces").iter().any(|x| x.s("label") == "Coordinator"), "its workspace goes with it");
     assert_eq!(look(&so).state, "exited");
-    tick(&so); drain();
+    tick(&so); drain_jobs();
     assert!(agents(&w).is_empty(), "stopped stays stopped");
     // the next message starts it again, in the conversation it was in
     let was = state::get(&so).unwrap().t("session");
-    send(&w.root, "are you there", false, "", &so).unwrap(); drain();
+    send(&w.root, "are you there", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(agents(&w).len(), 1);
     assert_eq!(session_of(&w), was);
     assert!(prompts(&w, agents(&w)[0].s("pane_id")).contains(&"are you there".to_string()));
@@ -113,12 +112,12 @@ fn restart_keeps_the_conversation_new_starts_a_fresh_one_and_stop_closes_it_for_
 fn words_sent_while_it_is_stopped_stay_waiting_until_something_is_said_after_the_stop() {
     let w = coord_world();
     let so = w.socket.clone();
-    send(&w.root, "one", false, "", &so).unwrap(); drain();
-    stop(&so).unwrap(); drain();
+    send(&w.root, "one", false, "", &so).unwrap(); drain_jobs();
+    stop(&so).unwrap(); drain_jobs();
     assert!(agents(&w).is_empty());
     // a message that waits while a stop is asked for does not start it again
     state::change(&so, |c| { c.put("queue", json!([{ "id": "x", "text": "late", "said": "late", "at": 1 }])); true }).unwrap();
-    tick(&so); drain();
+    tick(&so); drain_jobs();
     assert!(agents(&w).is_empty(), "stopped is stopped, also with words waiting");
     assert_eq!(state::get(&so).unwrap().arr("queue").len(), 1, "and the words are kept");
 }
@@ -128,22 +127,22 @@ fn after_tern_restarts_the_coordinator_is_found_again_and_a_closed_program_comes
     let w = coord_world();
     let so = w.socket.clone();
     w.script(json!({ "coordinator": [{ "said": "A." }, { "said": "B." }, { "said": "C." }] }));
-    send(&w.root, "a", false, "", &so).unwrap(); drain();
+    send(&w.root, "a", false, "", &so).unwrap(); drain_jobs();
     let (pane, session) = (agents(&w)[0].t("pane_id"), session_of(&w));
     // Tern restored the tab and its program (the board's record of it is unchanged): the next message is typed into it
-    send(&w.root, "b", false, "", &so).unwrap(); drain();
+    send(&w.root, "b", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 1, "not started twice");
     assert_eq!(prompts(&w, &pane), vec!["a".to_string(), "b".to_string()]);
     // the program ended (Tern says so) but its tab is there: it is started in that tab, in the same conversation
     w.patch(|s| { for p in s["panes"].as_array_mut().unwrap() { if p.s("pane_id") == pane { p["agent"] = Value::Null; } } });
-    send(&w.root, "c", false, "", &so).unwrap(); drain();
+    send(&w.root, "c", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 2);
     assert_eq!(agents(&w)[0].s("pane_id"), pane, "the same tab");
     assert_eq!(session_of(&w), session);
     assert!(strings(agents(&w)[0].at("agent").at("args")).windows(2).any(|x| x[0] == "--resume" && x[1] == session));
     // its tab was lost altogether: a new one is made, the conversation is the same
     w.patch(|s| { s["panes"] = json!([]); s["tabs"] = json!([]); s["workspaces"] = json!([]); });
-    send(&w.root, "d", false, "", &so).unwrap(); drain();
+    send(&w.root, "d", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(starts_of(&w), 3);
     assert_eq!(session_of(&w), session);
     assert_eq!(w.state().arr("workspaces").iter().filter(|x| x.s("label") == "Coordinator").count(), 1, "one tab, never two");
@@ -153,10 +152,10 @@ fn after_tern_restarts_the_coordinator_is_found_again_and_a_closed_program_comes
 fn a_tab_that_is_there_but_the_board_lost_track_of_is_taken_up_not_doubled() {
     let w = coord_world();
     let so = w.socket.clone();
-    send(&w.root, "a", false, "", &so).unwrap(); drain();
+    send(&w.root, "a", false, "", &so).unwrap(); drain_jobs();
     let pane = agents(&w)[0].t("pane_id");
     std::fs::remove_file(state::dir_of(&so).join("state.json")).unwrap();
-    send(&w.root, "b", false, "", &so).unwrap(); drain();
+    send(&w.root, "b", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(agents(&w).len(), 1);
     assert_eq!(starts_of(&w), 1, "the running program was found, not started over");
     assert_eq!(state::get(&so).unwrap().s("pane"), pane);
@@ -169,17 +168,17 @@ fn a_failed_start_says_why_keeps_the_words_and_the_next_message_tries_again() {
     let w = coord_world();
     let so = w.socket.clone();
     w.patch(|s| s["refuse_start"] = json!(true));
-    send(&w.root, "hello", false, "", &so).unwrap(); drain();
+    send(&w.root, "hello", false, "", &so).unwrap(); drain_jobs();
     let v = look(&so);
     assert_eq!(v.queue, 1, "your words wait: {v:?}");
     assert!(v.error.contains("could not be started in this pane") || v.error.contains("omp"), "{}", v.error);
     assert!(agents(&w).is_empty());
     // not tried again by itself
-    tick(&so); drain();
+    tick(&so); drain_jobs();
     assert!(agents(&w).is_empty());
     // your next message is
     w.patch(|s| s["refuse_start"] = json!(false));
-    send(&w.root, "again", false, "", &so).unwrap(); drain();
+    send(&w.root, "again", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(prompts(&w, &agents(&w)[0].t("pane_id")), vec!["hello".to_string(), "again".to_string()]);
     assert_eq!(look(&so).error, "");
 }
@@ -189,7 +188,7 @@ fn sent_with_the_start_key_the_message_says_so_and_what_it_adds_in_that_turn_is_
     let w = coord_world();
     let so = w.socket.clone();
     w.script(json!({ "coordinator": [{ "said": "Added proj/1.", "status": "working" }] }));
-    send(&w.root, "a login page, and dark mode", true, "", &so).unwrap(); drain();
+    send(&w.root, "a login page, and dark mode", true, "", &so).unwrap(); drain_jobs();
     let pane = agents(&w)[0].t("pane_id");
     assert_eq!(prompts(&w, &pane)[0], format!("a login page, and dark mode\n\n{}", tab_note()));
     // the chat shows your words alone
@@ -230,8 +229,8 @@ fn a_project_coordinator_has_its_own_conversation_works_in_its_repo_and_is_named
     assert_eq!(Co::from(co.key().as_str()), co, "written as one string and read back");
     assert_eq!(Co::from(Co::top(&so).key().as_str()), Co::top(&so));
     w.script(json!({ "coordinator": [{ "said": "Top." }, { "said": "Project." }] }));
-    send(&w.root, "for everything", false, "", &so).unwrap(); drain();
-    send(&w.root, "about this repo", false, "", &co).unwrap(); drain();
+    send(&w.root, "for everything", false, "", &so).unwrap(); drain_jobs();
+    send(&w.root, "about this repo", false, "", &co).unwrap(); drain_jobs();
     let a = agents(&w);
     assert_eq!(a.len(), 2, "one each, side by side");
     let project = a.iter().find(|p| p.at("agent").s("name") == "tw-coordinator-proj").expect("its agent").clone();
@@ -251,7 +250,7 @@ fn a_project_coordinator_has_its_own_conversation_works_in_its_repo_and_is_named
     let e = send(&w.root, "x", false, "", Co::project(&so, "nowhere")).unwrap_err();
     assert!(e.msg.contains("No repo \"nowhere\" on this machine"), "{}", e.msg);
     // stopping one leaves the other
-    stop(&co).unwrap(); drain();
+    stop(&co).unwrap(); drain_jobs();
     assert_eq!(agents(&w).len(), 1);
     assert_eq!(agents(&w)[0].at("agent").s("name"), "tw-coordinator");
 }
@@ -263,12 +262,12 @@ fn the_command_line_tells_asks_where_and_stops_a_coordinator() {
     w.script(json!({ "coordinator": [{ "said": "Done." }] }));
     let say = board(&w, &["coordinator", "tell", "do", "it"]);
     assert_eq!(say, "sent to the Coordinator");
-    drain();
+    drain_jobs();
     assert_eq!(prompts(&w, &agents(&w)[0].t("pane_id")), vec!["do it".to_string()]);
     assert!(board(&w, &["coordinator", "where"]).contains("\"do it\" was sent from the repo \"proj\""));
     assert!(board(&w, &["coordinator"]).contains("Coordinator: idle · omp"), "{}", board(&w, &["coordinator"]));
     assert!(board(&w, &["coordinator", "stop"]).starts_with("the Coordinator is stopped"));
-    drain();
+    drain_jobs();
     assert!(agents(&w).is_empty());
     assert_eq!(look(&so).state, "exited");
 }
@@ -283,7 +282,7 @@ fn with_no_plugin_to_reach_tell_says_the_message_is_queued_not_delivered_and_the
     assert_eq!(state::get(&so).unwrap().arr("queue").len(), 1, "the message waits");
     tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
     tw_flow::tern::cli::set_fake(Some(w.peer.clone()));
-    send(&w.root, "again", false, "", &so).unwrap(); drain();
+    send(&w.root, "again", false, "", &so).unwrap(); drain_jobs();
     assert_eq!(prompts(&w, &agents(&w)[0].t("pane_id")), vec!["hello".to_string(), "again".to_string()]);
 }
 
@@ -293,7 +292,7 @@ fn off_the_coordinator_is_not_started_and_says_how_to_turn_it_on() {
     let so = w.socket.clone();
     unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", w.base.join("home-coord")); }
     assert!(!tw_flow::coordinator::who::ready(&so));
-    send(&w.root, "hello", false, "", &so).unwrap(); drain();
+    send(&w.root, "hello", false, "", &so).unwrap(); drain_jobs();
     assert!(agents(&w).is_empty());
     assert!(look(&so).error.contains("The Coordinator is off"), "{:?}", look(&so).error);
 }
@@ -303,7 +302,7 @@ fn the_board_follows_the_coordinators_own_new_chat_into_the_conversation_omp_ope
     let w = coord_world();
     let so = w.socket.clone();
     w.script(json!({ "coordinator": [{ "said": "A." }] }));
-    send(&w.root, "a", false, "", &so).unwrap(); drain();
+    send(&w.root, "a", false, "", &so).unwrap(); drain_jobs();
     let old = session_of(&w);
     assert_eq!(state::get(&so).unwrap().s("session"), old);
     // /new in the coordinator's own tab: omp opens another file in its folder (a side file is not a chat)

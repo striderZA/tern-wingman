@@ -2,19 +2,10 @@
 //! (release without LTO, 16 codegen units), writes a clearly named non-release archive into `dist-smoke/` with a
 //! marker, never creates `dist/`, and `release-check.sh --dist` rejects smoke names and marker-carrying archives. A fake
 //! cargo and the real program keep the test hermetic. Runs on Windows (git-bash) and Linux.
+use crate::common;
+use common::{executable, fresh_dir, sh_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-#[cfg(unix)]
-fn executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-#[cfg(not(unix))]
-fn executable(_path: &Path) {}
-
-/// A path as a POSIX shell sees it: forward slashes on Windows, unchanged on Unix.
-fn sh_path(p: &Path) -> String { p.display().to_string().replace('\\', "/") }
 
 /// The tar the scripts use: Windows' bsdtar (it makes and reads the zip too), GNU tar elsewhere.
 fn tar() -> Command {
@@ -42,8 +33,7 @@ struct Repo { dir: PathBuf, log: PathBuf }
 
 impl Repo {
     fn new() -> Repo {
-        let dir = std::env::temp_dir().join(format!("tw-package-smoke-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = fresh_dir("tw-package-smoke");
         std::fs::create_dir_all(dir.join("scripts")).unwrap();
         std::fs::create_dir_all(dir.join("plugin")).unwrap();
         std::fs::create_dir_all(dir.join("bin")).unwrap();

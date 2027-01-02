@@ -45,7 +45,7 @@ fn a_task_already_stuck_re_armed_is_handed_to_the_human_never_finished_by_itself
     patch(&id, |t| { t.del("terms"); t.del("last"); t.obj_mut("handled").put("term", "term_c"); }).unwrap();
     apply(&id, &with(&real, json!({ "terminal_id": "term_c" })), &api(&w));
     assert_eq!(jobs(), vec!["recover"]);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     let t = task(&id);
     assert_eq!(t.s("stage"), "working"); assert!(!t.b("runner")); assert!(git(&tree, &["status", "--porcelain"]).contains("half.txt"));
     assert_eq!(t.s("turnBy"), "typed"); // Tern has now seen it work: a real turn

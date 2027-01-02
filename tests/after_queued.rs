@@ -9,7 +9,6 @@ use tw_flow::json::*;
 use tw_flow::shown::states::as_row;
 
 fn run(a: &[&str]) -> Result<(Value, String), String> { command(a[0], &parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())).map_err(|e| e.msg) }
-fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 /// A waiting task's place in the queue for a free slot, as the board numbers it (0: it does not wait for one).
 fn queue_place(id: &str) -> i64 { let mut rows = board_rows(); tw_flow::shown::queue::number(&mut rows); rows.iter().find(|r| r.s("id") == id).map(|r| r.i("queuePlace")).unwrap_or(0) }
 fn said_ink(id: &str) -> String { tw_flow::shown::row_says::sentence(&as_row(&row(id))).text() }

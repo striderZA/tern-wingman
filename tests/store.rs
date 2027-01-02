@@ -40,14 +40,20 @@ fn tasks_are_added_per_repo_numbered_and_changed_atomically_under_a_lock() {
 /// another thread. Only the real lock (flock) exists: the JS tests' in-process stand-in is not ported.
 #[test]
 fn a_lock_that_is_held_is_busy_for_the_next_one_and_free_again_once_let_go() {
-    let _w = world_with(Opts::default());
+    let _w = bare_world();
     use tw_flow::store::files::{hold_lock, with_lock, with_lock_wait};
+    let locks = tw_flow::store::files::data_dir().join("locks");
+    assert!(!locks.exists(), "nothing locked yet: no folder");
     let held = hold_lock("x", 0).unwrap();
+    assert!(locks.is_dir(), "only the real lock leaves lock files");
     let other = std::thread::spawn(|| with_lock_wait("x", 0, || Ok(1)).unwrap_err()).join().unwrap();
     assert_eq!(other.kind, tw_flow::err::Kind::Busy); assert!(other.msg.contains("x is busy with another action"), "{}", other.msg);
     assert_eq!(with_lock("y", || with_lock("y", || Ok(2))).unwrap(), 2); // nested in one thread: the same holder
     drop(held);
     assert_eq!(std::thread::spawn(|| with_lock_wait("x", 0, || Ok(3)).unwrap()).join().unwrap(), 3);
+    let names: Vec<String> = std::fs::read_dir(&locks).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|n| n.ends_with(".lock")), "{names:?}");
 }
 
 #[test]
@@ -102,7 +108,7 @@ fn login_failures_are_recognised_from_diagnostics_not_from_test_names_or_asserti
 
 #[test]
 fn the_one_mapping_function_stage_and_herdr_status_to_board_state() {
-    let _w = world_with(Opts::default()); // a row's words read the settings
+    let _w = bare_world(); // a row's words read the settings
     let base = json!({ "id": "p/1", "owner": "me", "app": "claude", "link": { "pane": "w1:p1" } });
     let s = |stage: &str, live: Value, extra: Value| { let mut t = o(base.clone()); t.put("stage", stage); for (k, v) in extra.as_object().cloned().unwrap_or_default() { t.insert(k, v); } tw_flow::state::show(&t, &live, tw_flow::clock::now()) };
     let n = Value::Null;
@@ -202,7 +208,7 @@ fn a_task_keeps_every_review_it_had_which_one_the_score_the_advice_the_summary_a
 
 #[test]
 fn a_cut_off_line_is_left_out_and_the_rest_of_the_file_is_kept() {
-    let _w = world();
+    let _w = bare_world();
     let f = tw_flow::store::files::data_dir().join("lines.jsonl");
     tw_flow::store::files::append_line(&f, &json!({ "n": 1 })).unwrap();
     tw_flow::store::files::append_line(&f, &json!({ "n": 2 })).unwrap();
@@ -219,7 +225,7 @@ fn a_cut_off_line_is_left_out_and_the_rest_of_the_file_is_kept() {
 
 #[test]
 fn a_write_reads_back_as_written_and_leaves_no_temporary_file() {
-    let _w = world();
+    let _w = bare_world();
     let f = tw_flow::store::files::data_dir().join("written.json");
     tw_flow::store::files::write_json(&f, &json!({ "a": 1 })).unwrap();
     assert_eq!(tw_flow::store::files::read_json(&f), Some(json!({ "a": 1 })));

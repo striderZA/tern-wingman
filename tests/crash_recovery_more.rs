@@ -1,49 +1,11 @@
 //! Worker crash recovery when the evidence is missing or disagrees: no readable transcript, Tern silent or down, a
 //! finished turn, an exit without a status, or a runner still alive. Every one stays manual.
 use crate::common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tw_flow::json::*;
 use tw_flow::store::tasks::patch;
-use tw_flow::tern::Tern;
 
-struct Platform;
-impl Platform {
-    fn set(on: bool) -> Self { tw_flow::hook::crash::set_platform_verified(Some(on)); Platform }
-}
-impl Drop for Platform { fn drop(&mut self) { tw_flow::hook::crash::set_platform_verified(None); } }
-fn api(w: &World) -> Tern { Tern::new(Some(w.socket.clone())) }
-fn reconcile_now(w: &World, id: &str) { tw_flow::hook::reconcile(&task(id), &api(w)); }
-fn worker_starts(w: &World) -> usize { starts(w).len() }
-fn gate_world() -> World {
-    let w = world_with(Opts { repo: true, settings: json!({ "worker.crashRecovery": true }), ..Default::default() });
-    w.script(json!({ "worker": [{ "ends": { "stopReason": "toolUse" }, "status": "working" }] }));
-    w
-}
-fn working(w: &World, title: &str) -> (String, String) {
-    let id = w.add(title);
-    delegate(&id);
-    let t = settle(&id);
-    assert_eq!(t.s("stage"), "working", "{}", t.at("failure"));
-    (id, t.at("link").t("pane"))
-}
-fn crash_at(w: &World, pane: &str, status: i64) {
-    tw_flow::clock::set(Some(tw_flow::clock::now()));
-    pane_exit(w, pane, status);
-    on_pane(w, pane);
-}
-fn after_settle(w: &World, id: &str) {
-    tw_flow::clock::advance(6_000);
-    reconcile_now(w, id);
-}
-fn transcript_of(id: &str) -> std::path::PathBuf {
-    let t = task(id);
-    tw_flow::agents::adapter::transcript("omp", &t.t("session"), &tw_flow::store::repos::cwd_of(&t)).expect("the session file exists")
-}
-fn append(file: &std::path::Path, v: Value) {
-    use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().append(true).open(file).unwrap();
-    writeln!(f, "{v}").unwrap();
-}
+fn gate_world() -> World { crash_world(true) }
 
 #[test]
 fn missing_evidence_stays_manual() {

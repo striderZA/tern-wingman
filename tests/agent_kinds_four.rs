@@ -9,7 +9,7 @@ use tw_core::tern::ops;
 use tw_flow::agents::access::{too_old, why_not as access_why_not};
 use tw_flow::agents::adapter;
 use tw_flow::agents::efforts::{self, Ask};
-use tw_flow::agents::kinds::{all, kind, program, EffortsRead, Read};
+use tw_flow::agents::kinds::{all, kind, program, Read};
 use tw_flow::agents::models::listed::{kept_names, listed, read, Listing};
 use tw_flow::agents::models::server;
 use tw_flow::agents::start::{flag_args, start_args, StartOpts};
@@ -44,15 +44,6 @@ fn version(k: &str, v: &str) {
     all[k] = json!({ "v": v, "at": tw_flow::clock::now(), "found": true });
     tw_flow::store::files::write_json(&f, &all).unwrap();
 }
-fn lv(e: &[&str]) -> serde_json::Value { json!(e.iter().map(|x| json!({ "effort": x, "description": "…" })).collect::<Vec<_>>()) }
-fn codex_catalog() -> String {
-    let all = ["low", "medium", "high", "xhigh", "max", "ultra"];
-    json!({ "models": [
-        { "slug": "gpt-6.1-sol", "visibility": "list", "supported_reasoning_levels": lv(&all) },
-        { "slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": lv(&all[..5]) },
-        { "slug": "codex-auto-review", "visibility": "hide", "supported_reasoning_levels": lv(&all[..5]) },
-    ] }).to_string()
-}
 const CODEX: &str = r#"{"models":[{"slug":"gpt-6.1-sol","visibility":"list"},{"slug":"gpt-6-luna","visibility":"list"},{"slug":"codex-auto-review","visibility":"hide"}]}"#;
 const PI: &str = "provider   model                      context  max-out  thinking  images\nanthropic  claude-opus-5-5            1M       128K     yes       yes\nfireworks  accounts/fw/models/glm-5p2  1.0M     16.4K    yes       no\n";
 const CODEX_LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra"];
@@ -60,7 +51,7 @@ const LUNA: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
 #[test]
 fn the_four_kinds_are_in_the_one_table_after_omp_and_their_names_and_programs_are_as_they_were() {
-    let _w = world();
+    let _w = bare_world();
     let names: Vec<&str> = all().map(|k| k.name).collect();
     assert_eq!(names, ["omp", "claude", "codex", "pi", "opencode"]);
     for n in ["claude", "codex", "pi", "opencode"] { assert!(kind(n).is_some_and(|k| !k.checked.is_empty()), "{n} says what was checked"); }
@@ -94,7 +85,7 @@ fn each_kind_starts_on_its_own_flags_for_its_model_effort_access_and_conversatio
 
 #[test]
 fn a_setting_that_names_one_of_the_four_is_valid_and_the_default_is_still_omp() {
-    let _w = world();
+    let _w = bare_world();
     // The built-in defaults, from the settings list: not the test world's own overrides.
     for name in ["worker.agent", "reviewer.agent", "coordinator.agent"] {
         assert_eq!(tw_flow::store::settings_list::entry_of(name).unwrap().builtin, json!("omp"), "{name}");
@@ -105,7 +96,7 @@ fn a_setting_that_names_one_of_the_four_is_valid_and_the_default_is_still_omp() 
 
 #[test]
 fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_as_omp() {
-    let _w = world();
+    let _w = bare_world();
     let host = plugin::host(|_, _| Ok(json!({})));
     for k in ["claude", "codex", "pi", "opencode"] {
         let e = ops::answer(&host.link, "agent.start", &json!({ "name": "tw-a-1", "kind": k, "pane_id": "1", "args": [] })).unwrap_err();
@@ -120,7 +111,7 @@ fn a_kind_the_board_cannot_start_yet_is_refused_at_the_start_and_never_started_a
 
 #[test]
 fn start_args_refuses_a_kind_the_board_cannot_start_before_anything_is_opened() {
-    let _w = world();
+    let _w = bare_world();
     for k in ["claude", "codex", "pi", "opencode"] {
         let e = start_args(k, &StartOpts::default()).unwrap_err().msg;
         assert!(e.starts_with(&format!("Set the role to omp: the board cannot start {k} yet")), "{e}");
@@ -152,7 +143,7 @@ fn each_program_s_own_list_is_read_in_its_own_format() {
 
 #[test]
 fn a_stale_pi_list_from_an_older_reader_is_not_served() {
-    let _w = world();
+    let _w = bare_world();
     // What the buggy build wrote for a signed-out pi: no format field, and the sentence's words as models.
     let now = tw_flow::clock::now();
     let stale = json!({ "pi": { "at": now, "taken": ["No/models", "models"], "shown": ["No/models"] } });
@@ -173,7 +164,7 @@ fn pi_signed_out_says_no_models_and_lists_none_so_no_fabricated_name_is_taken() 
 
 #[test]
 fn a_pi_model_is_accepted_when_no_list_is_kept() {
-    let _w = world();
+    let _w = bare_world();
     // Covers only: with no kept list for pi, a real name is accepted. It does not reach listed()'s empty-list branch
     // (TERN_WINGMAN_NO_MODEL_LIST returns the kept list first); that branch is untested.
     taken("worker.agent", "pi/anthropic/claude-opus-5-5");
@@ -182,7 +173,7 @@ fn a_pi_model_is_accepted_when_no_list_is_kept() {
 
 #[test]
 fn a_codex_or_pi_model_the_program_does_not_take_is_refused_with_the_ones_it_does() {
-    let _w = world();
+    let _w = bare_world();
     lists(json!({
         "codex": { "taken": ["gpt-6.1-sol", "gpt-6-luna", "codex-auto-review"], "shown": ["gpt-6.1-sol", "gpt-6-luna"] },
         "pi": { "taken": ["anthropic/claude-opus-5-5", "claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"], "shown": ["anthropic/claude-opus-5-5", "fireworks/accounts/fw/models/glm-5p2"] },
@@ -202,7 +193,7 @@ fn a_codex_or_pi_model_the_program_does_not_take_is_refused_with_the_ones_it_doe
 
 #[test]
 fn claude_s_names_follow_its_own_rule_and_a_pointed_at_provider_is_not_checked() {
-    let _w = world();
+    let _w = bare_world();
     for m in ["opus", "sonnet", "haiku", "fable", "opusplan", "default", "opus[1m]", "claude-opus-5-5", "claude-opus-5-5[1m]", "claude-sonnet-4-5-20250929"] { taken("worker.agent", &format!("claude/{m}")); }
     refused("worker.agent", "claude/gpt-5", r#"^worker\.agent: claude has no model "gpt-5"\. It takes .*opus.*claude-opus-5-5.*, and \d+ more: `tern-wingman models claude` lists them all"#);
     refused("worker.agent", "claude/claude-opus-this-model-does-not-exist", r#"claude has no model "claude-opus-this-model-does-not-exist"\. It takes claude-opus-5-5, claude-opus-5, .*Write it after the program: claude/claude-opus-5-5\.$"#);
@@ -246,7 +237,7 @@ fn codex_s_app_server_names_the_account_it_is_signed_in_with() {
 
 #[test]
 fn codex_and_claude_levels_are_read_from_the_program_and_a_level_it_does_not_take_is_refused() {
-    let _w = world();
+    let _w = bare_world();
     said(json!({
         "codex": { "levels": CODEX_LEVELS, "by": { "gpt-6.1-sol": CODEX_LEVELS, "gpt-6-luna": LUNA } },
         "claude": { "levels": ["low", "medium", "high", "xhigh", "max"], "by": {} },
@@ -267,7 +258,7 @@ fn codex_and_claude_levels_are_read_from_the_program_and_a_level_it_does_not_tak
 
 #[test]
 fn opencode_takes_no_effort_when_the_board_starts_it_and_pi_s_levels_fall_back_to_the_table() {
-    let _w = world();
+    let _w = bare_world();
     taken("reviewer.agent", "opencode");
     refused("reviewer.effort", "high", r"opencode takes no effort level when the board starts it");
     // Nothing said for pi (not installed, offline): the table's levels, never a refusal of every level.
@@ -281,7 +272,7 @@ fn opencode_takes_no_effort_when_the_board_starts_it_and_pi_s_levels_fall_back_t
 
 #[test]
 fn claude_and_codex_auto_mode_and_full_and_ask_flags_are_as_herdr_wingman_has_them() {
-    let _w = world();
+    let _w = bare_world();
     assert_eq!(args("claude", with_access("auto")), ["--permission-mode", "auto"]);
     assert_eq!(args("codex", with_access("auto")), ["--approve-for-me", "--no-daemon"]);
     assert_eq!(args("claude", with_access("full")), ["--dangerously-skip-permissions"]);
@@ -295,7 +286,7 @@ fn claude_and_codex_auto_mode_and_full_and_ask_flags_are_as_herdr_wingman_has_th
 
 #[test]
 fn a_program_without_an_auto_mode_is_refused_at_its_start_and_pi_cannot_ask() {
-    let _w = world();
+    let _w = bare_world();
     for k in ["pi", "opencode"] {
         let e = refused_start(k, "auto");
         assert!(e.contains(&format!("{k} cannot be started with access \"auto\": it has no auto mode (only claude, codex have one)")), "{e}");
@@ -308,7 +299,7 @@ fn a_program_without_an_auto_mode_is_refused_at_its_start_and_pi_cannot_ask() {
 
 #[test]
 fn a_claude_or_codex_older_than_its_auto_mode_is_refused_with_how_to_put_it_right() {
-    let _w = world();
+    let _w = bare_world();
     version("claude", "1.0.0");
     let e = refused_start("claude", "auto");
     assert!(e.contains("claude 1.0.0 has no auto mode: it came in claude 2.1.111"), "{e}");
@@ -348,7 +339,7 @@ fn a_coordinator_the_board_cannot_start_is_refused_before_its_tab_or_rule_files(
     unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", &home); std::env::remove_var(tw_flow::coordinator::requests::ENV); }
     let so = w.socket.clone();
     let _ = tw_flow::coordinator::requests::send(&w.root, "build a login page", false, "", &so);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     let look = tw_flow::coordinator::look::look(&so);
     assert!(look.error.contains("Set the role to omp: the board cannot start claude yet"), "the refusal is the coordinator's error: {}", look.error);
     assert!(w.state().arr("panes").iter().all(|p| !p.at("agent").is_object()), "no agent was started");
@@ -416,7 +407,7 @@ fn asking_for_a_new_coordinator_on_a_kind_the_board_cannot_start_keeps_the_runni
     unsafe { std::env::set_var("TERN_WINGMAN_COORDINATOR_DIR", &home); std::env::remove_var(tw_flow::coordinator::requests::ENV); }
     let so = w.socket.clone();
     let _ = tw_flow::coordinator::requests::send(&w.root, "say hi", false, "", &so);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the omp coordinator is running");
     let kept = tw_flow::coordinator::state::get(&so).unwrap_or_default();
     let (session, kind) = (kept.s("session").to_string(), kept.at("run").s("kind").to_string());
@@ -424,7 +415,7 @@ fn asking_for_a_new_coordinator_on_a_kind_the_board_cannot_start_keeps_the_runni
     let before = calls(&w).len();
     let pick = tw_flow::json::obj(json!({ "kind": "claude", "model": "", "effort": "", "access": "full" }));
     let _ = tw_flow::coordinator::requests::fresh(Some(pick), &so);
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     let look = tw_flow::coordinator::look::look(&so);
     assert!(look.error.contains("cannot start claude yet"), "{}", look.error);
     assert!(w.state().arr("panes").iter().any(|p| p.at("agent").is_object()), "the running coordinator keeps its pane");

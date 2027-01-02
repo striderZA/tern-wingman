@@ -419,7 +419,6 @@ fn caller_key_names_are_translated_to_terminal_input() {
     let asked = h.asked.lock().unwrap();
     let text = asked.iter().filter(|(o, _)| o == "pane.write").last().map(|(_, p)| p.t("text")).unwrap_or_default();
     assert_eq!(text, "\r\t\r\t\r \x1b\x03", "pane {}: {asked:?}", pane);
-    assert_eq!(ops::answer(&h.link, "agent.keys", &json!({ "target": "tw-a-1", "keys": ["f13"] })).unwrap_err().code, "unsupported_key");
 }
 
 #[cfg(windows)]

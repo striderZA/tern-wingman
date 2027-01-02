@@ -6,8 +6,6 @@ use serde_json::{json, Value};
 use tw_flow::finish::review_brief::{parse_verdict, review_brief, Brief};
 use tw_flow::gate as g;
 use tw_flow::json::*;
-use tw_flow::store::settings::change::{set_value, unset_value};
-use tw_flow::store::settings::lookup::{setting, Scope};
 
 fn finding(severity: &str, subject: &str, extra: Value) -> Value { let mut f = json!({ "severity": severity, "subject": subject, "where": "f.txt", "proof": "ran it" }); for (k, v) in extra.as_object().cloned().unwrap_or_default() { f[k] = v; } f }
 fn review_of(meets: bool, findings: Vec<Value>, gate: &str) -> Obj {
@@ -50,7 +48,7 @@ fn a_later_round_checks_the_earlier_findings_and_cannot_grow_the_list() {
     assert!(parse_verdict(&json!({ "commit": "deadbeef00", "meets": true, "text": "Fine." }).to_string(), "abcdef1234567", None, &[]).unwrap().is_none());
 
     // what the reviewer is told: the fixed question and the four words always; the earlier findings from round two on
-    let _w = world();
+    let _w = bare_world();
     let t = obj(json!({ "id": "proj/1", "n": 1, "title": "Do it", "description": "" }));
     let change = json!({ "head": "abcdef1234567", "range": "a..b", "stat": "" });
     let ch = Obj::new();

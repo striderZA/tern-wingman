@@ -35,7 +35,7 @@ fn a_count_above_the_free_slots_waits_a_reply_goes_to_every_attempt_stop_stops_t
     w.script(json!({ "worker": [s1, s2] }));
     let id = w.add("Talk");
     delegate_with(&id, json!({ "attempts.by": 3 }));
-    tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); });
+    drain_jobs();
     assert_eq!(kids(&id).iter().map(|c| c.t("stage")).collect::<Vec<_>>(), vec!["working", "working", "queued"]);
     assert_eq!(tw_flow::attempts::words::marks_line(&kids(&id), tw_flow::clock::now()), "A omp working · B omp working · C omp waits for a slot");
     assert_eq!(row(&id).s("state"), "working");

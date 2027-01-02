@@ -13,7 +13,7 @@ fn strs(v: &[&str]) -> Vec<String> { v.iter().map(|s| s.to_string()).collect() }
 
 #[test]
 fn the_values_the_refusals_and_who_makes_each_attempt() {
-    let _w = world();
+    let _w = bare_world();
     assert_eq!((setting("attempts.by", None), setting("attempts.pick", None)), (json!(1), json!("you")));
     assert_eq!(check("attempts.by", &json!("3"), "").unwrap(), json!(3));
     assert_eq!(check("attempts.by", &json!("OMP,omp  omp"), "").unwrap(), json!("omp, omp, omp"));

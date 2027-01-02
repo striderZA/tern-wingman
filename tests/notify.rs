@@ -21,7 +21,7 @@ fn put(id: &str, f: impl FnOnce(&mut Obj)) { update(id, |t| { f(t); Ok(Change::W
 
 #[test]
 fn board_notify_what_counts_as_an_event_and_none_bell_or_a_command_as_its_value() {
-    let _w = world();
+    let _w = bare_world();
     assert_eq!(setting("board.notify", None), json!("none"));
     for (stage, event) in [("asks", "needs you"), ("reviewneeds", "needs you"), ("failed", "failed"), ("nosummary", "failed"), ("approval", "ready to approve"), ("working", ""), ("todo", ""), ("done", ""), ("merging", "")] {
         assert_eq!(event_of(&obj(json!({ "id": "p/1", "stage": stage }))), event, "{stage}");

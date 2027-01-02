@@ -2,7 +2,7 @@
 //! forgotten and a real replacement is made, while an unreachable Tern never turns the stale link into "started".
 use crate::common;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use tw_flow::json::*;
 
 fn working_world() -> (World, String, String, String) {

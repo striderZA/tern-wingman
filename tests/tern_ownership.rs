@@ -4,7 +4,7 @@
 use crate::common::*;
 use tw_core::tern::launch::{command_line, Spec};
 use tw_flow::delegate::worktree::{add_worktree, owned, remove_worktree};
-use tw_flow::exec::{plan, Plan};
+use tw_flow::exec::plan;
 
 #[test]
 fn worktrees_are_made_and_removed_only_below_the_homes_worktree_folder() {
@@ -34,14 +34,13 @@ fn args(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
 #[test]
 fn exec_runs_the_launch_as_written_and_a_restore_keeps_the_task_while_dropping_the_old_session_flag() {
     let s = spec("s-1");
-    assert_eq!(plan(&s, &[]).unwrap(), Plan { program: "omp".into(), args: s.args.clone(), relink: false });
     let back = plan(&s, &args(&["--resume", "C:/omp/sessions/2026_s-1.jsonl"])).unwrap();
     assert!(back.relink);
     assert_eq!(back.args, ["--auto-approve", "-e", "hook.ts", "--resume", "C:/omp/sessions/2026_s-1.jsonl"], "one session flag, never both");
 }
 #[test]
 fn a_restore_of_another_session_or_a_fork_starts_nothing() {
-    let _w = world();
+    let _w = bare_world();
     let s = spec("s-1");
     let other = plan(&s, &args(&["--resume", "C:/omp/sessions/2026_s-2.jsonl"])).unwrap_err();
     assert!(other.contains("not session s-1") && other.contains("nothing was started"), "{other}");

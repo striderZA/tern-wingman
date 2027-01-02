@@ -278,11 +278,6 @@ impl Peer for FakePeer {
     fn alive(&self, pid: i64) -> Option<bool> { procs::alive(&self.st.borrow(), pid) }
     fn command(&self, pid: i64) -> Option<String> { procs::command(&self.st.borrow(), pid) }
 }
-impl FakePeer {
-    /// The rest of a scripted turn, now (see `answer`'s agent.prompt for how a turn starts).
-    pub fn go_on(&self, pane: &str) { let mut st = self.st.borrow_mut(); if let Some(i) = st.arr("panes").iter().position(|p| p.s("pane_id") == pane) { script::go_on(&mut st, i); } }
-}
-
 /// Tests only: the fake plugin with a look at each operation first. `look` may change the world (as a thing that happens in
 /// the middle of a step does, at the same time); it does not run for the operations it makes itself. `refuse` may answer an
 /// operation with an error instead of the fake's answer, and runs for every operation.

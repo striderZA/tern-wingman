@@ -87,6 +87,12 @@ fn the_runner_follows_a_check_and_remembers_how_long_a_full_run_took() {
     assert_eq!(usual_check(&root, &cmd), ran);
     for _ in 0..6 { note_check_run(&root, &cmd, MIN); }
     assert_eq!(usual_check(&root, &cmd), MIN); // only the last few count
+    note_check_run(&root, "the check", 4 * MIN);
+    note_check_run(&root, "the check", 3 * MIN);
+    assert_eq!(usual_check(&root, "the check"), 3 * MIN, "the middle of 4m and 3m: the lower of two");
+    note_check_run(&root, "the check", 0); // nothing timed: not a run
+    assert_eq!(usual_check(&root, "the check"), 3 * MIN);
+    assert_eq!(usual_check(&root, " the check \n"), 3 * MIN, "the same command, its spaces aside");
 }
 
 #[test]

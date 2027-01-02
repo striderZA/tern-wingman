@@ -17,7 +17,7 @@ fn until(done: impl Fn() -> bool) -> bool { let end = Instant::now() + Duration:
 
 #[test]
 fn real_programs_a_detached_job_that_ended_is_reaped_and_its_marker_reads_as_gone() {
-    let _w = world();
+    let _w = bare_world();
     unsafe { std::env::remove_var("TERN_WINGMAN_INLINE") }
     // A user's notify command, and a job of no task's (this test program, asked for a test no test is named).
     let sh = tw_flow::runner::detached_sh("exit 0", &[]);

@@ -6,18 +6,12 @@
 use crate::common;
 use common::*;
 use serde_json::json;
-use std::path::Path;
 use tw_flow::actions::{filing, finish_line, talk};
 use tw_flow::json::*;
 
-fn holds(dir: &Path, sha: &str) -> bool { common::worktrees::git(dir, &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
-fn main_moves(w: &World, file: &str, body: &str) -> String { std::fs::write(w.root.join(file), body).unwrap(); git(&w.root, &["add", "-A"]); git(&w.root, &["commit", "-qm", &format!("main: {file}")]); git(&w.root, &["rev-parse", "HEAD"]) }
 /// A task whose agent stopped to ask, so main can move before its work is finished.
 fn asking(w: &World, title: &str) -> String { let id = w.add(title); delegate(&id); assert_eq!(settle(&id).s("stage"), "asks"); id }
-fn tree(t: &tw_flow::json::Obj) -> &Path { Path::new(t.s("worktree")) }
-fn pane_prompts(w: &World, id: &str) -> Vec<String> { prompts(w, task(id).at("link").s("pane")) }
 fn head(t: &tw_flow::json::Obj) -> String { git(tree(t), &["rev-parse", "HEAD"]) }
-fn housekeep(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 fn checks(w: &World) -> usize { read(&w.base.join("home/checks.log")).lines().count() }
 fn sync_jobs() -> usize { tw_flow::runner::JOBS.with(|j| j.borrow().iter().filter(|(job, _, _)| job == "sync").count()) }
 
@@ -27,7 +21,7 @@ fn main_is_merged_into_the_tasks_branch_before_the_check_and_the_review_the_agen
     let w = world_with(Opts { repo: true, repo_settings: Some(json!({ "check.command": "test -f g.txt" })), ..Default::default() });
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }] }));
     let id = asking(&w, "Clean sync");
-    let target = main_moves(&w, "g.txt", "from main\n");
+    let target = main_moves(&w, &[("g.txt", "from main\n")]);
     talk::tell(&id, "The first one.", false).unwrap();
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure"));
@@ -48,7 +42,7 @@ fn main_is_merged_into_the_tasks_branch_before_the_check_and_the_review_the_agen
 fn when_another_task_merges_the_waiting_ones_are_brought_up_to_date_and_reviewed_again_only_where_their_files_were_touched() {
     let w = world();
     let big = |first: &str, last: &str| { let mut l = vec![first.to_string()]; l.extend((0..18).map(|i| format!("line {}", i + 2))); l.push(last.into()); l.join("\n") + "\n" };
-    main_moves(&w, "big.txt", &big("line 1", "line 20"));
+    main_moves(&w, &[("big.txt", &big("line 1", "line 20"))]);
     let start = |title: &str, files: serde_json::Value| { w.script(json!({ "worker": [{ "files": files, "commit": title, "note": format!("Did {title}.") }] })); let id = w.add(title); delegate(&id); assert_eq!(settle(&id).s("stage"), "approval"); id };
     let first = start("first", json!({ "big.txt": big("FIRST", "line 20") }));
     let apart = start("apart", json!({ "other.txt": "apart\n" }));
@@ -90,16 +84,16 @@ fn main_moving_on_while_a_sync_runs_is_not_marked_as_handled_only_the_commit_tha
     delegate(&id);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval");
-    let first = main_moves(&w, "g.txt", "from main\n");
+    let first = main_moves(&w, &[("g.txt", "from main\n")]);
     let r = tw_flow::sync::sync_main(&t, t.s("worktree")); // the sync merges this main...
-    let second = main_moves(&w, "a.txt", "from main\n"); // ...and main moves again, with a conflict, before it is recorded
+    let second = main_moves(&w, &[("a.txt", "from main\n")]); // ...and main moves again, with a conflict, before it is recorded
     assert_eq!(r.status, "merged"); assert_eq!(r.target, first);
     let patch = tw_flow::sync::seen_patch(&t, Some(&r));
     assert!(patch.s("syncSeen").starts_with(&first));
     assert_ne!(patch.s("syncSeen"), tw_flow::sync::known_target(&t, &mut Default::default()));
     tw_flow::store::tasks::update(&id, |t| { tw_flow::sync::apply(t, patch.clone()); t.put("reviewedHead", r.head.clone()); Ok(tw_flow::store::tasks::Change::Write) }).unwrap();
     tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     assert_eq!(sync_jobs(), 1, "so the board looks again");
     let t = settle(&id);
     assert_eq!(t.s("stage"), "working"); assert_eq!(t.at("failure").s("title"), "Merge conflict with main");
@@ -112,7 +106,7 @@ fn a_worktree_that_left_the_tasks_own_branch_is_not_checked_reviewed_or_put_up_f
     w.script(json!({ "worker": [{ "note": "Which one?" }, { "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }, { "note": "Back on my branch." }] }));
     let id = asking(&w, "Strayed");
     let t = task(&id);
-    let target = main_moves(&w, "g.txt", "from main\n");
+    let target = main_moves(&w, &[("g.txt", "from main\n")]);
     git(tree(&t), &["checkout", "-q", "-b", "strayed"]);
     talk::tell(&id, "The first one.", false).unwrap();
     let t = settle(&id);
@@ -137,7 +131,7 @@ fn main_renaming_a_file_the_task_edited_is_an_update_to_the_tasks_own_files_the_
     assert_eq!(t.s("stage"), "approval"); assert_eq!(t.i("reviewRound"), 1);
     git(&w.root, &["mv", "a.txt", "b.txt"]); git(&w.root, &["commit", "-qm", "main: rename"]);
     let target = git(&w.root, &["rev-parse", "HEAD"]);
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure")); assert!(holds(tree(&t), &target));
     assert_eq!(read(&tree(&t).join("b.txt")), "one\nand more from the agent\n", "the edit followed the rename");
@@ -152,7 +146,7 @@ fn with_approve_a_conflicting_main_is_found_by_a_test_merge_and_goes_to_the_agen
     delegate(&id);
     let before = settle(&id);
     assert_eq!(before.s("stage"), "approval");
-    let target = main_moves(&w, "a.txt", "from main\n");
+    let target = main_moves(&w, &[("a.txt", "from main\n")]);
     // the test merge itself: made in memory, it names the conflict and leaves the worktree and the branch as they were
     let r = tw_flow::sync::test_main(&before, before.s("worktree"));
     assert_eq!((r.status, r.files.as_str(), r.target.as_str(), r.restored), ("conflict", "a.txt", target.as_str(), true));
@@ -177,7 +171,7 @@ fn with_approve_main_is_merged_and_checked_after_your_yes_and_the_work_lands() {
     delegate(&id);
     let before = settle(&id);
     assert_eq!(before.s("stage"), "approval"); assert_eq!(checks(&w), 1);
-    let target = main_moves(&w, "g.txt", "from main\n");
+    let target = main_moves(&w, &[("g.txt", "from main\n")]);
     housekeep(&w);
     let t = settle(&id);
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure")); assert_eq!(head(&t), head(&before)); assert_eq!(checks(&w), 1, "nothing to check again while it waits");
@@ -192,7 +186,7 @@ fn with_approve_main_is_merged_and_checked_after_your_yes_and_the_work_lands() {
 fn a_sync_on_its_way_is_not_asked_for_again_before_its_runner_has_taken_the_task_and_that_runner_takes_it() {
     let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() });
     let id = to_approval(&w, "Once");
-    let main = main_moves(&w, "g.txt", "from main\n");
+    let main = main_moves(&w, &[("g.txt", "from main\n")]);
     tw_flow::runner::JOBS.with(|j| j.borrow_mut().clear());
     // A second pass before the runner the first one asked for has started (#401)
     housekeep(&w); housekeep(&w);

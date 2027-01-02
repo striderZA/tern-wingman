@@ -9,8 +9,7 @@ use tw_flow::store::reviews::review_history;
 
 fn holds(dir: &str, sha: &str) -> bool { common::worktrees::git(Path::new(dir), &["merge-base", "--is-ancestor", sha, "HEAD"]).is_ok() }
 fn big(first: &str, last: &str) -> String { let mut v = vec![first.to_string()]; v.extend((2..20).map(|i| format!("line {i}"))); v.push(last.into()); v.join("\n") + "\n" }
-fn main_moves(w: &World, files: &[(&str, &str)]) -> String { for (f, t) in files { std::fs::write(w.root.join(f), t).unwrap(); } git(&w.root, &["add", "-A"]); git(&w.root, &["commit", "-qm", "main moves"]); git(&w.root, &["rev-parse", "HEAD"]) }
-fn resync(w: &World, id: &str) -> Obj { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); let mut t = settle(id); for _ in 0..2 { t = settle(id); } t }
+fn resync(w: &World, id: &str) -> Obj { housekeep(&w); let mut t = settle(id); for _ in 0..2 { t = settle(id); } t }
 fn head(t: &Obj) -> String { git(Path::new(t.s("worktree")), &["rev-parse", "HEAD"]) }
 /// A world whose main has big.txt and a check, and one task that edited big.txt's first line and passed review 1.
 fn passed() -> (World, String, String) {
@@ -138,14 +137,13 @@ fn with_no_check_a_merge_into_the_tasks_own_files_is_reviewed_again_other_files_
 
 #[test]
 fn what_the_task_says_when_its_review_stood() {
-    let _w = world_with(Opts::default());
     assert_eq!(tw_flow::store::reviews::kept_words(&json!({ "check": "npm test", "resolved": [] }), 2), "re-merged with main, tests pass, review 2 still stands");
 }
 
 /// The rule itself, on plain git: what counts as "only the merge of main".
 #[test]
 fn merge_only_merges_of_main_and_their_conflict_resolutions_pass_anything_else_does_not() {
-    let w = world_with(Opts::default());
+    let w = bare_world();
     let dir = w.base.join("m"); std::fs::create_dir_all(&dir).unwrap();
     let d = dir.display().to_string();
     let write = |f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();

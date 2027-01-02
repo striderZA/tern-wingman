@@ -7,14 +7,12 @@ use serde_json::{json, Value};
 use tw_flow::actions::finish_line;
 use tw_flow::finish::auto_merge::green;
 use tw_flow::json::*;
-use tw_flow::store::settings::change::{set_value, unset_value};
-use tw_flow::store::settings::lookup::{lookup, Scope};
-use tw_flow::store::settings::places::yours;
+use tw_flow::store::settings::change::set_value;
+use tw_flow::store::settings::lookup::Scope;
 
 fn verdict(findings: Value) -> Value { json!({ "verdict": { "meets": true, "text": "Looked at it.", "findings": findings } }) }
 fn work(n: i64, file: &str) -> Value { json!({ "files": { file: format!("{n}\n") }, "commit": format!("v{n}"), "note": format!("Did v{n}.") }) }
 fn merged(w: &World, file: &str) -> bool { w.root.join(file).exists() }
-fn pass(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
 fn you() -> Scope<'static> { Scope::you() }
 
 
@@ -34,7 +32,7 @@ fn auto_merge_on_a_task_whose_review_passes_merges_by_itself_one_whose_review_fa
     let mut t = settle(&bad);
     for _ in 0..2 { if t.s("stage") != "approval" { t = settle(&bad); } }
     assert_eq!(t.s("stage"), "approval", "{}", t.at("failure")); assert_eq!(t.at("review").at("pass"), &json!(false)); assert!(!green(&t));
-    pass(&w); let t = settle(&bad);
+    housekeep(&w); let t = settle(&bad);
     assert_eq!(t.s("stage"), "approval"); assert!(!merged(&w, "g.txt"));
 }
 
@@ -48,9 +46,9 @@ fn auto_merge_turned_off_while_a_task_waits_to_merge_by_itself_it_waits_for_your
     delegate(&id);
     let t = settle(&id);
     assert_eq!((t.t("stage"), t.at("autoMerge").clone(), t.at("mergeIntent").at("auto").clone()), ("merging".into(), json!(true), json!(true)), "{}", t.at("failure"));
-    pass(&w); assert_eq!(task(&id).s("stage"), "merging", "still on: nothing changes");
+    housekeep(&w); assert_eq!(task(&id).s("stage"), "merging", "still on: nothing changes");
     set_value("merge.by", &json!("you"), &Scope::task(&task(&id))).unwrap();
-    pass(&w);
+    housekeep(&w);
     let t = task(&id);
     assert_eq!((t.t("stage"), t.b("autoMerge"), t.at("mergeIntent").clone(), t.b("requireApproval")), ("approval".into(), false, Value::Null, false));
     assert!(t.s("msg").starts_with("Approve to merge?"), "{}", t.s("msg"));
@@ -60,7 +58,7 @@ fn auto_merge_turned_off_while_a_task_waits_to_merge_by_itself_it_waits_for_your
     // an approval the human gave is not the board's own: turning the setting off leaves it alone
     finish_line::approve(&id, None, false).unwrap(); let t = settle(&id);
     assert_eq!((t.t("stage"), t.at("autoMerge").clone(), t.at("mergeIntent").b("auto")), ("merging".into(), json!(true), false));
-    pass(&w); assert_eq!(task(&id).s("stage"), "merging"); assert_eq!(merges(), 0);
+    housekeep(&w); assert_eq!(task(&id).s("stage"), "merging"); assert_eq!(merges(), 0);
 }
 
 #[test]
@@ -68,13 +66,13 @@ fn auto_merge_turned_off_after_the_board_started_a_merge_before_its_runner_ran_n
     let w = world();
     w.script(json!({ "reviewer": [verdict(json!([]))] }));
     let id = to_approval(&w, "Queued");
-    set_value("merge.by", &json!("itself"), &you()).unwrap(); pass(&w);
+    set_value("merge.by", &json!("itself"), &you()).unwrap(); housekeep(&w);
     assert_eq!((task(&id).t("stage"), task(&id).at("mergeIntent").at("auto").clone()), ("merging".into(), json!(true)), "its land runner is queued, not run");
     set_value("merge.by", &json!("you"), &you()).unwrap();
     let t = settle(&id);
     assert_eq!((t.t("stage"), t.at("mergeIntent").clone(), t.b("failure"), t.b("mergeFailed")), ("approval".into(), Value::Null, false, false));
     assert!(t.s("msg").starts_with("Approve to merge?"), "{}", t.s("msg")); assert!(!merged(&w, "f.txt"));
-    pass(&w); assert_eq!(settle(&id).s("stage"), "approval");
+    housekeep(&w); assert_eq!(settle(&id).s("stage"), "approval");
     // your own yes is not the board's: it merges with the setting off
     finish_line::approve(&id, None, false).unwrap(); let t = settle(&id);
     assert_eq!(t.s("stage"), "done", "{}", t.at("failure")); assert!(merged(&w, "f.txt"));
@@ -100,7 +98,7 @@ fn auto_merge_on_a_task_stopped_or_delegated_again_while_it_asked_you_asks_again
         let t = settle(id);
         assert_eq!((t.t("stage"), t.at("review").at("pass").clone(), t.b("requireApproval")), ("approval".into(), json!(true), true), "{}", t.at("failure"));
         assert!(t.s("msg").starts_with("Approve to merge?"), "{}", t.s("msg"));
-        pass(&w); assert_eq!(settle(id).s("stage"), "approval"); assert!(!merged(&w, file));
+        housekeep(&w); assert_eq!(settle(id).s("stage"), "approval"); assert!(!merged(&w, file));
         // once: your yes merges it
         finish_line::approve(id, None, false).unwrap(); let t = settle(id);
         assert_eq!(t.s("stage"), "done", "{}", t.at("failure")); assert!(merged(&w, file));

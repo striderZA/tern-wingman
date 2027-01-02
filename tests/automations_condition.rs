@@ -48,7 +48,7 @@ fn the_wildcard_matches_the_whole_field_in_any_case() {
 
 #[test]
 fn it_is_said_in_plain_words_set_and_removed_by_change_and_refused_on_a_schedule() {
-    let w = world_with(Opts::default());
+    let w = bare_world();
     assert_eq!(say_trigger(&when_if("merged", "branch = *KIC-*")), "when a task is merged, if its branch is like *KIC-*");
     let mut every = when_if("approval", "title != *wip*"); every.as_object_mut().unwrap().put("everyRepo", true);
     assert_eq!(say_trigger(&every), "when a task waits for approval, in every repo, if its title is not like *wip*");
@@ -80,7 +80,7 @@ fn it_is_said_in_plain_words_set_and_removed_by_change_and_refused_on_a_schedule
 
 #[test]
 fn a_task_whose_branch_matches_fires_and_one_that_does_not_is_a_written_skip_with_no_task() {
-    let w = world_with(Opts::default()); // no git needed here
+    let w = bare_world(); // no git needed here
     let t = tw_flow::clock::now(); tw_flow::clock::set(Some(t));
     let a = add(&w, "Jira handoff", when_if("merged", "branch = feature/KIC-*"));
     let not = add(&w, "Not a ticket", when_if("merged", "branch != *KIC-*"));

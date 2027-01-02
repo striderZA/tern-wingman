@@ -5,7 +5,7 @@
 //! workflow whose trigger types may leave this commit out is waited for only a short while to start (#420); none is
 //! where the repo has GitHub Actions turned off (#416).
 use crate::common;
-use crate::pull_requests_checks::{merged, none, passed, pr_world, running, view, waits};
+use crate::pull_requests_checks::{merged, none, passed, running, view, waits};
 use common::*;
 use serde_json::{json, Value};
 use tw_flow::actions::finish_line;

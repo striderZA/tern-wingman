@@ -7,16 +7,7 @@ use serde_json::{json, Value};
 use tw_flow::json::*;
 use tw_flow::submit::{drawn, mark_of, took, NOT_STARTED, TRIES};
 
-fn waits(ready: i64, submit: i64) { unsafe { std::env::set_var("TERN_WINGMAN_READY_MS", ready.to_string()); std::env::set_var("TERN_WINGMAN_SUBMIT_MS", submit.to_string()); } }
-fn pass(w: &World) { tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes); }
-fn matching(w: &World, re: &str) -> Vec<String> { let r = regex::Regex::new(re).unwrap(); calls(w).into_iter().filter(|c| r.is_match(c)).collect() }
-fn count(w: &World, re: &str) -> usize { matching(w, re).len() }
-fn the_agent(w: &World, id: &str) -> Value { agent_of(w, task(id).at("link").s("pane")) }
-fn said_times(w: &World, id: &str, words: &str) -> usize { the_agent(w, id).arr("prompts").iter().filter(|x| text(x).contains(words)).count() }
-fn drain() { flush(); tw_flow::runner::drain_jobs(&|job, id, extra| { tw_flow::jobs::run_job(job, id, extra); flush(); }); }
 fn quiet() -> World { let w = world_with(Opts { repo: true, settings: json!({ "review.when": "never" }), ..Default::default() }); w.patch(|s| s["saves"] = json!(true)); w } // an agent that saves its conversation once it has taken a prompt, as omp does
-fn tell(id: &str, words: &str) { tw_flow::actions::talk::tell(id, words, false).unwrap(); }
-fn first_agent(w: &World, f: impl FnOnce(&mut Value)) { w.patch(|s| { if let Some(p) = s["panes"].as_array_mut().unwrap().iter_mut().find(|p| p.at("agent").is_object()) { f(&mut p["agent"]); } }); }
 
 #[test]
 fn what_tells_a_program_that_has_not_drawn_yet_and_an_agent_that_started_from_one_that_sits_there() {
@@ -43,67 +34,67 @@ fn what_tells_a_program_that_has_not_drawn_yet_and_an_agent_that_started_from_on
 #[test]
 fn a_slow_starting_agent_gets_nothing_typed_until_it_has_drawn_its_screen() {
     let w = quiet();
-    waits(60000, 3000);
+    submit_waits(60000, 3000);
     w.patch(|s| s["slowStart"] = json!(4)); // the board is told "ready" four looks before anything is on its screen
     let id = w.add("Slow start");
     delegate(&id);
     settle(&id);
-    let order: Vec<String> = matching(&w, r"^(pane\.read|agent prompt|agent send-keys)").iter().map(|c| c.split(' ').take(2).collect::<Vec<_>>().join(" ").replace("pane.read", "pane read")).collect();
+    let order: Vec<String> = matching_calls(&w, r"^(pane\.read|agent prompt|agent send-keys)").iter().map(|c| c.split(' ').take(2).collect::<Vec<_>>().join(" ").replace("pane.read", "pane read")).collect();
     assert!(order.iter().position(|c| c == "agent prompt").unwrap_or(0) >= 5, "looked at its screen until it was drawn, then typed: {order:?}");
-    assert_eq!(count(&w, r"^agent prompt"), 1);
-    assert_eq!(count(&w, r"^agent send-keys"), 0, "no enter had to be pressed again");
-    assert!(matching(&w, r"^agent prompt")[0].contains("Slow start"));
+    assert_eq!(call_count(&w, r"^agent prompt"), 1);
+    assert_eq!(call_count(&w, r"^agent send-keys"), 0, "no enter had to be pressed again");
+    assert!(matching_calls(&w, r"^agent prompt")[0].contains("Slow start"));
     assert!(!task(&id).b("sent") && task(&id).s("stage") != "failed");
 }
 
 #[test]
 fn a_first_enter_swallowed_by_a_starting_agent_is_pressed_again_and_the_text_never_typed_twice() {
     let w = quiet();
-    waits(0, 3000); // the wait for its screen gave up: the text goes in while it still starts
+    submit_waits(0, 3000); // the wait for its screen gave up: the text goes in while it still starts
     w.patch(|s| s["slowStart"] = json!(99));
     let id = w.add("Swallowed");
     delegate(&id);
-    drain();
-    let a = the_agent(&w, &id);
+    drain_jobs();
+    let a = agent_on_task(&w, &id);
     assert!(a.s("box").contains("Swallowed") && a.arr("prompts").is_empty() && a.s("status") == "idle", "typed, not submitted: {a}");
     // Moments after: too early to say, and the board does not call it work.
-    pass(&w);
-    assert_eq!(count(&w, r"^agent send-keys"), 0);
+    housekeep(&w);
+    assert_eq!(call_count(&w, r"^agent send-keys"), 0);
     assert_eq!((row(&id).t("state"), row(&id).t("note")), ("working".into(), "Starting".into()));
     // A while later it still sits at its prompt: enter, and only enter.
     tw_flow::store::tasks::patch(&id, |t| { let at = t.at("sent").i("at") - 5000; t.obj_mut("sent").put("at", at); }).unwrap();
-    pass(&w);
-    assert_eq!(matching(&w, r"^agent send-keys").iter().map(|c| c.rsplit(' ').next().unwrap().to_string()).collect::<Vec<_>>(), vec!["enter"]);
-    let a = the_agent(&w, &id);
+    housekeep(&w);
+    assert_eq!(matching_calls(&w, r"^agent send-keys").iter().map(|c| c.rsplit(' ').next().unwrap().to_string()).collect::<Vec<_>>(), vec!["enter"]);
+    let a = agent_on_task(&w, &id);
     assert_eq!(a.arr("prompts").len(), 1);
     assert!(text(&a.arr("prompts")[0]).contains("Swallowed") && a.at("box").is_null());
     let done = settle(&id);
-    pass(&w);
-    assert_eq!((count(&w, r"^agent prompt"), count(&w, r"^agent send-keys")), (1, 1), "started: nothing is pressed again");
+    housekeep(&w);
+    assert_eq!((call_count(&w, r"^agent prompt"), call_count(&w, r"^agent send-keys")), (1, 1), "started: nothing is pressed again");
     assert!(!task(&id).b("sent") && done.s("stage") != "failed");
 }
 
 #[test]
 fn a_later_message_whose_enter_is_lost_gets_it_again_and_pressing_enter_yourself_clears_not_started() {
     let w = quiet();
-    waits(60000, 0);
+    submit_waits(60000, 0);
     w.script(json!({ "worker": [{ "status": "idle", "note": null }, { "status": "working" }, { "status": "working" }] }));
     let id = w.add("Later");
     delegate(&id);
     settle(&id);
     w.patch(|s| s["swallow"] = json!(1));
-    tell(&id, "one more thing");
-    assert!(the_agent(&w, &id).s("box").contains("one more thing") && task(&id).b("sent"));
-    pass(&w);
-    assert_eq!((said_times(&w, &id, "one more thing"), the_agent(&w, &id).t("status")), (1, "working".into()));
-    pass(&w);
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 1);
+    submit_tell(&id, "one more thing");
+    assert!(agent_on_task(&w, &id).s("box").contains("one more thing") && task(&id).b("sent"));
+    housekeep(&w);
+    assert_eq!((said_times(&w, &id, "one more thing"), agent_on_task(&w, &id).t("status")), (1, "working".into()));
+    housekeep(&w);
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$"), 1);
     assert!(!task(&id).b("sent"));
     // The same for a message nothing gets through: not started, until you press enter in its terminal yourself.
     w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); });
     first_agent(&w, |a| a["status"] = json!("idle"));
-    tell(&id, "and another");
-    for _ in 0..=(TRIES + 1) { pass(&w); }
+    submit_tell(&id, "and another");
+    for _ in 0..=(TRIES + 1) { housekeep(&w); }
     assert_eq!((task(&id).t("stage"), row(&id).t("note")), ("failed".into(), NOT_STARTED.to_string()));
     w.patch(|s| s["deaf"] = json!(0));
     // You, pressing enter in the agent's own terminal.
@@ -117,29 +108,29 @@ fn a_later_message_whose_enter_is_lost_gets_it_again_and_pressing_enter_yourself
 #[test]
 fn two_messages_left_in_the_same_box_are_both_handed_over_again_on_retry() {
     let w = quiet();
-    waits(60000, 0);
+    submit_waits(60000, 0);
     w.script(json!({ "worker": [{ "status": "idle", "note": null }, { "status": "working" }] }));
     let id = w.add("Two unsent");
     delegate(&id);
     settle(&id);
     w.patch(|s| { s["swallow"] = json!(2); s["deaf"] = json!(99); s["pids"] = json!(true); });
-    tell(&id, "FIRST UNSENT MESSAGE");
-    tell(&id, "SECOND UNSENT MESSAGE"); // typed on top of the first: one box, one message now
+    submit_tell(&id, "FIRST UNSENT MESSAGE");
+    submit_tell(&id, "SECOND UNSENT MESSAGE"); // typed on top of the first: one box, one message now
     let both = regex::Regex::new(r"FIRST UNSENT MESSAGE[\s\S]*SECOND UNSENT MESSAGE").unwrap();
     assert!(both.is_match(task(&id).at("sent").s("text")));
-    for _ in 0..=(TRIES + 1) { pass(&w); }
+    for _ in 0..=(TRIES + 1) { housekeep(&w); }
     assert_eq!(task(&id).s("stage"), "failed");
     assert!(both.is_match(task(&id).at("unsent").s("text")));
     // Told not started, you say a third thing: it joins the two in the box, and none is forgotten.
     w.patch(|s| s["swallow"] = json!(1));
-    tell(&id, "THIRD");
-    for _ in 0..=(TRIES + 1) { pass(&w); }
+    submit_tell(&id, "THIRD");
+    for _ in 0..=(TRIES + 1) { housekeep(&w); }
     let all = regex::Regex::new(r"FIRST UNSENT MESSAGE[\s\S]*SECOND UNSENT MESSAGE[\s\S]*THIRD").unwrap();
     assert!(all.is_match(task(&id).at("unsent").s("text")), "{}", task(&id).at("unsent"));
     w.patch(|s| s["deaf"] = json!(0));
     tw_flow::actions::finish_line::retry(&id).unwrap();
     settle(&id);
-    let again = the_agent(&w, &id).arr("prompts").to_vec();
+    let again = agent_on_task(&w, &id).arr("prompts").to_vec();
     assert_eq!(again.len(), 1);
     assert!(all.is_match(&text(&again[0])));
 }
@@ -147,24 +138,24 @@ fn two_messages_left_in_the_same_box_are_both_handed_over_again_on_retry() {
 #[test]
 fn an_agent_the_board_cannot_classify_is_checked_like_any_other() {
     let w = quiet();
-    waits(60000, 0);
+    submit_waits(60000, 0);
     w.script(json!({ "worker": [{ "status": "unknown", "note": null }, { "status": "working" }] }));
     let id = w.add("Unknown");
     delegate(&id);
     settle(&id);
-    assert_eq!(the_agent(&w, &id).s("status"), "unknown");
+    assert_eq!(agent_on_task(&w, &id).s("status"), "unknown");
     w.patch(|s| s["swallow"] = json!(1));
-    tell(&id, "FOLLOW UP");
+    submit_tell(&id, "FOLLOW UP");
     assert!(task(&id).b("sent"));
-    for _ in 0..2 { pass(&w); settle(&id); }
-    assert_eq!(count(&w, r"^agent send-keys .* enter$"), 1);
+    for _ in 0..2 { housekeep(&w); settle(&id); }
+    assert_eq!(call_count(&w, r"^agent send-keys .* enter$"), 1);
     assert_eq!(said_times(&w, &id, "FOLLOW UP"), 1);
-    assert!(the_agent(&w, &id).at("box").is_null() && !task(&id).b("sent"));
+    assert!(agent_on_task(&w, &id).at("box").is_null() && !task(&id).b("sent"));
     // And when no enter gets through: not started, with the text for retry.
     w.patch(|s| { s["swallow"] = json!(1); s["deaf"] = json!(99); });
     first_agent(&w, |a| a["status"] = json!("unknown"));
-    tell(&id, "NEVER TAKEN");
-    for _ in 0..(TRIES + 3) { pass(&w); settle(&id); }
+    submit_tell(&id, "NEVER TAKEN");
+    for _ in 0..(TRIES + 3) { housekeep(&w); settle(&id); }
     assert_eq!((task(&id).t("stage"), row(&id).t("note")), ("failed".into(), NOT_STARTED.to_string()));
     assert!(task(&id).at("unsent").s("text").contains("NEVER TAKEN"));
 }

@@ -8,18 +8,7 @@ use crate::json::*;
 
 /// A board with tasks `a`, `b`, `c` (none running, so a remove asks first), the first one selected.
 fn board() -> State {
-    // The update reads the board's settings: keep them in a scratch home, never the real one (the never_real guard).
-    static HOME: std::sync::Once = std::sync::Once::new();
-    HOME.call_once(|| {
-        let home = std::env::temp_dir().join(format!("tw-board-test-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
-        // SAFETY: runs once, before any test in this process reads settings.
-        unsafe {
-            std::env::set_var("TERN_WINGMAN_HOME", &home);
-            std::env::set_var("TERN_WINGMAN_DATA_DIR", home.join("data"));
-            std::env::set_var("TERN_WINGMAN_CONFIG_DIR", home.join("config"));
-        }
-    });
+    crate::view::tests::home();
     crate::clock::set(Some(1_000_000));
     let items = ["a", "b", "c"].iter().map(|id| Rec::new(obj(json!({ "id": format!("repo/{id}"), "title": format!("task {id}"), "state": "idle", "stage": "todo" })))).collect();
     let mut s = State::new(Ctx::default(), Data { items, loaded: true, ..Default::default() });

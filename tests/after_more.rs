@@ -70,13 +70,13 @@ fn stopping_a_task_that_waits_tells_the_tasks_that_wait_for_it_that_it_was_stopp
     run(&["delegate", &c, "--after", &b]).unwrap();
     tw_flow::actions::talk::stop(&b).unwrap();
     assert_eq!(task(&b).s("stage"), "todo");
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     let t = task(&c);
     assert_eq!((t.s("stage"), t.s("afterBlocked")), ("after", "PRJ-2 was stopped"));
     assert_eq!(tw_flow::notify::event_of(&t), "needs you");
     // Delegated again, it waits once more, and so does the one after it.
     run(&["delegate", &b]).unwrap();
-    tw_flow::housekeeping::housekeeping(&w.socket, tw_flow::housekeeping::Force::Yes);
+    housekeep(&w);
     assert_eq!((task(&c).s("msg"), task(&c).at("afterBlocked").clone()), ("queued after PRJ-2".into(), Value::Null));
 }
 

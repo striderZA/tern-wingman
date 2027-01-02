@@ -3,14 +3,12 @@
 use crate::common;
 use common::*;
 use serde_json::{json, Value};
-use std::path::Path;
 use tw_flow::json::*;
 use tw_flow::store::settings::{change::{checked, set_value}, lookup::{lookup, setting, Scope}, places::yours, values};
 
 fn said(argv: &[&str]) -> tw_flow::err::Res<String> { let a = tern_wingman::cli::flags::parse(&argv.iter().map(|s| s.to_string()).collect::<Vec<_>>()); tern_wingman::cli::tasks::command(&a.pos[0], &a).map(|(_, s)| s) }
 fn re(r: &str, s: &str) -> bool { regex::Regex::new(r).unwrap().is_match(s) }
 fn refused(r: tw_flow::err::Res<impl std::fmt::Debug>) -> String { r.map(|v| format!("not refused: {v:?}")).unwrap_or_else(|e| e.msg) }
-fn line(file: &Path, o: Value) { use std::io::Write; std::fs::OpenOptions::new().create(true).append(true).open(file).unwrap().write_all(format!("{o}\n").as_bytes()).unwrap(); }
 
 #[test]
 fn the_two_settings_what_a_value_may_be_the_nearest_right_one_the_lookup_and_never_the_repos_own_file() {

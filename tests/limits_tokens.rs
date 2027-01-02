@@ -22,21 +22,13 @@ fn pane(w: &World, id: &str, status: &str, complete: bool) {
 }
 fn reported(id: &str, file: &Path) { tw_flow::turn::turn_ended(id, "agent", "tok", 0, &[json!({ "session_id": "s1", "transcript_path": file.display().to_string() }).to_string()]); }
 fn reviewers(w: &World) -> usize { let r = regex::Regex::new(r"-r(-\d+)?$").unwrap(); w.state().arr("panes").iter().filter(|p| r.is_match(p.at("agent").s("name"))).count() }
-fn at_work(w: &World, settings: Value) -> String {
-    w.script(json!({ "worker": vec![json!({ "status": "working" }); 6], "reviewer": [{ "verdict": { "meets": true, "text": "Looked at it.", "findings": [] } }] }));
-    let id = w.add("Long work");
-    delegate_with(&id, settings);
-    assert_eq!(settle(&id).s("stage"), "working");
-    tw_flow::store::marks::set_token(&id, "agent", "tok", 0).unwrap();
-    id
-}
-fn tick(w: &World, now: i64, carry: bool) { let c = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, if carry { Some(&c) } else { None }); }
+fn tick(_w: &World, now: i64, carry: bool) { let c = |id: &str| { let _ = tw_flow::actions::limits::carry_on(id, true); }; tw_flow::limits::tick::limits_tick(&board_rows(), now, if carry { Some(&c) } else { None }); }
 fn put(id: &str, k: &str, v: Value) { tw_flow::store::tasks::patch(id, |t| { t.put(k, v); }).unwrap(); }
 
 #[test]
 fn limit_tokens_counted_when_a_turn_ends_stops_before_more_is_spent_and_your_word_gives_it_the_limit_once_more() {
     let w = world();
-    let id = at_work(&w, json!({ "limit.tokens": "500k" }));
+    let id = limits_at_work(&w, json!({ "limit.tokens": "500k" }));
     std::fs::write(Path::new(task(&id).s("worktree")).join("f.txt"), "v1\n").unwrap();
     // while it runs the count is kept for the panel, and the row says it from near the limit on
     let file = w.base.join("conversation.jsonl");
@@ -104,7 +96,7 @@ fn limit_tokens_counted_when_a_turn_ends_stops_before_more_is_spent_and_your_wor
 fn a_reviews_tokens_owed_before_a_limit_count_once_one_is_set_and_a_cut_off_turn_at_the_limit_stops() {
     let w = world();
     // A limit set after a review ended still counts that review: its conversation was written down, and is read now.
-    let id = at_work(&w, json!({}));
+    let id = limits_at_work(&w, json!({}));
     tw_flow::store::tasks::patch(&id, |t| { t.put("reviewSession", "ab-12"); t.obj_mut("link").put("reviewer", json!({ "kind": "omp" })); }).unwrap();
     let dir = tw_flow::agents::skills::omp::agent_dir(&tw_flow::store::files::user_home(), &tw_flow::store::repos::cwd_of(&task(&id))).join("sessions").join("folder");
     reply(&dir.join("2026-01-01T00-00-00-000Z_ab-12.jsonl"), tw_flow::clock::now(), 300000, "Done.");

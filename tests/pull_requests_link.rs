@@ -9,10 +9,6 @@ use tw_flow::json::*;
 const URL: &str = "https://github.com/o/r/pull/9";
 const NOT_READ: &str = "GraphQL: HTTP 404 (https://api.github.com/graphql)";
 
-fn pr_world() -> World {
-    world_with(Opts { repo: true, origin: true, settings: json!({ "review.when": "never" }), ..Default::default() })
-}
-
 fn failed_at_the_pull_request(w: &World, title: &str) -> String {
     w.gh_says(json!({ "createFail": NOT_READ, "prs": [] }));
     w.script(json!({ "worker": [{ "files": { "f.txt": "v1\n" }, "commit": "v1", "note": "Did v1." }] }));
@@ -27,7 +23,7 @@ fn failed_at_the_pull_request(w: &World, title: &str) -> String {
 
 #[test]
 fn a_pull_request_gh_could_not_read_is_linked_on_the_next_poll_and_the_task_finishes() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let id = failed_at_the_pull_request(&w, "Unread pull request");
     // It was opened all along: gh's read of it failed on the way.
     w.gh_says(json!({ "createFail": NOT_READ, "prs": [{ "number": 9, "url": URL, "state": "OPEN", "baseRefName": "main" }] }));
@@ -40,7 +36,7 @@ fn a_pull_request_gh_could_not_read_is_linked_on_the_next_poll_and_the_task_fini
 
 #[test]
 fn a_failure_is_not_shown_once_the_agent_works_on_the_task_again() {
-    let w = pr_world();
+    let w = pr_world(json!({}));
     let id = failed_at_the_pull_request(&w, "Resumed after a failure");
     let pane = task(&id).at("link").t("pane");
     assert!(tw_flow::shown::states::failure_for(&row(&id)).is_some());
